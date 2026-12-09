@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.13（20261209）
+   - update	fix: 「检查并更新」改走 ss_admin.sh 的 update-plugin 动作
+   - update	fix: 自动更新开关插入位置修正 + 升级脚本加固
+   - update	feat: 更新管理页新增「插件自动更新」开关（默认开启）
+
 3.6.12（20261209）
    - update	fix: 自动更新开关插入位置修正 + 升级脚本加固
    - update	feat: 更新管理页新增「插件自动更新」开关（默认开启）
