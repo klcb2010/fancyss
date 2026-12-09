@@ -29,6 +29,25 @@ bash mod/apply.sh
 
 外加 `mod/apply.sh` 对 `Module_shadowsocks.asp` 的单点文本替换（不改整文件，上游更新 UI 时自动跟随）。
 
+## 插件自动更新（更新管理页）
+
+`mod/patch_auto_update.py` 在构建前给四处打补丁（幂等，重复执行无副作用）：
+
+| 文件 | 补丁内容 |
+| --- | --- |
+| `fancyss/webs/Module_shadowsocks.asp` | 更新管理页新增「插件自动更新」行：开关（开启/关闭，默认开启）+ 时间下拉（默认 04:00）+ 保存设置 |
+| `fancyss/ss/ssconfig.sh` | `write_cron_job`/`kill_cron_job` 中注册或删除 `ssautoupdate` 任务 |
+| `fancyss/scripts/ss_cron.sh` | 局部应用时同样处理，并把开关字段纳入 `read_cron_settings` |
+| `fancyss/scripts/ss_partial_apply.sh` | 让开关字段参与 cron 变更判定 |
+
+字段与行为：
+
+- `ss_basic_auto_update`：`1` 开启、`0` 关闭，**未设置时按开启处理**（`${ss_basic_auto_update:-1}`）。
+- `ss_basic_auto_update_time`：0-23，缺省 4，对应每天 `HH:30` 执行。
+- cron 名 `ssautoupdate`，实际命令为 `/koolshare/scripts/ss_update.sh update`，日志写 `/tmp/upload/ss_auto_update.log`。
+- `ss_update.sh` 增加 `cron` 子命令，供页面保存时立即生效（`sh ss_update.sh cron`）。
+
+
 ## 改东西的规矩
 
 - 要改上面任何一个文件：改 `mod/files/` 下的副本，**不要**改仓库同名路径。

@@ -15,6 +15,23 @@ echo_date() {
     TZ=Asia/Shanghai date "+【%Y%m%d %H:%M:%S】: $*"
 }
 
+# 注册/取消「插件自动更新」定时任务（开关存 dbus，默认开启）
+setup_auto_update_cron() {
+    auto_switch=$(dbus get ss_basic_auto_update 2>/dev/null)
+    [ -n "$auto_switch" ] || auto_switch=1
+    auto_hour=$(dbus get ss_basic_auto_update_time 2>/dev/null)
+    [ -n "$auto_hour" ] || auto_hour=4
+
+    cru d ssautoupdate >/dev/null 2>&1
+
+    if [ "$auto_switch" = "1" ]; then
+        cru a ssautoupdate "30 ${auto_hour} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
+        echo_date "⏰️ 插件自动更新任务已启用，每天 ${auto_hour}:30 检测新版本"
+    else
+        echo_date "❎️ 插件自动更新任务已关闭"
+    fi
+}
+
 # 根据 CPU 架构选择包（默认 full，不自动切换 lite）
 choose_package() {
     local cpu=$(uname -m 2>/dev/null || echo "unknown")
@@ -158,7 +175,10 @@ case "$1" in
     update)
         update_ss
         ;;
+    cron|save)
+        setup_auto_update_cron
+        ;;
     *)
-        echo "用法: sh $0 update"
+        echo "用法: sh $0 update | cron"
         ;;
 esac
