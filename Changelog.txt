@@ -1,5 +1,14 @@
 fancyss Changelog
 
+3.6.2（20261209）
+   - update	Fix heartbeat patch using function boundary replacement
+   - update	Correct heartbeat patch regex escaping
+   - update	Fix failover refresh patch for upstream heartbeat changes
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+   - update	ci(rules): adjust schedule to weekly for rules/rules_ng and daily for rules_ng2
+   - update	ci(rules): add GitHub Actions auto-update workflows and harden rule sync validation
+
 3.6.1（20261209）
    - update	Correct heartbeat patch regex escaping
    - update	Fix failover refresh patch for upstream heartbeat changes
