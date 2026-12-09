@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# fancyss 构建前的本地覆盖层。
+#
+# 用法：bash mod/apply.sh
+# 作用：由 CI 在打包之前执行，把 mod/ 下的定制内容注入仓库工作区。
+#       所有本地改动都应该写在这里，而不是直接改仓库原文件，
+#       这样上游同步（git merge upstream/3.0 -X theirs）不会把改动覆盖掉。
+#
+# 1) mod/files/<仓库相对路径>：整文件覆盖到同路径
+# 2) Module_shadowsocks.asp：把 Web UI「检查并更新」的版本地址指向本仓库
+
+set -euo pipefail
+
+MOD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${MOD_DIR}/.." && pwd)"
+
+echo ">>> mod/apply.sh: ${REPO_ROOT}"
+
+# ---------------------------------------------------------------
+# 1) 整文件覆盖
+# ---------------------------------------------------------------
+if [ -d "${MOD_DIR}/files" ]; then
+  while IFS= read -r -d '' src; do
+    rel="${src#"${MOD_DIR}/files/"}"
+    dst="${REPO_ROOT}/${rel}"
+    mkdir -p "$(dirname "${dst}")"
+    cp -f "${src}" "${dst}"
+    case "${rel}" in
+      *.sh|*/websocket) chmod 755 "${dst}" ;;
+      *) chmod 644 "${dst}" ;;
+    esac
+    echo "    inject ${rel}"
+  done < <(find "${MOD_DIR}/files" -type f -print0 | sort -z)
+fi
+
+# ---------------------------------------------------------------
+# 2) Web UI 升级地址 -> 本仓库
+# ---------------------------------------------------------------
+WEB_ASP="fancyss/webs/Module_shadowsocks.asp"
+if [ -f "${REPO_ROOT}/${WEB_ASP}" ]; then
+  python3 - "${REPO_ROOT}/${WEB_ASP}" <<'PY'
+import pathlib
+import sys
+
+FORK_URL = "https://raw.githubusercontent.com/klcb2010/fancyss/security/xray-mptcp-2026/packages/version.json.js"
+UPSTREAM_MARKERS = (
+    "https://raw.githubusercontent.com/hq450/fancyss/3.0/packages/version.json.js",
+    "https://raw.githubusercontent.com/hq450/fancyss/master/packages/version.json.js",
+    "https://raw.githubusercontent.com/hq450/fancyss/main/packages/version.json.js",
+)
+
+path = pathlib.Path(sys.argv[1])
+# 保持字节级原样：ASP 里可能混有非 UTF-8 内容
+text = path.read_text(encoding="utf-8", errors="surrogateescape")
+
+patched = text
+for marker in UPSTREAM_MARKERS:
+    patched = patched.replace(marker, FORK_URL)
+
+if patched == text:
+    if FORK_URL in text:
+        print("    upgrade url already points to fork")
+    else:
+        print("    WARNING: version.json.js url not found, skipped")
+    sys.exit(0)
+
+path.write_text(patched, encoding="utf-8", errors="surrogateescape")
+print("    upgrade url -> klcb2010/fancyss")
+PY
+fi
+
+echo ">>> mod/apply.sh: done"
