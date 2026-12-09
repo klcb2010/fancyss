@@ -409,8 +409,9 @@ jobs:
           with open(path, "r", encoding="utf-8") as f:
               data = f.read()
 
-          # 原代码块（保持不变，用于定位替换）
-          old = '''function handle_ss_status_heartbeat(showRefreshPrompt) {
+          # 同时兼容旧版 heartbeat 和上游新版 ack-heartbeat 实现。
+          # 新版只替换确认弹窗，不改动异步 ACK、请求锁及错误回调。
+          legacy_old = '''function handle_ss_status_heartbeat(showRefreshPrompt) {
           	var dbus_post = {};
           	dbus_post["ss_heart_beat"] = "0";
           	push_data("dummy_script.sh", "", dbus_post, "2");
@@ -427,29 +428,44 @@ jobs:
           		});
           	}
           }'''
-
-          # 新代码块：引入 window.is_reloading 变量作为锁
-          # 只有在没有进行刷新动作时 (!window.is_reloading) 才会触发刷新
-          new = '''function handle_ss_status_heartbeat(showRefreshPrompt) {
+          legacy_new = '''function handle_ss_status_heartbeat(showRefreshPrompt) {
           	var dbus_post = {};
           	dbus_post["ss_heart_beat"] = "0";
           	push_data("dummy_script.sh", "", dbus_post, "2");
           	if (showRefreshPrompt && !window.is_reloading) {
           		window.is_reloading = true;
-          		setTimeout(function(){
-          			refreshpage();
-          		}, 500);
+          		setTimeout(function(){ refreshpage(); }, 500);
           	}
           }'''
 
-          if old in data:
-              data = data.replace(old, new)
-              with open(path, "w", encoding="utf-8") as f:
-                  f.write(data)
-              print("Patch success")
+          if legacy_old in data:
+              data = data.replace(legacy_old, legacy_new, 1)
           else:
-              print("Target function not found")
-              exit(1)
+              function_match = re.search(
+                  r'function handle_ss_status_heartbeat\\(showRefreshPrompt\\) \\{[\\s\\S]*?\\n\\}',
+                  data
+              )
+              if not function_match:
+                  raise SystemExit("ERROR: heartbeat function not found; refusing to continue")
+              function_text = function_match.group(0)
+              prompt_pattern = re.compile(
+                  r'if \\(showRefreshPrompt\\) \\{\\s*layer\\.confirm\\([\\s\\S]*?\\n\\s*\\);\\s*\\}'
+              )
+              patched_function, count = prompt_pattern.subn(
+                  '''if (showRefreshPrompt && !window.is_reloading) {
+          			window.is_reloading = true;
+          			setTimeout(function(){ refreshpage(); }, 500);
+          		}''',
+                  function_text,
+                  count=1
+              )
+              if count != 1:
+                  raise SystemExit("ERROR: expected one upstream refresh prompt block; refusing to continue")
+              data = data[:function_match.start()] + patched_function + data[function_match.end():]
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(data)
+          print("Patch success: heartbeat refresh lock applied")
           PY
       - name: Setup Go
         if: steps.build_decision.outputs.needs_build == 'true'
