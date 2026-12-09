@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.6（20261209）
+   - update	fix(ci): smartdns 刷新脚本写入 latest.txt 并补上现有快照标记
+   - update	fix(ci): GitHub Release 元数据查询带 token 并在 API 不可用时保留现有快照
+   - update	fix(ci): 安装 upx-5.0.2/upx-4.2.4 并让 smartdns 刷新脚本容错
+
 3.6.5（20261209）
    - update	fix(ci): smartdns 刷新脚本写入 latest.txt 并补上现有快照标记
    - update	fix(ci): GitHub Release 元数据查询带 token 并在 API 不可用时保留现有快照
