@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.12（20261209）
+   - update	fix: 自动更新开关插入位置修正 + 升级脚本加固
+   - update	feat: 更新管理页新增「插件自动更新」开关（默认开启）
+   - update	fix(ci): 补回 Build packages 中的 mod/apply.sh 调用
+
 3.6.11（20261209）
    - update	feat: 更新管理页新增「插件自动更新」开关（默认开启）
    - update	fix(ci): 补回 Build packages 中的 mod/apply.sh 调用
