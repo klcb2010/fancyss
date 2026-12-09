@@ -1,7 +1,7 @@
 #!/bin/sh
 
 source /koolshare/scripts/base.sh
-alias echo_date='echo 【$(TZ=UTC-8 date -R +%Y%m%d\ %X)】:'
+. /koolshare/scripts/ss_log.sh
 rm -rf /tmp/upload/dns*.txt
 LOCK_FILE=/var/lock/koolss_dns.lock
 
@@ -63,7 +63,10 @@ ENTRIES=$(ipset -L chnroute 2>/dev/null | awk '/Number of entries/{print $NF; ex
 if [ -z "${ENTRIES}" ] || [ "${ENTRIES}" = "0" ];then
 	echo "创建ipset chnroute"
 	ipset -! create chnroute nethash && ipset flush chnroute
-	sed -e "s/^/add chnroute &/g" /koolshare/ss/rules/chnroute.txt | awk '{print $0} END{print "COMMIT"}' | ipset -R
+	if [ ! -s "/tmp/chnroute.txt" ] && [ -x "/koolshare/bin/geotool" ] && [ -s "/koolshare/ss/rules_ng2/dat/geoip.dat" ]; then
+		/koolshare/bin/geotool geoip-export -i /koolshare/ss/rules_ng2/dat/geoip.dat -c cn --ipv4 -o /tmp/chnroute.txt >/dev/null 2>&1 || true
+	fi
+	[ -s "/tmp/chnroute.txt" ] && sed -e "s/^/add chnroute &/g" /tmp/chnroute.txt | awk '{print $0} END{print "COMMIT"}' | ipset -R
 fi
 
 _valid_ip() {
@@ -121,26 +124,27 @@ summary(){
 
 resolv_test(){
 	local TEST=$1
+	local GEOSITE_DAT="/koolshare/ss/rules_ng2/dat/geosite.dat"
 	case $TEST in
 	1|cdn)
 		RESULT_FILE=/tmp/upload/dns_cdn.txt
-		LISTS_FILE=$(cat /koolshare/ss/rules/cdn_test.txt)
+		LISTS_FILE=$(/koolshare/bin/geotool export -i "${GEOSITE_DAT}" -c cdn-test -f domain 2>/dev/null)
 		;;
 	2|apple)
 		RESULT_FILE=/tmp/upload/dns_cdn_apple.txt
-		LISTS_FILE=$(cat /koolshare/ss/rules/apple_china.txt)
+		LISTS_FILE=$(/koolshare/bin/geotool export -i "${GEOSITE_DAT}" -c apple-cn -f domain 2>/dev/null)
 		;;
 	3|google)
 		RESULT_FILE=/tmp/upload/dns_cdn_google.txt
-		LISTS_FILE=$(cat /koolshare/ss/rules/google_china.txt)
+		LISTS_FILE=$(/koolshare/bin/geotool export -i "${GEOSITE_DAT}" -c google-cn -f domain 2>/dev/null)
 		;;
 	4|gfw)
-		[ ! -f "/tmp/gfwlist.txt" ] && gzip -d -c /koolshare/ss/rules/gfwlist.gz >/tmp/gfwlist.txt
+		[ ! -s "/tmp/gfwlist.txt" ] && /koolshare/bin/geotool export -i "${GEOSITE_DAT}" -c gfw -f domain -o /tmp/gfwlist.txt >/dev/null 2>&1
 		RESULT_FILE=/tmp/upload/dns_gfwlist.txt
 		LISTS_FILE=$(cat /tmp/gfwlist.txt | sed '/^#/d' | sed "s/server=\/\.//g" | sed "s/server=\///g" | sed -r "s/\/\S{1,30}//g" | sed -r "s/\/\S{1,30}//g" | sed '/^ipset=/d' | shuf -n 100)
 		;;
 	5|china)
-		[ ! -f "/tmp/chnlist.txt" ] && gzip -d -c /koolshare/ss/rules/chnlist.gz >/tmp/chnlist.txt
+		[ ! -s "/tmp/chnlist.txt" ] && /koolshare/bin/geotool export -i "${GEOSITE_DAT}" -c cn -f domain -o /tmp/chnlist.txt >/dev/null 2>&1
 		RESULT_FILE=/tmp/upload/dns_cdn_china.txt
 		LISTS_FILE=$(cat /tmp/chnlist.txt | shuf -n 500)
 		;;
@@ -163,39 +167,14 @@ detect_dig(){
 		return
 	fi
 	
-	JFFS_AVAIL1=$(df | awk '$NF == "/jffs" {print $4; exit}')
-	JFFS_AVAIL2=$((${JFFS_AVAIL1} - 2048))
-	JFFS_NEEDED="6108"
-
-	# 情况1：可用空间不足
-	if [ "${JFFS_AVAIL1}" -le "${JFFS_NEEDED}" ];then
-		# 空间不够的情况下，dig安装到tmp
-		if [ ! -x "/tmp/dig_install/dig" -a ! -x "/koolshare/bin/dig" ];then
-			echo_date "没有检测到dig二进制文件，准备下载并安装dig..."
-			echo_date "当前jffs分区剩余：${JFFS_AVAIL1}KB, dig安装至少需要${JFFS_NEEDED}！"
-			echo_date "因/jffs分区空间不足，dig将默认安装在/tmp/dig_install目录下"
-			install_dig_tmp
-		fi
-	fi
-
-	# 情况2：预留2MB后，可用空间不足
-	if [ "${JFFS_AVAIL1}" -gt "${JFFS_NEEDED}" -a "${JFFS_AVAIL2}" -lt "${JFFS_NEEDED}" ];then
-		# 空间不够的情况下，dig安装到tmp
-		if [ ! -x "/tmp/dig_install/dig" -a ! -x "/koolshare/bin/dig..." ];then
-			echo_date "没有检测到dig二进制文件，准备下载并安装dig"
-			echo_date "当前jffs分区剩余：${JFFS_AVAIL1}KB, dig安装至少需要${JFFS_NEEDED}"
-			echo_date "为了避免系统服务因使用JFFS分区出现容量问题，还会给jffs预留2MB的空间！"
-			echo_date "如果安装dig到/jffs，会导致jffs可用空间小于2MB，因此dig将安装在/tmp/dig_install目录下"
-			install_dig_tmp
-		fi
-	fi
-	# 情况3：预留2MB后，可用空间满足
-	if [ "${JFFS_AVAIL2}" -gt "${JFFS_NEEDED}" ];then
-		# 空间足够的情况下，dig安装到jffs
-		if [ ! -x "/tmp/dig_install/dig" -a ! -x "/koolshare/bin/dig"  ];then
-			echo_date "没有检测到dig二进制文件，准备下载dig并安装到/koolshare/bin..."
-			install_dig_jffs
-		fi
+	local jffs_avail dig_size=6108 reserve=2048
+	jffs_avail=$(df -k | awk '$NF == "/jffs" {print $(NF - 2); exit}')
+	if [ -n "${jffs_avail}" ] && [ "${jffs_avail}" -ge "$((dig_size + reserve))" ];then
+		echo_date "JFFS空间充足，准备安装dig到/koolshare/bin"
+		install_dig_jffs
+	else
+		echo_date "JFFS可用空间为${jffs_avail:-未知} KB，安装dig需要${dig_size} KB并预留${reserve} KB，改用/tmp/dig_install"
+		install_dig_tmp
 	fi
 }
 

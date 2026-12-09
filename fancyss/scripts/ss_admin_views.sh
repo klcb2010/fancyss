@@ -1,0 +1,129 @@
+#!/bin/sh
+admin_ws_snapshot() {
+	local file="$1" prefix="$2"
+	awk -v prefix="$prefix" 'BEGIN {print prefix "_BEGIN__"}
+		{sub(/\r$/,""); chunk=chunk $0 "__FSS_NL__"}
+		NR%64==0 {print prefix "_CHUNK__" chunk; chunk=""}
+		END {if(chunk!="") print prefix "_CHUNK__" chunk; print prefix "_END__"}' "$file"
+}
+
+# Keep the cursor inside the socket process. Each bounded read (including the
+# next update on an already-open socket) needs a new firmware HTTP authorization.
+follow_updates() {
+	local file="$1" stream="$2" prefix="$3" inode lines from updates
+	inode=$(ls -i "$stream" 2>/dev/null | awk '{print $1}')
+	lines=0
+	[ ! -f "$stream" ] || lines=$(wc -l <"$stream")
+	if [ "$view" != "$previous_view" ] || [ "$inode" != "$previous_inode" ] || [ "$lines" -lt "$previous_lines" ]; then
+		if [ -f "$file" ]; then admin_ws_snapshot "$file" "$prefix"; fi
+	elif [ "$lines" -gt "$previous_lines" ]; then
+		from=$((previous_lines+1))
+		sed -n "${from},${lines}p" "$stream" | while IFS= read -r updates; do
+			if [ "$updates" = 'refresh>snapshot' ] && [ "$view" = test-live ]; then
+				[ ! -f "$file" ] || admin_ws_snapshot "$file" "$prefix"
+			else
+				printf '%s\n' "$updates"
+			fi
+		done
+	fi
+	previous_inode=$inode; previous_lines=$lines
+}
+
+fss_admin_show_view() {
+	local data=/tmp/upload
+	case "$1" in
+	ping) echo ws_ok ;;
+	wan-dns)
+		. /koolshare/scripts/ss_wan.sh
+		fss_wan_refresh
+		printf '%s\n' "$FSS_WAN_DNS" | jq -Rsc 'split("\n") | map(select(length>0))'
+		;;
+	wan-dns-slots)
+		. /koolshare/scripts/ss_wan.sh
+		fss_wan_refresh
+		jq -cn --arg wan "$FSS_WAN_DNS" --arg v6 "$FSS_WAN_DNS6" '
+			($wan|split("\n")) as $w | ($v6|split("\n")) as $v |
+			{"1":($w[0]//""),"2":($w[1]//""),v6_1:($v[0]//""),v6_2:($v[1]//"")}' ;;
+	rule-summary) jq -ce '(.date // "") as $d | {
+		gfwlist:{date:$d,count:(.site.gfw.total // 0)},
+		chnlist:{date:$d,count:(.site.cn.total // 0)},
+		chnroute:{date:$d,count:(.ip.cn.ipv4 // 0),count_ip:(.ip.cn.ipv4_ips // 0)}
+	}' /koolshare/ss/rules_ng2/meta/rule_counts.json ;;
+	status) /bin/sh /koolshare/scripts/ss_status.sh ws ;;
+	status-native) /koolshare/bin/statusctl --socket-path /tmp/status-tool.sock probe-once ;;
+	status-cache)
+		local payload heartbeat
+		[ -s "$data/ss_status.txt" ] || return 0
+		IFS= read -r payload <"$data/ss_status.txt" || [ -n "$payload" ] || return 0
+		# Probe results can be cached longer than a failover notification.
+		case "$payload" in *@@0|*@@1|*@@)
+			heartbeat=$(dbus get ss_heart_beat)
+			payload="${payload%@@*}@@${heartbeat:-0}" ;;
+		esac
+		printf '%s\n' "$payload" ;;
+	process) /bin/sh /koolshare/scripts/ss_proc_status.sh ws ;;
+	shunt) /bin/sh /koolshare/scripts/ss_shunt_stats.sh ws ;;
+	apply-result)
+		[ ! -f "/var/run/fancyss-apply-results/$2" ] || cat "/var/run/fancyss-apply-results/$2" ;;
+	apply-log)
+		[ ! -f "/var/run/fancyss-apply-results/logs/$2" ] || cat "/var/run/fancyss-apply-results/logs/$2" ;;
+	apply-stream)
+		local res_file="/var/run/fancyss-apply-results/$2"
+		local log_file="/var/run/fancyss-apply-results/logs/$2"
+		local last_state="" state="" sent=0 lines=0 from=0 tick=0
+		while [ "$tick" -lt 1200 ]; do
+			if [ -f "$log_file" ]; then
+				lines=$(wc -l <"$log_file" 2>/dev/null || echo 0)
+				lines=${lines##* }
+				if [ "${lines:-0}" -gt "$sent" ]; then
+					from=$((sent+1))
+					sed -n "${from},${lines}p" "$log_file" 2>/dev/null | while IFS= read -r line; do
+						printf '__FSS_APPLY_LOG__ %s\n' "$line"
+					done
+					sent=$lines
+				fi
+			fi
+			if [ -f "$res_file" ]; then
+				IFS= read -r state <"$res_file" 2>/dev/null || state=""
+				case "$state" in
+				ok\ *|error\ *)
+					if [ -f "$log_file" ]; then
+						lines=$(wc -l <"$log_file" 2>/dev/null || echo 0)
+						lines=${lines##* }
+						if [ "${lines:-0}" -gt "$sent" ]; then
+							from=$((sent+1))
+							sed -n "${from},${lines}p" "$log_file" 2>/dev/null | while IFS= read -r line; do
+								printf '__FSS_APPLY_LOG__ %s\n' "$line"
+							done
+							sent=$lines
+						fi
+					fi
+					if [ -n "$state" ] && [ "$state" != "$last_state" ]; then
+						printf '__FSS_APPLY_STATE__ %s\n' "$state"
+					fi
+					break
+					;;
+				esac
+				if [ -n "$state" ] && [ "$state" != "$last_state" ]; then
+					printf '__FSS_APPLY_STATE__ %s\n' "$state"
+					last_state=$state
+				fi
+			fi
+			tick=$((tick+1))
+			usleep 200000 2>/dev/null || sleep 1
+		done ;;
+	log-plugin) [ ! -f "$data/ss_log.txt" ] || cat "$data/ss_log.txt" ;;
+	log-subscribe) [ ! -f "$data/ss_subscribe_log.txt" ] || cat "$data/ss_subscribe_log.txt" ;;
+	test-cache) [ ! -f "$data/webtest.txt" ] || cat "$data/webtest.txt" ;;
+	test-backup) [ ! -f "$data/webtest_bakcup.txt" ] || cat "$data/webtest_bakcup.txt" ;;
+	history-foreign) follow_updates "$data/ssf_status.txt" "$data/ssf_status.stream" __FSS_SNAPSHOT ;;
+	history-china) follow_updates "$data/ssc_status.txt" "$data/ssc_status.stream" __FSS_SNAPSHOT ;;
+	test-live) follow_updates "$data/webtest.txt" "$data/webtest.stream" __FSS_WEBTEST_SNAPSHOT ;;
+	history-foreign-file) [ ! -f "$data/ssf_status.txt" ] || cat "$data/ssf_status.txt" ;;
+	history-china-file) [ ! -f "$data/ssc_status.txt" ] || cat "$data/ssc_status.txt" ;;
+	log-import) [ ! -f "$data/ss_import_$2.log" ] || cat "$data/ss_import_$2.log" ;;
+	test-node)
+		[ ! -f "$data/webtest.txt" ] || awk -F '>' -v n="$2" '$1==n{v=$0} END{if(v!="")print v}' "$data/webtest.txt"
+		;;
+	esac
+}

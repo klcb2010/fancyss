@@ -74,33 +74,6 @@ wt_get_host() {
 	fi
 }
 
-wt_get_xray_ss_http_obfs_tcp_settings() {
-	local host="$1"
-	local host_json="[]"
-
-	[ -n "${host}" ] && host_json="[\"${host}\"]"
-	cat <<-EOF
-		{
-			"header": {
-				"type": "http",
-				"request": {
-					"version": "1.1",
-					"method": "GET",
-					"path": ["/"],
-					"headers": {
-						"Host": ${host_json},
-						"User-Agent": [
-							"Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/55.0.2883.75 Safari/537.36"
-						],
-						"Accept-Encoding": ["gzip, deflate"],
-						"Connection": ["keep-alive"],
-						"Pragma": ["no-cache"]
-					}
-				}
-			}
-		}
-	EOF
-}
 
 wt_get_value_null() {
 	if [ -n "$1" ]; then
@@ -128,6 +101,14 @@ wt_get_value_empty() {
 
 wt_shell_quote() {
 	printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+wt_anytls_extra_args(){
+	fss_anytls_flags "$(wt_node_get_plain anytls_no_reuse "$1")" \
+		"$(wt_node_get_plain anytls_dial_timeout "$1")" \
+		"$(wt_node_get_plain anytls_idle_check "$1")" \
+		"$(wt_node_get_plain anytls_idle_timeout "$1")" \
+		"$(wt_node_get_plain anytls_min_idle "$1")"
 }
 
 wt_anytls_hostport() {
@@ -218,9 +199,11 @@ wt_get_hy2_quic_params() {
 		need_comma=","
 	fi
 	if [ "${hop_ports}" != "\"\"" ]; then
+		local interval
+		interval=$(fss_hy2_hop_seconds "${5:-30}") || return 1
 		echo "						${need_comma}\"udpHop\": {"
 		echo "							\"ports\": ${hop_ports},"
-		echo "							\"interval\": 30"
+		echo "							\"interval\": ${interval}"
 		echo "						}"
 	fi
 	echo "					}"
@@ -234,7 +217,8 @@ wt_append_hy2_finalmask() {
 	local port="$5"
 	local obfs_enable="$6"
 	local obfs_pass="$7"
-	local quic_params="$(wt_get_hy2_quic_params "${up}" "${down}" "${cg}" "${port}")"
+	local quic_params
+	quic_params=$(wt_get_hy2_quic_params "${up}" "${down}" "${cg}" "${port}" "$8") || return 1
 
 	if [ "${quic_params}" = "null" -a ! \( "${obfs_enable}" = "1" -a -n "${obfs_pass}" \) ]; then
 		return 0
@@ -435,7 +419,7 @@ wt_gen_ss_outbound() {
 		_server_port_tmp="${ss_port}"
 		_uot="true"
 		_network="tcp"
-		_tcp_settings="$(wt_get_xray_ss_http_obfs_tcp_settings "${ss_obfs_host}")"
+		_tcp_settings="$(fss_ss_http_obfs_tcp_settings "${ss_obfs_host}")"
 		_tcp_settings_line=',"tcpSettings": '"${_tcp_settings}"
 	elif [ "${ss_obfs}" = "tls" ]; then
 		local obfs_port="${WT_PRESET_START_PORT}"
@@ -446,26 +430,32 @@ wt_gen_ss_outbound() {
 		if [ -n "${ss_obfs_host}" ]; then
 			cat >"${start_file}" <<-EOF
 				#!/bin/sh
+				. /koolshare/scripts/ss_listeners.sh
 				_wt_root=\${WT_RUNTIME_ROOT:-\$(cd "\$(dirname "\$0")/.." && pwd)}
 				"\${_wt_root}/wt-obfs" -s ${_server_ip} -p ${ss_port} -l ${_server_port_tmp} --obfs ${ss_obfs} --obfs-host ${ss_obfs_host} ${OBFS_ARG} >/dev/null 2>&1 &
+				_pid=\$!
 				_i=20
 				while [ \${_i} -gt 0 ]; do
-					netstat -nl 2>/dev/null | awk '{print \$4}' | grep -E "[:\\\\.]${_server_port_tmp}\$" >/dev/null 2>&1 && break
+					fss_listener_owners tcp "${_server_port_tmp}" "\${_pid}" >/dev/null && exit 0
 					usleep 100000
 					_i=\$((\${_i} - 1))
 				done
+				exit 1
 			EOF
 		else
 			cat >"${start_file}" <<-EOF
 				#!/bin/sh
+				. /koolshare/scripts/ss_listeners.sh
 				_wt_root=\${WT_RUNTIME_ROOT:-\$(cd "\$(dirname "\$0")/.." && pwd)}
 				"\${_wt_root}/wt-obfs" -s ${_server_ip} -p ${ss_port} -l ${_server_port_tmp} --obfs ${ss_obfs} ${OBFS_ARG} >/dev/null 2>&1 &
+				_pid=\$!
 				_i=20
 				while [ \${_i} -gt 0 ]; do
-					netstat -nl 2>/dev/null | awk '{print \$4}' | grep -E "[:\\\\.]${_server_port_tmp}\$" >/dev/null 2>&1 && break
+					fss_listener_owners tcp "${_server_port_tmp}" "\${_pid}" >/dev/null && exit 0
 					usleep 100000
 					_i=\$((\${_i} - 1))
 				done
+				exit 1
 			EOF
 		fi
 		cat >"${stop_file}" <<-EOF
@@ -532,12 +522,17 @@ wt_gen_vmess_outbound() {
 		local tls="null"
 
 		local v2ray_network=$(wt_node_get_plain v2ray_network ${nu})
+		local v2ray_network_security=$(wt_node_get_plain v2ray_network_security ${nu})
+		local migration
+		if migration=$(fss_xray_form_transport_issue "${v2ray_network}" "$(wt_node_get_plain v2ray_headtype_kcp "${nu}")" "$(wt_node_get_plain v2ray_kcp_seed "${nu}")" "$(wt_node_get_plain v2ray_flow "${nu}")" "${v2ray_network_security}"); then
+			echo_date "$migration" >&2
+			return 1
+		fi
 		[ -z "${v2ray_network}" ] && v2ray_network="tcp"
 		local v2ray_network_host_raw=$(wt_node_get_plain v2ray_network_host ${nu})
 		local v2ray_network_host_list=$(echo ${v2ray_network_host_raw} | sed 's/,/", "/g')
 		local v2ray_network_path=$(wt_node_get_plain v2ray_network_path ${nu})
 		local v2ray_grpc_authority=$(wt_node_get_plain v2ray_grpc_authority ${nu})
-		local v2ray_network_security=$(wt_node_get_plain v2ray_network_security ${nu})
 		[ -z "${v2ray_network_security}" ] && v2ray_network_security="none"
 
 		if [ "$(wt_node_get_plain v2ray_mux_enable ${nu})" == "1" -a -z "$(wt_node_get_plain v2ray_mux_concurrency ${nu})" ];then
@@ -622,13 +617,6 @@ wt_gen_vmess_outbound() {
 				,\"tti\": 50
 				,\"uplinkCapacity\": 12
 				,\"downlinkCapacity\": 100
-				,\"congestion\": false
-				,\"readBufferSize\": 2
-				,\"writeBufferSize\": 2
-				,\"header\": {
-				\"type\": \"$(wt_node_get_plain v2ray_headtype_kcp ${nu})\"
-				}
-				,\"seed\": $(wt_get_value_null $(wt_node_get_plain v2ray_kcp_seed ${nu}))
 				}"
 			;;
 		ws)
@@ -813,6 +801,11 @@ wt_gen_vless_outbound() {
 		fi
 
 		local xray_network=$(wt_node_get_plain xray_network ${nu})
+		local migration
+		if migration=$(fss_xray_form_transport_issue "${xray_network}" "$(wt_node_get_plain xray_headtype_kcp "${nu}")" "$(wt_node_get_plain xray_kcp_seed "${nu}")" "$(wt_node_get_plain xray_flow "${nu}")" "$(wt_node_get_plain xray_network_security "${nu}")"); then
+			echo_date "$migration" >&2
+			return 1
+		fi
 		[ -z "${xray_network}" ] && xray_network="tcp"
 		case "${xray_network}" in
 		tcp)
@@ -845,13 +838,6 @@ wt_gen_vless_outbound() {
 				,\"tti\": 50
 				,\"uplinkCapacity\": 12
 				,\"downlinkCapacity\": 100
-				,\"congestion\": false
-				,\"readBufferSize\": 2
-				,\"writeBufferSize\": 2
-				,\"header\": {
-				\"type\": \"$(wt_node_get_plain xray_headtype_kcp ${nu})\"
-				}
-				,\"seed\": $(wt_get_value_null $(wt_node_get_plain xray_kcp_seed ${nu}))
 				}"
 			;;
 		ws)
@@ -954,6 +940,7 @@ ${xray_user_json}
 		if [ "${LINUX_VER}" == "26" ]; then
 			sed -i '/tcpFastOpen/d' "${out_file}" 2>/dev/null
 		fi
+		fss_xray_apply_form_objects "${out_file}" "$(wt_node_get_plain xray_xhttp_extra "${nu}")" "$(wt_node_get_plain xray_fm "${nu}")" || return 1
 	else
 		wt_node_get_plain xray_json ${nu} >${TMP2}/xray_user_${nu}.json
 		local user_host=""
@@ -1087,7 +1074,7 @@ wt_gen_hy2_outbound() {
 					}
 					,"sockopt": {"tcpFastOpen": $(get_function_switch ${hy2_tfo})}
 	EOF
-	wt_append_hy2_finalmask "${out_file}" "${hy2_up}" "${hy2_dl}" "${hy2_cg}" "${hy2_port}" "${hy2_obfs}" "${hy2_obfs_pass}"
+	wt_append_hy2_finalmask "${out_file}" "${hy2_up}" "${hy2_dl}" "${hy2_cg}" "${hy2_port}" "${hy2_obfs}" "${hy2_obfs_pass}" "$(wt_node_get_plain hy2_hop_interval "${nu}")" || return 1
 	cat >>"${out_file}" <<-EOF
 				}
 		}
@@ -1110,7 +1097,7 @@ wt_gen_anytls_outbound() {
 	local anytls_port=""
 	local anytls_pass=""
 	local anytls_sni=""
-	local anytls_ai=""
+	local anytls_ai="" extra_args=""
 	local socks5_port=""
 	local server_addr=""
 	local sni_arg=""
@@ -1121,6 +1108,7 @@ wt_gen_anytls_outbound() {
 	anytls_port=$(wt_node_get_plain anytls_port "${nu}")
 	anytls_pass=$(wt_node_get_plain anytls_pass "${nu}")
 	anytls_sni=$(wt_node_get_plain anytls_sni "${nu}")
+	extra_args=$(wt_anytls_extra_args "${nu}") || return 1
 	anytls_ai=$(wt_node_get_plain anytls_ai "${nu}")
 	[ -n "${anytls_server}" ] || return 1
 	[ -n "${anytls_port}" ] || anytls_port="443"
@@ -1171,7 +1159,7 @@ wt_gen_anytls_outbound() {
 			[ -n "\${_pid}" ] && kill "\${_pid}" >/dev/null 2>&1 || true
 			rm -f "${pid_file}"
 		fi
-		"/koolshare/bin/anytls-zig" -server $(wt_shell_quote "${server_addr}") --password-file $(wt_shell_quote "${pass_file}") -l $(wt_shell_quote "127.0.0.1:${socks5_port}")${sni_arg}${verify_arg} >/dev/null 2>&1 &
+		"/koolshare/bin/anytls-zig" -server $(wt_shell_quote "${server_addr}") --password-file $(wt_shell_quote "${pass_file}") -l $(wt_shell_quote "127.0.0.1:${socks5_port}")${sni_arg}${verify_arg}${extra_args} >/dev/null 2>&1 &
 		echo \$! > "${pid_file}"
 	EOF
 	cat >"${stop_file}" <<-EOF

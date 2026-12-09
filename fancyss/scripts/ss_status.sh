@@ -1,8 +1,16 @@
 #!/bin/sh
 
+. /koolshare/scripts/ss_admin_policy.sh
+case "$#:$1" in 0:|1:ws) ;; *)
+	fss_admin_uint "$1" && { [ "$#" = 1 ] || { [ "$#" = 2 ] && [ "$2" = "$1" ]; }; } || { fss_admin_uint "$1" && fss_admin_reject_rpc "$1"; exit 1; } ;;
+esac
+
 STATUS_HTTP_ID="$1"
 
+FSS_BASE_EAGER_NODE_ENV=0
+FSS_BASE_SKIP_SHUNT_SOURCE=1
 source /koolshare/scripts/ss_base.sh
+unset FSS_BASE_EAGER_NODE_ENV FSS_BASE_SKIP_SHUNT_SOURCE
 
 if [ -n "${STATUS_HTTP_ID}" ];then
 	ACTION="${STATUS_HTTP_ID}"
@@ -47,9 +55,7 @@ pick_status_tool(){
 }
 
 status_socks5_ready() {
-	# 只判断状态检测使用的 SOCKS5 端口是否已监听，不依赖 netstat -p
-	# 返回的进程名；BusyBox/netstat 可能不显示或截断进程信息。
-	netstat -nl 2>/dev/null | grep -Eq '(^|[.:])23456[[:space:]]'
+	fss_socks_listener >/dev/null
 }
 
 set_waiting_status(){
@@ -333,6 +339,7 @@ status_serve_process_running(){
 }
 
 ensure_status_serve_runtime(){
+	[ "${ss_failover_enable}" != "1" ] || return 1
 	[ -x "${STATUS_CTL_BIN}" ] || return 1
 	if [ -S "${STATUS_SERVE_SOCKET}" ] && status_serve_args_match;then
 		status_serve_process_running && return 0
@@ -393,14 +400,6 @@ resolve_payload_once_only(){
 		if payload="$(read_front_cache)"; then
 			printf '%s' "${payload}"
 			return 0
-		fi
-		# serve/ctl 不可用且没有有效缓存时，回退到本地单次检测，
-		# 避免状态服务通信异常导致页面长期停留在 Waiting。
-		if status_tool_bin="$(pick_status_tool)"; then
-			if payload="$(refresh_payload_once "${status_tool_bin}")"; then
-				printf '%s' "${payload}"
-				return 0
-			fi
 		fi
 		set_waiting_status
 		get_status_payload

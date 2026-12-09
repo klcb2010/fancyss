@@ -15,16 +15,18 @@ require_cmd() {
 }
 
 require_cmd curl
-require_cmd jq
 require_cmd md5sum
-# UPX is optional; keep upstream binaries intact when compressors are unavailable.
+require_cmd awk
+require_cmd sed
+require_cmd "${UPX5}"
+require_cmd "${UPX4}"
 
 API_URL="${API_URL:-https://api.github.com/repos/pymumu/smartdns/releases/latest}"
 
 echo "fetching latest smartdns release info ..."
 JSON="$(curl -fsSL --retry 3 --retry-delay 1 "${API_URL}")"
 
-TAG="$(jq -er '.tag_name | select(type == "string" and length > 0)' <<< "${JSON}")"
+TAG="$(printf '%s' "${JSON}" | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
 if [ -z "${TAG}" ]; then
 	echo "error: failed to parse tag_name from GitHub API response" >&2
 	exit 1
@@ -39,18 +41,21 @@ fi
 
 OUT_DIR="v${VER}"
 if [ -d "${OUT_DIR}" ]; then
-	if [ ! -s "${OUT_DIR}/smartdns_arm64" ] || [ ! -s "${OUT_DIR}/smartdns_armv7" ] || [ ! -s "${OUT_DIR}/smartdns_armv5" ] || [ ! -s "${OUT_DIR}/md5sum.txt" ]; then
-		echo "error: existing release directory is incomplete: ${OUT_DIR}" >&2
-		exit 1
-	fi
-	printf '%s\n' "v${VER}" > latest.txt
 	echo "already exists: ${SCRIPT_DIR}/${OUT_DIR}"
 	exit 0
 fi
 
 get_asset_url() {
 	local asset_name="$1"
-	jq -r --arg name "${asset_name}" '[.assets[] | select(.name == $name) | .browser_download_url][0] // empty' <<< "${JSON}"
+	printf '%s\n' "${JSON}" | awk -v name="${asset_name}" '
+		$0 ~ ("\"name\": \"" name "\"") { found=1; next }
+		found && /"browser_download_url":/ {
+			sub(/.*"browser_download_url":[[:space:]]*"/, "");
+			sub(/".*/, "");
+			print;
+			exit
+		}
+	'
 }
 
 URL_AARCH64="$(get_asset_url "smartdns-aarch64")"
@@ -72,33 +77,21 @@ curl -fL --retry 3 --retry-delay 1 --progress-bar -o "${TMP_DIR}/smartdns-arm" "
 
 chmod +x "${TMP_DIR}/smartdns-aarch64" "${TMP_DIR}/smartdns-arm"
 
-STAGE_DIR="${TMP_DIR}/release"
-mkdir -p "${STAGE_DIR}"
+mkdir -p "${OUT_DIR}"
 
-cp -f "${TMP_DIR}/smartdns-aarch64" "${STAGE_DIR}/smartdns_arm64"
-cp -f "${TMP_DIR}/smartdns-arm" "${STAGE_DIR}/smartdns_armv7"
-cp -f "${TMP_DIR}/smartdns-arm" "${STAGE_DIR}/smartdns_armv5"
-chmod +x "${STAGE_DIR}/smartdns_arm64" "${STAGE_DIR}/smartdns_armv7" "${STAGE_DIR}/smartdns_armv5"
+cp -f "${TMP_DIR}/smartdns-aarch64" "${OUT_DIR}/smartdns_arm64"
+cp -f "${TMP_DIR}/smartdns-arm" "${OUT_DIR}/smartdns_armv7"
+cp -f "${TMP_DIR}/smartdns-arm" "${OUT_DIR}/smartdns_armv5"
 
-if command -v "${UPX5}" >/dev/null 2>&1; then
-	echo "compressing with ${UPX5}: smartdns_arm64"
-	"${UPX5}" --lzma --ultra-brute "${STAGE_DIR}/smartdns_arm64"
-	echo "compressing with ${UPX5}: smartdns_armv7"
-	"${UPX5}" --lzma --ultra-brute "${STAGE_DIR}/smartdns_armv7"
-else
-	echo "UPX 5 not found; keeping ARM64/ARMv7 SmartDNS binaries uncompressed."
-fi
+chmod +x "${OUT_DIR}/smartdns_arm64" "${OUT_DIR}/smartdns_armv7" "${OUT_DIR}/smartdns_armv5"
 
-if command -v "${UPX4}" >/dev/null 2>&1; then
-	echo "compressing with ${UPX4}: smartdns_armv5"
-	"${UPX4}" --lzma --ultra-brute "${STAGE_DIR}/smartdns_armv5"
-else
-	echo "UPX 4 not found; keeping ARMv5 SmartDNS binary uncompressed."
-fi
+echo "compressing with ${UPX5}: smartdns_arm64"
+"${UPX5}" --lzma --ultra-brute "${OUT_DIR}/smartdns_arm64"
+echo "compressing with ${UPX5}: smartdns_armv7"
+"${UPX5}" --lzma --ultra-brute "${OUT_DIR}/smartdns_armv7"
+echo "compressing with ${UPX4}: smartdns_armv5"
+"${UPX4}" --lzma --ultra-brute "${OUT_DIR}/smartdns_armv5"
 
-(cd "${STAGE_DIR}" && md5sum smartdns_arm64 smartdns_armv7 smartdns_armv5 > md5sum.txt)
-mv "${STAGE_DIR}" "${OUT_DIR}"
-printf '%s\n' "v${VER}" > latest.txt
+(cd "${OUT_DIR}" && md5sum smartdns_arm64 smartdns_armv7 smartdns_armv5 > md5sum.txt)
 
 echo "done: ${SCRIPT_DIR}/${OUT_DIR}"
-

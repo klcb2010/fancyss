@@ -1,0 +1,393 @@
+// Read views use WS frames. Only the same-origin firmware API can approve a
+// socket challenge. Never authorize an operation supplied by the peer.
+function fssAdminSocket() {
+	var wire = new WebSocket("ws://" + window.location.hostname + ":803/");
+	var socket = {readyState: 0};
+	var active = "", nonce = "", granted = false, timer = null, auth = null;
+	var repeat = {"shunt":6000, "history-foreign":2000, "history-china":2000, "test-live":1000};
+	function cancel() {
+		clearTimeout(timer);
+		if (auth) { var pending = auth; auth = null; pending.abort(); }
+	}
+	socket.close = function() { socket.readyState = 2; cancel(); wire.close(); };
+	function failed() {
+		if (socket.readyState >= 2) return;
+		socket.close();
+		if (socket.onerror) socket.onerror();
+	}
+	socket.send = function(view) {
+		if (socket.readyState !== 1) throw new Error("WebSocket closed");
+		clearTimeout(timer);
+		if (active === view) return;
+		if (active) throw new Error("WebSocket busy");
+		active = view; nonce = ""; granted = false; wire.send(view);
+	};
+	wire.onopen = function(e) { socket.readyState = 1; if (socket.onopen) socket.onopen(e); };
+	wire.onclose = function(e) { socket.readyState = 3; cancel(); if (socket.onclose) socket.onclose(e); };
+	wire.onerror = failed;
+	wire.onmessage = function(e) {
+		if (socket.readyState !== 1 || !active) return;
+		var message = String(e.data);
+		if (!granted) {
+			var okm = /^FSS-OK ([0-9a-f]{32})$/.exec(message);
+			if (okm && !nonce) {
+				nonce = okm[1];
+				granted = true;
+				return;
+			}
+			var m = /^FSS-AUTH ([0-9a-f]{32})$/.exec(message);
+			if (!m || nonce) { failed(); return; }
+			nonce = m[1];
+			var id = 1 + Math.floor(Math.random() * 99999999);
+			auth = $.ajax({type:"POST", contentType:"application/json", url:"/_api/", cache:false, dataType:"json", timeout:15000,
+				data:JSON.stringify({id:id, method:"ss_admin.sh", params:[["grant",nonce].concat(active.split(" ")).join(",")], fields:{}})});
+			auth.done(function(reply) {
+				auth = null;
+				if (socket.readyState !== 1) return;
+				if (!reply || String(reply.result) !== String(id)) {
+					if (!reply || reply.result === "FSS_DENIED") fssAdminSessionHint();
+					failed();
+					return;
+				}
+				granted = true; wire.send("confirm " + nonce);
+			}).fail(function(xhr, textStatus) {
+				auth = null;
+				if (socket.readyState === 1 && textStatus !== "timeout" && textStatus !== "abort" && (!xhr || xhr.status !== 0)) {
+					fssAdminSessionHint();
+				}
+				failed();
+			});
+			return;
+		}
+		if (message === "FSS-END " + nonce) {
+			var view = active;
+			active = ""; nonce = ""; granted = false;
+			var delay = repeat[view] || (view.indexOf("test-node ") === 0 ? 1000 : 0);
+			if (delay) timer = setTimeout(function() {
+				if (socket.readyState === 1) socket.send(view);
+			}, delay);
+		} else if (message === "FSS-DENIED") {
+			failed();
+		} else if (socket.onmessage) {
+			socket.onmessage(e);
+		}
+	};
+	return socket;
+}
+
+function fssAdminRequest(id, params, success, failure) {
+	for (var i=0; i<params.length; i++) {
+		if (typeof params[i] !== "string" || !/^[A-Za-z0-9._+/=-]+$/.test(params[i]) || /[\r\n]/.test(params[i])) { failure(); return; }
+	}
+	return $.ajax({type:"POST", contentType:"application/json", url:"/_api/", cache:false, dataType:"json",
+		data:JSON.stringify({id:id, method:"ss_admin.sh", params:[params.join(",")], fields:{}}),
+		success:function(reply) {
+			if (!reply || reply.result == null || reply.result === "FSS_DENIED") { failure(); return; }
+			success(reply);
+		}, error:failure});
+}
+
+// Commit settings only after the action and its arguments have been checked.
+// Small settings fit in one RPC. Large ones are staged in private tmpfs.
+function fssAdminControl(id, operation, fields, success, onError) {
+	function failed(reason) {
+		var message = reason === "FSS_JQ_UNAVAILABLE" ? "缺少可运行的 jq，请在软件中心覆盖安装当前平台的 fancyss 后重试。" : "";
+		if (typeof onError === "function" && onError(message) === true) return;
+		if (typeof layer !== "undefined") layer.msg(message || "操作未确认，请检查管理会话、参数和任务状态。");
+	}
+	var payload;
+	try {
+		payload = fields && Object.keys(fields).length ? base64_encode_utf8(JSON.stringify(fields)) : "";
+	} catch (e) { failed(); return; }
+	function accepted(reply) {
+		if (String(reply.result) === String(id) || reply.result === "busy") success(reply);
+		else failed(reply.result);
+	}
+	if (!payload) return fssAdminRequest(id, ["run"].concat(operation), accepted, failed);
+	var size = 512, count = Math.ceil(payload.length / size);
+	if (count === 1) return fssAdminRequest(id, ["apply",payload].concat(operation), accepted, failed);
+	return fssAdminRequest(100 + Math.floor(Math.random()*99999900), ["begin",String(count)].concat(operation), function(reply) {
+		var token = String(reply.result), i = 0;
+		if (!/^[a-f0-9]{32}$/.test(token)) { failed(); return; }
+		function next() {
+			if (i === count) {
+				fssAdminRequest(id, ["commit",token].concat(operation), accepted, failed);
+				return;
+			}
+			var partId = 1 + Math.floor(Math.random()*99999999);
+			var part = payload.slice(i*size,(i+1)*size);
+			fssAdminRequest(partId, ["part", token, String(i), part], function(r) {
+				if (String(r.result) !== String(partId)) { failed(); return; }
+				i++; next();
+			}, failed);
+		}
+		next();
+	}, failed);
+}
+
+function fssAdminRead(view, opts) {
+	var id = 100 + Math.floor(Math.random()*99999900);
+	return $.ajax({type:"POST",contentType:"application/json",url:"/_api/",cache:false,dataType:"json",timeout:opts.timeout,
+		data:JSON.stringify({id:id,method:"ss_admin.sh",params:[["read"].concat(view.split(" ")).join(",")],fields:{}}),
+		success:function(reply) {
+			if (!reply || typeof reply.result !== "string" || reply.result.indexOf("FSS-DATA ") !== 0) {
+				if (!opts.silentAuth) fssAdminSessionHint();
+				if (opts.error) opts.error(null, "denied");
+				return;
+			}
+			if (opts.success) opts.success(base64_decode_utf8(reply.result.slice(9)));
+		}, error:opts.error, complete:opts.complete});
+}
+function fssAdminFile(opts) {
+	var path = opts.url.split("?")[0];
+	var views = {"/_temp/ss_log.txt":"log-plugin","/_temp/ss_subscribe_log.txt":"log-subscribe",
+		"/_temp/ssf_status.txt":"history-foreign-file","/_temp/ssc_status.txt":"history-china-file",
+		"/_temp/webtest.txt":"test-cache","/_temp/webtest_bakcup.txt":"test-backup",
+		"/_temp/ss_status.txt":"status-cache"};
+	var view = views[path], match = /^\/_temp\/ss_import_([a-f0-9]{32})\.log$/.exec(path);
+	if (match) view = "log-import " + match[1];
+	return view ? fssAdminRead(view, opts) : $.ajax(opts);
+}
+
+var fssAdminLastHint = 0;
+function fssAdminSessionHint() {
+	if (Date.now()-fssAdminLastHint < 10000) return;
+	fssAdminLastHint = Date.now();
+	if (typeof layer !== "undefined") layer.msg("管理请求未获授权，请确认已登录。");
+}
+
+// The initial RPC acknowledges admission. Only the matching worker can report completion.
+var fssApplyPending = false;
+function fssApplySettings(action, fields, requestedTarget) {
+	if (fssApplyPending) return;
+	fssApplyPending = true;
+	submit_flag = "1";
+	var id = 1 + Math.floor(Math.random() * 99999999), toast, previousText, fullLog = false;
+	var startedAt = performance.now(), stepElement, latestStep;
+	var mode = action === "restart" ? db_ss.ss_basic_mode : E("ss_basic_mode").value;
+	var hot = E("ss_basic_shunt_hot_reload");
+	var logOnly = !hot || !hot.checked || action === "restart" || action === "stop";
+	var labels = {shunt:"正在热更新分流规则", acl:"正在更新访问控制防火墙", cron:"正在更新定时任务", "acl-cron":"正在更新访问控制和定时任务"};
+	function target(tag) {
+		if (tag === "direct") return "DIRECT（直连）";
+		var match = /^proxy([0-9]+)$/.exec(tag);
+		return match ? String((confs[match[1]] || {}).name || ("节点 " + match[1])) : "";
+	}
+	function notice(title, running, from, to, pid, step) {
+		latestStep = step || "";
+		var html = '<div class="fss-notice" role="status"><span class="fss-notice-icon ' +
+			(running ? 'is-busy' : 'is-done') + '" aria-hidden="true"></span><div class="fss-notice-body">' +
+			'<div class="fss-notice-heading"><div class="fss-notice-title">' + htmlEscape(title) +
+			'</div><span class="fss-notice-elapsed" role="timer" aria-live="off" title="本次操作用时">0 秒</span></div>';
+		if (from && to) {
+			html += '<div class="fss-notice-route"><bdi>' + htmlEscape(from) + '</bdi> ' +
+				'<span class="fss-notice-target"><span class="fss-notice-arrow">→</span> <bdi>' +
+				htmlEscape(to) + '</bdi></span></div>';
+		}
+		if (running) html += '<div class="fss-notice-detail fss-notice-step"></div>';
+		if (pid) html += '<div class="fss-notice-detail">Xray PID <code>' + pid + '</code> 保持不变</div>';
+		html += '</div></div>';
+		if (html === previousText) {
+			if (stepElement && stepElement.textContent !== latestStep) stepElement.textContent = latestStep;
+			return;
+		}
+		previousText = html;
+		if (toast != null) layer.close(toast);
+		var timer;
+		toast = layer.msg(html, {
+			skin:"fss-apply-toast", icon:-1, maxWidth:0, time:running ? 0 : 4200,
+			shade:[1, running ? "rgba(11,18,25,.22)" : "rgba(11,18,25,.10)"],
+			success:function(layero, index) {
+				var shade = E("layui-layer-shade" + index);
+				if (shade) shade.classList.add(running ? "fss-notice-shade-busy" : "fss-notice-shade-done");
+				var clock = layero[0].querySelector(".fss-notice-elapsed");
+				function updateClock() {
+					var seconds = Math.floor((performance.now() - startedAt) / 1000);
+					clock.textContent = !running && seconds === 0 ? "<1 秒" : seconds + " 秒";
+				}
+				updateClock();
+				stepElement = layero[0].querySelector(".fss-notice-step");
+				if (stepElement) stepElement.textContent = latestStep;
+				if (running) timer = setInterval(updateClock, 1000);
+			},
+			end:function() { if (timer != null) clearInterval(timer); }
+		});
+	}
+	var applyWs = null, applyWsOpenTimer = null, wsLogs = [], wsFallbackStarted = false, completed = false;
+	function closeApplyWs() {
+		if (applyWsOpenTimer != null) { clearTimeout(applyWsOpenTimer); applyWsOpenTimer = null; }
+		if (applyWs) {
+			var s = applyWs;
+			applyWs = null;
+			try { s.close(); } catch (e) {}
+		}
+	}
+	function finish() {
+		completed = true;
+		closeApplyWs();
+		fssApplyPending = false;
+		submit_flag = "0";
+		if (toast != null) { layer.close(toast); toast = null; }
+	}
+	function showLog() {
+		if (fullLog) return;
+		fullLog = true;
+		if (toast != null) { layer.close(toast); toast = null; }
+		db_ss.ss_basic_action = action === "stop" ? "0" : (mode === "7" ? "28" : mode);
+		showSSLoadingBar();
+		E("ok_button").style.display = "none";
+		E("ss_apply_restart").style.display = "none";
+		var text = wsLogs.join("\n").trim();
+		E("log_content3").value = text || "正在读取本次操作日志…";
+	}
+	function finishLog(note, unchanged) {
+		finish();
+		var area = E("log_content3");
+		if (note) area.value += "\n" + note;
+		area.scrollTop = area.scrollHeight;
+		E("ss_apply_restart").style.display = unchanged ? "" : "none";
+		E("ok_button1").value = unchanged ? "取消" : "关闭";
+		E("ok_button").style.display = "";
+	}
+	function applyLogText(text, phase, scope, fromWs) {
+		var area = E("log_content3");
+		if (text) area.value = text.replace(/^XU6J03M6$/gm, "").trim();
+		else if (phase !== "running") area.value = "本次操作的详细日志已不可用。";
+		area.scrollTop = area.scrollHeight;
+		if (phase === "running") { if (!fromWs) retry(); return; }
+		if (phase === "error") {
+			var failure = text ? "应用失败，请检查上方日志。" : "本次配置应用失败。";
+			if (scope === "restored") failure = "应用失败，已保留原运行配置。";
+			if (scope === "restore-failed") failure = "回滚未完成，请检查插件日志和运行状态。";
+			finishLog(failure);
+			return;
+		}
+		if (scope === "unchanged") {
+			finishLog("没有检测到配置更改，已跳过插件重启。如需重新启动服务，请点击“重启插件”。", true);
+		} else {
+			finishLog();
+			if (scope !== "off" && text) count_down_close();
+		}
+	}
+	function readLog(phase, scope) {
+		fssAdminRead("apply-log " + id, {timeout:6000, silentAuth:true, success:function(text) {
+			applyLogText(text, phase, scope, false);
+		}, error:retry});
+	}
+	function unavailable() {
+		showLog();
+		finishLog("未能确认本次应用结果，请检查插件日志和管理会话。");
+	}
+	function handleState(raw, fromWs) {
+		if (completed) return;
+		var s = raw.trim().split(/\s+/), phase = s[0], scope = s[1];
+		if (phase !== "running" && phase !== "ok" && phase !== "error") { if (!fromWs) retry(); return; }
+		if (phase === "running" && scope === "checking" && !fullLog) { if (!fromWs) retry(); return; }
+		var pidChanged = scope === "shunt" && phase === "ok" && s[2] !== s[3];
+		if (fullLog || phase === "error" || pidChanged || (!labels[scope] && scope !== "unchanged")) {
+			showLog();
+			if (fromWs) {
+				var text = wsLogs.join("\n").trim();
+				if (phase === "running") {
+					if (text) applyLogText(text, phase, scope, true);
+					return;
+				}
+				closeApplyWs();
+				if (text) applyLogText(text, phase, scope, true);
+				else readLog(phase, scope);
+				return;
+			}
+			readLog(phase, scope);
+			return;
+		}
+		var from = target(s[4] || ""), to = target(s[5] || "");
+		var switching = scope === "shunt" && from && requestedTarget && from !== requestedTarget;
+		if (phase === "running") {
+			var step = s.slice(6).join(" ") || "准备应用配置";
+			if (switching) notice("正在切换兜底出站", true, from, requestedTarget, "", step);
+			else if (labels[scope]) notice(labels[scope], true, "", "", "", step);
+			if (!fromWs) retry();
+			return;
+		}
+		finish();
+		if (scope === "unchanged") {
+			layer.confirm("没有检测到配置更改，已跳过插件重启。<br>如需重新启动服务，请点击“重启插件”。", {title:"配置未更改", btn:["重启插件","取消"]}, function(i){
+				layer.close(i); fssApplySettings("restart", {});
+			});
+			return;
+		}
+		var pid = scope === "shunt" && /^[1-9][0-9]*$/.test(s[2]) && s[2] === s[3] ? s[3] : "";
+		if (scope === "shunt" && from && to && from !== to) {
+			notice("兜底出站已切换", false, from, to, pid);
+		} else {
+			var title = {shunt:"分流规则已热更新", cron:"定时任务已更新", acl:"访问控制防火墙已更新", "acl-cron":"访问控制和定时任务已更新"}[scope];
+			notice(title || "配置已应用", false, "", "", pid);
+		}
+		get_dbus_data();
+	}
+	function poll() {
+		if (completed) return;
+		fssAdminRead("apply-result " + id, {timeout:6000, silentAuth:true, success:function(raw) {
+			handleState(raw, false);
+		}, error:retry});
+	}
+	var deadline = Date.now() + 240000;
+	function retry() {
+		if (completed) return;
+		if (Date.now() >= deadline) unavailable();
+		else setTimeout(poll, fullLog ? 1000 : 250);
+	}
+	function fallbackToHttpPoll() {
+		if (completed || wsFallbackStarted) return;
+		wsFallbackStarted = true;
+		closeApplyWs();
+		poll();
+	}
+	function startWatch() {
+		if (typeof ws_flag === "undefined" || ws_flag != 1 || typeof WebSocket === "undefined") {
+			poll();
+			return;
+		}
+		try {
+			applyWs = fssAdminSocket();
+		} catch (e) {
+			fallbackToHttpPoll();
+			return;
+		}
+		applyWsOpenTimer = setTimeout(fallbackToHttpPoll, 2500);
+		applyWs.onopen = function() {
+			if (applyWsOpenTimer != null) { clearTimeout(applyWsOpenTimer); applyWsOpenTimer = null; }
+			if (!applyWs || completed) return;
+			try {
+				applyWs.send("apply-stream " + id);
+			} catch (e) {
+				fallbackToHttpPoll();
+			}
+		};
+		applyWs.onmessage = function(e) {
+			if (completed) return;
+			var msg = String(e.data || "");
+			if (msg.indexOf("__FSS_APPLY_LOG__ ") === 0) {
+				var line = msg.slice(18);
+				if (line !== "XU6J03M6") {
+					wsLogs.push(line);
+					if (fullLog) {
+						var area = E("log_content3");
+						area.value = wsLogs.join("\n").trim();
+						area.scrollTop = area.scrollHeight;
+					}
+				}
+			} else if (msg.indexOf("__FSS_APPLY_STATE__ ") === 0) {
+				handleState(msg.slice(20), true);
+			}
+		};
+		applyWs.onerror = fallbackToHttpPoll;
+		applyWs.onclose = fallbackToHttpPoll;
+	}
+	if (logOnly) showLog();
+	fssAdminControl(id, [action], fields, startWatch, function(message) {
+		showLog();
+		finishLog(message || "提交未获确认，请检查管理会话及插件状态。");
+		return true;
+	});
+}

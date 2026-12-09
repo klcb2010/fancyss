@@ -102,7 +102,7 @@ rm -rf /koolshare/bin/curl-fancyss
 rm -rf /koolshare/bin/hysteria2
 rm -rf /koolshare/bin/haveged
 rm -rf /koolshare/bin/naive
-rm -rf /koolshare/bin/anytls-go
+rm -rf /koolshare/bin/anytls-zig
 rm -rf /koolshare/bin/ipt2socks
 rm -rf /koolshare/bin/dnsclient
 rm -rf /koolshare/bin/sslocal
@@ -124,6 +124,8 @@ rm -rf /koolshare/res/icon-shadowsocks.png
 rm -rf /koolshare/res/arrow-down.gif
 rm -rf /koolshare/res/arrow-up.gif
 rm -rf /koolshare/res/ss-menu.js
+rm -f /koolshare/res/ss-admin.js /koolshare/res/ss-xdrive.js
+rm -rf /var/run/fancyss-admin /var/run/fancyss-ws
 rm -rf /koolshare/res/qrcode.js
 rm -rf /koolshare/res/tablednd.js
 
@@ -132,7 +134,7 @@ rm -rf /data/xray >/dev/null 2>&1
 rm -rf /data/v2ray >/dev/null 2>&1
 rm -rf /data/hysteria2 >/dev/null 2>&1
 rm -rf /data/naive >/dev/null 2>&1
-rm -rf /data/anytls-go >/dev/null 2>&1
+rm -rf /data/anytls-zig >/dev/null 2>&1
 rm -rf /data/sslocal >/dev/null 2>&1
 rm -rf /data/rss-local >/dev/null 2>&1
 rm -rf /data/rss-redir >/dev/null 2>&1
@@ -190,6 +192,7 @@ rm -rf /koolshare/res/game.png
 # rm -rf /koolshare/bin/isutf8 >/dev/null 2>&1
 purge_fancyss_dbus
 
+rm -rf /var/run/fancyss-apply-results
 rm -rf /tmp/fancyss_* >/dev/null 2>&1
 rm -rf /tmp/ss_conf_* >/dev/null 2>&1
 rm -rf /tmp/ss_backup >/dev/null 2>&1

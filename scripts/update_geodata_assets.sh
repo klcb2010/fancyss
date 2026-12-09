@@ -1,10 +1,13 @@
 #!/bin/sh
 
 set -eu
+export LC_ALL=C
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "${SCRIPT_DIR}/.." && pwd)"
-RULES_ROOT="${REPO_ROOT}/rules_ng2"
+SOURCE_ROOT="${REPO_ROOT}/rules_ng2"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/fss_geodata_assets.XXXXXX")"
+RULES_ROOT="${TMP_DIR}/rules_ng2"
 SITE_DIR="${RULES_ROOT}/site"
 IP_DIR="${RULES_ROOT}/ip"
 META_DIR="${RULES_ROOT}/meta"
@@ -13,7 +16,6 @@ PRESETS_JSON="${META_DIR}/presets.json"
 COUNTS_JSON="${META_DIR}/rule_counts.json"
 PKG_RULES_ROOT="${REPO_ROOT}/fancyss/ss/rules_ng2"
 MANIFEST_FILE="${REPO_ROOT}/fancyss/res/shunt_manifest.json.js"
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/fss_geodata_assets.XXXXXX")"
 DO_FETCH=1
 
 cleanup() {
@@ -61,19 +63,111 @@ need_cmd awk
 need_cmd sort
 need_cmd curl
 
-mkdir -p "${SITE_DIR}" "${IP_DIR}" "${META_DIR}" "${PKG_RULES_ROOT}"
+cp -a "${SOURCE_ROOT}" "${RULES_ROOT}"
+
+reject_bad_download() {
+	local file="$1"
+	local label="${2:-$file}"
+	if [ ! -s "$file" ]; then
+		echo "downloaded empty file: ${label}" >&2
+		return 1
+	fi
+	if LC_ALL=C grep -q "$(printf '\0')" "$file" 2>/dev/null; then
+		echo "downloaded binary/corrupt payload: ${label}" >&2
+		return 1
+	fi
+	if head -n 20 "$file" | grep -Eiq '<!doctype[[:space:]]+html|<html[[:space:]>]|<head[[:space:]>]|<title>|404:[[:space:]]*not[[:space:]]+found|502[[:space:]]+bad[[:space:]]+gateway|503[[:space:]]+service|access[[:space:]]+denied|rate[[:space:]]+limit|cf-error-details'; then
+		echo "downloaded HTML/error page instead of rule data: ${label}" >&2
+		return 1
+	fi
+}
 
 fetch_url() {
-	curl -fsSL --connect-timeout 20 --retry 3 --retry-delay 1 "$1"
+	curl -fsSL --connect-timeout 20 --max-time 180 --retry 3 --retry-delay 2 --retry-connrefused -o "$2" "$1" || return 1
+	reject_bad_download "$2" "$1"
+}
+
+check_category_guard() {
+	local family="$1"
+	local id="$2"
+	local new_file="$3"
+	local old_file="${SOURCE_ROOT}/${family}/${id}.txt"
+	local new_count old_count min_floor=1
+
+	new_count="$(awk 'END{print NR+0}' "$new_file")"
+	case "${family}:${id}" in
+	site:cn) min_floor=50000 ;;
+	site:gfw) min_floor=3000 ;;
+	site:proxy) min_floor=5000 ;;
+	site:block-list) min_floor=100 ;;
+	site:apple-cn) min_floor=50 ;;
+	site:google-cn) min_floor=30 ;;
+	site:cdn-test) min_floor=30 ;;
+	site:rotlist) min_floor=10 ;;
+	ip:cn) min_floor=2500 ;;
+	esac
+
+	if [ "${new_count}" -lt "${min_floor}" ]; then
+		echo "category ${family}/${id} count too low: ${new_count} < min ${min_floor}" >&2
+		return 1
+	fi
+
+	if [ "${ALLOW_LARGE_DROP:-0}" != "1" ] && [ -s "${old_file}" ]; then
+		old_count="$(awk 'END{print NR+0}' "$old_file")"
+		if [ "${old_count}" -ge 20 ] && [ $((new_count * 100)) -lt $((old_count * 60)) ]; then
+			echo "category ${family}/${id} dropped sharply: ${old_count} -> ${new_count} (>40% drop; set ALLOW_LARGE_DROP=1 to override)" >&2
+			return 1
+		fi
+	fi
+}
+
+verify_geodata_artifacts() {
+	local geotool_bin=""
+	geotool_bin="$(pick_host_geotool 2>/dev/null || true)"
+	[ -s "${RULES_ROOT}/dat/geosite.dat" ] || { echo "missing compiled geosite.dat" >&2; return 1; }
+	[ -s "${RULES_ROOT}/dat/geoip.dat" ] || { echo "missing compiled geoip.dat" >&2; return 1; }
+	jq -e . "${COUNTS_JSON}" >/dev/null 2>&1 || { echo "invalid rule_counts.json" >&2; return 1; }
+
+	local gs_actual gs_meta gi_actual gi_meta
+	gs_actual="$(md5sum "${RULES_ROOT}/dat/geosite.dat" | awk '{print $1}')"
+	gi_actual="$(md5sum "${RULES_ROOT}/dat/geoip.dat" | awk '{print $1}')"
+	gs_meta="$(jq -r '.dat["geosite.dat"].md5 // empty' "${COUNTS_JSON}")"
+	gi_meta="$(jq -r '.dat["geoip.dat"].md5 // empty' "${COUNTS_JSON}")"
+	[ -n "${gs_meta}" ] && [ "${gs_actual}" = "${gs_meta}" ] || { echo "geosite.dat md5 mismatch: ${gs_actual} vs ${gs_meta}" >&2; return 1; }
+	[ -n "${gi_meta}" ] && [ "${gi_actual}" = "${gi_meta}" ] || { echo "geoip.dat md5 mismatch: ${gi_actual} vs ${gi_meta}" >&2; return 1; }
+
+	if [ -n "${geotool_bin}" ]; then
+		"${geotool_bin}" stat -i "${RULES_ROOT}/dat/geosite.dat" -c cn,gfw,apple-cn,google-cn,block-list,rotlist,cdn-test > "${TMP_DIR}/verify_site.tsv" || {
+			echo "geotool stat verification failed on geosite.dat" >&2
+			return 1
+		}
+		for cat_name in cn gfw apple-cn google-cn block-list rotlist cdn-test; do
+			got="$(awk -F'\t' -v c="$cat_name" 'tolower($1)==c{print $2}' "${TMP_DIR}/verify_site.tsv")"
+			exp="$(jq -r --arg c "$cat_name" '.site[$c].total // 0' "${COUNTS_JSON}")"
+			if [ "${got:-0}" -le 0 ] || [ "${got:-0}" != "${exp}" ]; then
+				echo "geosite.dat verification failed for ${cat_name}: got=${got:-0} exp=${exp}" >&2
+				return 1
+			fi
+		done
+		v4_got="$("${geotool_bin}" geoip-stat -i "${RULES_ROOT}/dat/geoip.dat" -c cn --ipv4 | awk -F'\t' 'tolower($1)=="cn"{print $2}')"
+		v6_got="$("${geotool_bin}" geoip-stat -i "${RULES_ROOT}/dat/geoip.dat" -c cn --ipv6 | awk -F'\t' 'tolower($1)=="cn"{print $2}')"
+		v4_exp="$(jq -r '.ip.cn.ipv4 // 0' "${COUNTS_JSON}")"
+		v6_exp="$(jq -r '.ip.cn.ipv6 // 0' "${COUNTS_JSON}")"
+		if [ "${v4_got:-0}" -le 0 ] || [ "${v4_got:-0}" != "${v4_exp}" ] || [ "${v6_got:-0}" -le 0 ] || [ "${v6_got:-0}" != "${v6_exp}" ]; then
+			echo "geoip.dat verification failed for cn: v4=${v4_got:-0}/${v4_exp} v6=${v6_got:-0}/${v6_exp}" >&2
+			return 1
+		fi
+	fi
 }
 
 pick_host_geotool() {
-	if [ -x "${REPO_ROOT}/tool/geotool/zig-out/bin/geotool" ]; then
-		printf '%s\n' "${REPO_ROOT}/tool/geotool/zig-out/bin/geotool"
+	local host_bin="${REPO_ROOT}/binaries/geotool/geotool-v$(cat "${REPO_ROOT}/tool/geotool/VERSION")-linux-x86_64"
+	if [ "$(uname -m)" = x86_64 ] && [ -x "${host_bin}" ]; then
+		printf '%s\n' "${host_bin}"
 		return 0
 	fi
-	if [ -x "${REPO_ROOT}/binaries/geotool/geotool-v1.2-linux-x86_64" ]; then
-		printf '%s\n' "${REPO_ROOT}/binaries/geotool/geotool-v1.2-linux-x86_64"
+	if [ -x "${REPO_ROOT}/tool/geotool/zig-out/bin/geotool" ]; then
+		printf '%s\n' "${REPO_ROOT}/tool/geotool/zig-out/bin/geotool"
 		return 0
 	fi
 	if command -v geotool >/dev/null 2>&1; then
@@ -134,7 +228,7 @@ build_count_summary() {
 		find "${SITE_DIR}" -maxdepth 1 -type f -name '*.txt' | sort | while IFS= read -r file
 		do
 			asset_id="$(basename "${file}" .txt)"
-			count="$(wc -l < "${file}" | tr -d ' ')"
+			count="$(awk '{ sub(/#.*/, ""); if (NF) n++ } END { print n+0 }' "${file}")"
 			printf '%s\t%s\n' "${asset_id}" "${count:-0}"
 		done > "${TMP_DIR}/site_stats.tsv"
 		find "${IP_DIR}" -maxdepth 1 -type f -name '*.txt' | sort | while IFS= read -r file
@@ -175,16 +269,53 @@ build_count_summary() {
 		' < "${TMP_DIR}/ip_stats.tsv")"
 	fi
 
+	local chnroute_ipv4_ips="0"
+	if [ -s "${IP_DIR}/cn.txt" ]; then
+		chnroute_ipv4_ips="$(awk -F/ '
+			/:/ || /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+			{
+				prefix = (NF == 1 ? 32 : $2 + 0)
+				if (prefix < 0 || prefix > 32) next
+				size = 1
+				for (i = prefix; i < 32; i++) size *= 2
+				n += size
+			}
+			END { printf "%.0f", n + 0 }
+		' "${IP_DIR}/cn.txt")"
+	fi
+	local geosite_md5="" geosite_size="0" geoip_md5="" geoip_size="0"
+	if [ -s "${RULES_ROOT}/dat/geosite.dat" ]; then
+		geosite_md5="$(md5sum "${RULES_ROOT}/dat/geosite.dat" | awk '{print $1}')"
+		geosite_size="$(wc -c < "${RULES_ROOT}/dat/geosite.dat" | tr -d '[:space:]')"
+	fi
+	if [ -s "${RULES_ROOT}/dat/geoip.dat" ]; then
+		geoip_md5="$(md5sum "${RULES_ROOT}/dat/geoip.dat" | awk '{print $1}')"
+		geoip_size="$(wc -c < "${RULES_ROOT}/dat/geoip.dat" | tr -d '[:space:]')"
+	fi
+	local gen_date=""
+	gen_date="$(TZ=UTC-8 date +%Y-%m-%d)"
+
 	jq -n \
 		--arg source "${source}" \
+		--arg date "${gen_date}" \
+		--argjson chnroute_ipv4_ips "${chnroute_ipv4_ips:-0}" \
+		--arg geosite_md5 "${geosite_md5}" \
+		--argjson geosite_size "${geosite_size:-0}" \
+		--arg geoip_md5 "${geoip_md5}" \
+		--argjson geoip_size "${geoip_size:-0}" \
 		--argjson site "${site_json}" \
 		--argjson ip "${ip_json}" \
 		--slurpfile presets "${PRESETS_JSON}" '
 		{
-			generated_at: (now | floor),
+			generated_at: ((($ENV.SOURCE_DATE_EPOCH // "") | select(length > 0) | tonumber) // (now | floor)),
+			date: $date,
 			source: $source,
+			dat: {
+				"geosite.dat": { md5: $geosite_md5, size: $geosite_size },
+				"geoip.dat": { md5: $geoip_md5, size: $geoip_size }
+			},
 			site: $site,
-			ip: $ip,
+			ip: ($ip | if .cn then .cn.ipv4_ips = $chnroute_ipv4_ips else . end),
 			preset: (
 				reduce $presets[0][] as $preset ({};
 					.[$preset.id] = {
@@ -198,14 +329,11 @@ build_count_summary() {
 			)
 		}
 	' > "${summary_tmp}"
-	mv -f "${summary_tmp}" "${COUNTS_JSON}"
-}
-
-build_geodata_if_possible() {
-	if command -v git >/dev/null 2>&1 && command -v tar >/dev/null 2>&1 && [ -x "${REPO_ROOT}/scripts/ensure_local_go.sh" ]; then
-		"${REPO_ROOT}/scripts/build_geodata_fancyss.sh" >/dev/null 2>&1 || return 1
+	if [ -s "${COUNTS_JSON}" ] && jq -e --slurpfile old "${COUNTS_JSON}" \
+		'del(.generated_at, .date) == ($old[0] | del(.generated_at, .date))' "${summary_tmp}" >/dev/null; then
+		return 0
 	fi
-	return 0
+	mv -f "${summary_tmp}" "${COUNTS_JSON}"
 }
 
 normalize_site_tokens() {
@@ -315,7 +443,7 @@ normalize_site_plain_suffix() {
 		gsub(/^[*.]+/, "", value)
 		value = tolower(value)
 		if (value == "") return
-		if (value !~ /^[a-z0-9._-]+(\.[a-z0-9._-]+)+$/) return
+		if (value !~ /^[a-z0-9-]+(\.[a-z0-9._-]+)*$/) return
 		key = "domain:" value
 		if (!seen[key]++) print key
 	}
@@ -335,7 +463,9 @@ normalize_ip_plain() {
 		line = tolower(line)
 		if (line == "") next
 		if (line ~ /^ip-cidr:/) line = substr(line, 9)
-		if (valid_cidr(line) && !seen[line]++) print line
+		if (!valid_cidr(line)) next
+		if (index(line, "/") == 0) line = line "/32"
+		if (!seen[line]++) print line
 	}'
 }
 
@@ -346,27 +476,31 @@ emit_source() {
 	case "$family:$type" in
 	site:remote_domain_list_custom)
 		url=$(printf '%s' "$source_json" | jq -r '.url')
-		fetch_url "$url" | normalize_site_domain_list_custom
+		fetch_url "$url" "${TMP_DIR}/source.raw" || return 1
+		normalize_site_domain_list_custom < "${TMP_DIR}/source.raw"
 		;;
 	site:remote_666os_site)
 		url=$(printf '%s' "$source_json" | jq -r '.url')
-		fetch_url "$url" | normalize_site_666os
+		fetch_url "$url" "${TMP_DIR}/source.raw" || return 1
+		normalize_site_666os < "${TMP_DIR}/source.raw"
 		;;
 	site:local_gzip_domain_suffix)
 		path=$(printf '%s' "$source_json" | jq -r '.path')
-		gzip -dc "${REPO_ROOT}/${path}" | normalize_site_plain_suffix
+		gzip -dc "${REPO_ROOT}/${path}" > "${TMP_DIR}/source.raw" || return 1
+		normalize_site_plain_suffix < "${TMP_DIR}/source.raw"
 		;;
 	site:local_plain_domain_suffix)
 		path=$(printf '%s' "$source_json" | jq -r '.path')
-		cat "${REPO_ROOT}/${path}" | normalize_site_plain_suffix
+		normalize_site_plain_suffix < "${REPO_ROOT}/${path}"
 		;;
 	ip:remote_666os_ip)
 		url=$(printf '%s' "$source_json" | jq -r '.url')
-		fetch_url "$url" | normalize_ip_plain
+		fetch_url "$url" "${TMP_DIR}/source.raw" || return 1
+		normalize_ip_plain < "${TMP_DIR}/source.raw"
 		;;
 	ip:local_plain_cidr)
 		path=$(printf '%s' "$source_json" | jq -r '.path')
-		cat "${REPO_ROOT}/${path}" | normalize_ip_plain
+		normalize_ip_plain < "${REPO_ROOT}/${path}"
 		;;
 	*)
 		echo "unsupported source type: ${family}:${type}" >&2
@@ -391,11 +525,13 @@ build_asset_family() {
 				echo "manual asset missing: ${out_file}" >&2
 				exit 1
 			}
-			cat "$out_file" > "$tmp_file"
+			continue
 		elif [ "$DO_FETCH" = "1" ]; then
 			printf '%s' "$asset" | jq -c '.sources[]' | while IFS= read -r source
 			do
-				emit_source "$family" "$source"
+				emit_source "$family" "$source" > "${TMP_DIR}/source.normalized" || exit 1
+				[ -s "${TMP_DIR}/source.normalized" ] || { echo "empty source for $family/$id: $source" >&2; exit 1; }
+				cat "${TMP_DIR}/source.normalized"
 			done > "$tmp_file"
 		else
 			[ -f "$out_file" ] || {
@@ -409,6 +545,8 @@ build_asset_family() {
 		else
 			normalize_ip_plain < "$tmp_file" | sort -u > "${tmp_file}.norm"
 		fi
+		[ -s "${tmp_file}.norm" ] || { echo "empty category: $family/$id" >&2; exit 1; }
+		check_category_guard "$family" "$id" "${tmp_file}.norm" || exit 1
 		mv -f "${tmp_file}.norm" "$out_file"
 	done
 }
@@ -458,20 +596,24 @@ build_manifest() {
 	done
 	printf '];
 ' >> "$manifest_tmp"
-	mv -f "$manifest_tmp" "$MANIFEST_FILE"
 }
 
 sync_package_tree() {
 	rm -rf "${PKG_RULES_ROOT}"
-	mkdir -p "${PKG_RULES_ROOT}"
-	cp -a "${RULES_ROOT}/." "${PKG_RULES_ROOT}/"
+	mkdir -p "${PKG_RULES_ROOT}/dat" "${PKG_RULES_ROOT}/meta"
+	cp -f "${RULES_ROOT}/dat/geosite.dat" "${RULES_ROOT}/dat/geoip.dat" "${PKG_RULES_ROOT}/dat/"
+	cp -f "${RULES_ROOT}/meta/assets.json" "${RULES_ROOT}/meta/presets.json" "${RULES_ROOT}/meta/rule_counts.json" "${PKG_RULES_ROOT}/meta/"
 }
 
 build_asset_family site
 build_asset_family ip
-build_geodata_if_possible || true
+FSS_GEODATA_ROOT="${RULES_ROOT}" "${SCRIPT_DIR}/build_geodata_fancyss.sh"
 build_count_summary
+verify_geodata_artifacts
 build_manifest
+cp -a "${RULES_ROOT}/." "${SOURCE_ROOT}/"
+mkdir -p "$(dirname "${MANIFEST_FILE}")"
+mv -f "${TMP_DIR}/shunt_manifest.json.js" "${MANIFEST_FILE}"
 sync_package_tree
 
 echo "updated geodata assets under rules_ng2/{site,ip,meta}"

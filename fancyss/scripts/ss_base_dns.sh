@@ -4,10 +4,17 @@
 
 generate_smartdns_whitelist_file() {
 	local outfile="$1"
+	local geoip_dat="/koolshare/ss/rules_ng2/dat/geoip.dat"
 	[ -n "${outfile}" ] || return 1
 	: > "${outfile}"
-	[ -f "/koolshare/ss/rules/chnroute.txt" ] && sed 's/^/whitelist-ip /g' /koolshare/ss/rules/chnroute.txt >> "${outfile}"
-	[ -f "/koolshare/ss/rules/chnroute6.txt" ] && sed 's/^/whitelist-ip /g' /koolshare/ss/rules/chnroute6.txt >> "${outfile}"
+	if [ ! -s "/tmp/chnroute.txt" ] && [ -x "/koolshare/bin/geotool" ] && [ -s "${geoip_dat}" ]; then
+		/koolshare/bin/geotool geoip-export -i "${geoip_dat}" -c cn --ipv4 -o /tmp/chnroute.txt >/dev/null 2>&1 || true
+	fi
+	if [ ! -s "/tmp/chnroute6.txt" ] && [ -x "/koolshare/bin/geotool" ] && [ -s "${geoip_dat}" ]; then
+		/koolshare/bin/geotool geoip-export -i "${geoip_dat}" -c cn --ipv6 -o /tmp/chnroute6.txt >/dev/null 2>&1 || true
+	fi
+	[ -s "/tmp/chnroute.txt" ] && sed 's/^/whitelist-ip /g' /tmp/chnroute.txt >> "${outfile}"
+	[ -s "/tmp/chnroute6.txt" ] && sed 's/^/whitelist-ip /g' /tmp/chnroute6.txt >> "${outfile}"
 }
 
 SMARTDNS_STORAGE_PREFIX="j1:"
@@ -15,17 +22,13 @@ SMARTDNS_RELAY_PORT_BASE=1055
 SMARTDNS_RELAY_PORT_MAX=1070
 
 smartdns_get_wan_dns_raw() {
-	local dns_raw="$(nvram get wan0_dns)"
-	[ -n "${dns_raw}" ] || dns_raw="$(nvram get wan0_dns_r)"
-	[ -n "${dns_raw}" ] || dns_raw="$(nvram get wan_dns)"
-	[ -n "${dns_raw}" ] || dns_raw="$(nvram get wan0_xdns)"
-	[ -n "${dns_raw}" ] || dns_raw="223.5.5.5 223.6.6.6"
-	echo "${dns_raw}"
+	[ -n "${FSS_WAN_UNIT:-}" ] || fss_wan_refresh
+	if [ -n "$FSS_WAN_DNS" ]; then printf '%s\n' "$FSS_WAN_DNS"; else printf '%s\n' 223.5.5.5 223.6.6.6; fi
 }
 
 smartdns_get_isp_dns_slot() {
-	local slot="$1"
-	smartdns_get_wan_dns_raw | tr ' ' '\n' | grep -v '^0\.0\.0\.0$' | grep -v '^127\.0\.0\.1$' | grep -E "([0-9]{1,3}[\.]){3}[0-9]{1,3}|:" | sed -n "${slot}p"
+	case "$1" in v6_1|v6_2) fss_wan_dns_upstream "$1"; return ;; 1|2) ;; *) return 1 ;; esac
+	smartdns_get_wan_dns_raw | sed -n "${1}p"
 }
 
 smartdns_json_encode_one_line() {
@@ -193,78 +196,56 @@ $(fss_airport_special_active_identities 2>/dev/null)
 	EOF
 }
 
-fss_airport_dns_raw_to_tsv() {
-	local raw="$1"
-	local proto="" addr="" port="" host="" host_ip="" hostport="" remain=""
-	local sep="$(printf '\037')"
-
-	raw=$(printf '%s' "${raw}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | sed 's/^"//;s/"$//;s/^'\''//;s/'\''$//')
-	[ -n "${raw}" ] || return 1
-	case "${raw}" in
-	https://*)
-		proto="https"
-		hostport=$(printf '%s' "${raw#https://}" | sed 's#/.*$##')
-		port=$(printf '%s' "${hostport}" | awk -F: 'NF>1{print $NF}')
-		[ -n "${port}" ] || port="443"
-		case "${hostport}" in
-		\[*\]:*)
-			host=$(printf '%s' "${hostport}" | sed -n 's/^\[\(.*\)\]:[0-9][0-9]*$/\1/p')
-			[ -n "${host}" ] || host=$(printf '%s' "${hostport}" | sed 's/^\[//;s/\]$//')
-			;;
-		*)
-			host=$(printf '%s' "${hostport}" | sed 's/:[0-9][0-9]*$//')
-			;;
-		esac
-		;;
-	quic://*)
-		proto="quic"
-		hostport=$(printf '%s' "${raw#quic://}" | sed 's#/.*$##')
-		port=$(printf '%s' "${hostport}" | awk -F: 'NF>1{print $NF}')
-		[ -n "${port}" ] || port="853"
-		case "${hostport}" in
-		\[*\]:*)
-			host=$(printf '%s' "${hostport}" | sed -n 's/^\[\(.*\)\]:[0-9][0-9]*$/\1/p')
-			[ -n "${host}" ] || host=$(printf '%s' "${hostport}" | sed 's/^\[//;s/\]$//')
-			;;
-		*)
-			host=$(printf '%s' "${hostport}" | sed 's/:[0-9][0-9]*$//')
-			;;
-		esac
-		;;
-	tls://*)
-		proto="tls"
-		remain="${raw#tls://}"
-		host="${remain%%@*}"
-		[ "${remain#*@}" != "${remain}" ] && host_ip="${remain#*@}" || host_ip=""
-		port="853"
-		;;
-	tcp://*)
-		proto="tcp"
-		remain="${raw#tcp://}"
-		addr="${remain%%:*}"
-		port="${remain##*:}"
-		[ "${addr}" = "${port}" ] && port="53"
-		[ -n "$(fss_is_domain_name "${addr}")" ] && host="${addr}"
-		;;
-	udp://*)
-		proto="udp"
-		remain="${raw#udp://}"
-		addr="${remain%%:*}"
-		port="${remain##*:}"
-		[ "${addr}" = "${port}" ] && port="53"
-		[ -n "$(fss_is_domain_name "${addr}")" ] && host="${addr}"
-		;;
-	*)
-		if printf '%s' "${raw}" | grep -Eq '^([0-9]{1,3}[.]){3}[0-9]{1,3}(:[0-9]+)?$';then
-			proto="udp"
-			addr="${raw%%:*}"
-			port="${raw##*:}"
-			[ "${addr}" = "${port}" ] && port="53"
-		else
-			return 1
-		fi
-		;;
+fss_dns_is_ip_literal() {
+	case "$1" in
+	*:*) __valid_ip46 "$1" >/dev/null 2>&1 || [ "$?" = "1" ] ;;
+	*) printf '%s\n' "$1" | awk -F '.' 'NF != 4 {exit 1} {for (i=1; i<=4; i++) if ($i !~ /^[0-9]+$/ || $i > 255) exit 1}' ;;
 	esac
+}
+
+fss_airport_dns_raw_to_tsv() {
+	local raw="$1" proto="" port="" host="" host_ip="" authority="" addr=""
+	local sep="$(printf '\037')"
+	raw=$(printf '%s' "${raw}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | sed 's/^"//;s/"$//;s/^'\''//;s/'\''$//')
+	case "${raw}" in
+	*[[:space:]]*) return 1 ;;
+	https://*) proto=https; port=443 ;;
+	quic://*)  proto=quic;  port=853 ;;
+	tls://*)   proto=tls;   port=853 ;;
+	tcp://*)   proto=tcp;   port=53 ;;
+	udp://*)   proto=udp;   port=53 ;;
+	*)
+		printf '%s' "${raw}" | grep -Eq '^([0-9]{1,3}[.]){3}[0-9]{1,3}(:[0-9]+)?$' || return 1
+		proto=udp; port=53 ;;
+	esac
+	authority="${raw#*://}"
+	authority="${authority%%/*}"
+	if [ "${proto}" = tls ] && [ "${authority#*@}" != "${authority}" ];then
+		host="${authority%%@*}"
+		authority="${authority#*@}"
+	elif [ "${proto}" = https ] || [ "${proto}" = quic ];then
+		authority="${authority##*@}"
+	fi
+	case "${authority}" in
+	\[*\]:*) addr="${authority%]:*}"; addr="${addr#\[}"; port="${authority##*:}" ;;
+	\[*\]) addr="${authority#\[}"; addr="${addr%\]}" ;;
+	*:*:*) addr="${authority}" ;;
+	*:*) addr="${authority%:*}"; port="${authority##*:}" ;;
+	*) addr="${authority}" ;;
+	esac
+	[ -n "${addr}" ] || return 1
+	case "${port}" in ''|*[!0-9]*) return 1;; esac
+	[ "${port}" -ge 1 ] && [ "${port}" -le 65535 ] || return 1
+	if [ -n "${host}" ];then
+		host="$(fss_is_domain_name "${host%.}" 2>/dev/null)"
+		[ -n "${host}" ] || return 1
+		host_ip="${addr}"
+	else
+		host="$(fss_is_domain_name "${addr%.}" 2>/dev/null)"
+	fi
+	if [ -z "${host}" ] || [ -n "${host_ip}" ];then
+		fss_dns_is_ip_literal "${addr}" || return 1
+	fi
 	printf '%s%s%s%s%s%s%s%s%s%s%s\n' "${proto}" "${sep}" "${raw}" "${sep}" "${addr}" "${sep}" "${port}" "${sep}" "${host}" "${sep}" "${host_ip}"
 }
 
@@ -364,48 +345,11 @@ fss_refresh_airport_special_runtime_domain_files() {
 	fi
 }
 
-fss_airport_dns_item_effective_host() {
-	local proto="$1"
-	local raw="$2"
-	local addr="$3"
-	local host="$4"
-	local hostport=""
-	local remain=""
-
-	[ -n "${host}" ] || {
-		case "${proto}" in
-		https|quic)
-			hostport=$(printf '%s' "${raw#*://}" | sed 's#/.*$##')
-			case "${hostport}" in
-			\[*\]:*)
-				host=$(printf '%s' "${hostport}" | sed -n 's/^\[\(.*\)\]:[0-9][0-9]*$/\1/p')
-				[ -n "${host}" ] || host=$(printf '%s' "${hostport}" | sed 's/^\[//;s/\]$//')
-				;;
-			*)
-				host=$(printf '%s' "${hostport}" | sed 's/:[0-9][0-9]*$//')
-				;;
-			esac
-			;;
-		tls)
-			remain="${raw#tls://}"
-			host="${remain%%@*}"
-			;;
-		tcp|udp)
-			[ -n "$(fss_is_domain_name "${addr}")" ] && host="${addr}"
-			;;
-		esac
-	}
-	[ -n "${host}" ] || return 1
-	[ -n "$(fss_is_domain_name "${host}")" ] || return 1
-	printf '%s' "${host}"
-}
-
 fss_refresh_airport_dns_host_runtime_file() {
 	local runtime_file="${FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE}"
 	local tmp_file="${runtime_file}.tmp.$$"
 	local sep="$(printf '\037')"
 	local proto="" raw="" addr="" port="" host="" host_ip=""
-	local effective_host=""
 	local airport_identity=""
 	local airport_runtime_file=""
 	local airport_tmp_file=""
@@ -413,8 +357,7 @@ fss_refresh_airport_dns_host_runtime_file() {
 	rm -f "${tmp_file}"
 	fss_airport_runtime_iter_current_dns_items_tsv 2>/dev/null | while IFS="${sep}" read -r proto raw addr port host host_ip
 	do
-		effective_host="$(fss_airport_dns_item_effective_host "${proto}" "${raw}" "${addr}" "${host}" 2>/dev/null)" || continue
-		printf '%s\n' "${effective_host}"
+		[ -n "${host}" ] && printf '%s\n' "${host}"
 	done | sort -u > "${tmp_file}" 2>/dev/null
 
 	if [ -s "${tmp_file}" ];then
@@ -431,8 +374,7 @@ fss_refresh_airport_dns_host_runtime_file() {
 		rm -f "${airport_tmp_file}"
 		fss_airport_runtime_iter_dns_items_tsv_by_identity "${airport_identity}" 2>/dev/null | while IFS="${sep}" read -r proto raw addr port host host_ip
 		do
-			effective_host="$(fss_airport_dns_item_effective_host "${proto}" "${raw}" "${addr}" "${host}" 2>/dev/null)" || continue
-			printf '%s\n' "${effective_host}"
+			[ -n "${host}" ] && printf '%s\n' "${host}"
 		done | sort -u > "${airport_tmp_file}" 2>/dev/null
 		if [ -s "${airport_tmp_file}" ];then
 			mv -f "${airport_tmp_file}" "${airport_runtime_file}"
@@ -582,14 +524,16 @@ smartdns_validate_group_value() {
 	local value="$2"
 	local json
 	json="$(smartdns_decode_json_value "${value}")" || return 1
-	printf '%s' "${json}" | run jq -e '
+	printf '%s' "${json}" | run jq -e --arg group "${group}" '
 		(.items | type == "array") and
 		(.items | length > 0) and
 		(.items | length <= 16) and
 		all(.items[];
 			(.proto == "udp" or .proto == "tcp" or .proto == "dot") and
 			(
-				((.kind // "preset") == "isp" and ((.slot | tostring) == "1" or (.slot | tostring) == "2")) or
+				((.kind // "preset") == "isp" and
+					((.slot | tostring) == "1" or (.slot | tostring) == "2" or
+					 ($group == "chn" and .proto == "udp" and (.slot == "v6_1" or .slot == "v6_2")))) or
 				((.kind // "preset") == "preset" and (
 					((.proto == "udp" or .proto == "tcp") and ((.addr // "") != "")) or
 					(.proto == "dot" and ((.host // "") != "") and ((.host_ip // "") != ""))
@@ -656,7 +600,8 @@ smartdns_group_items_tsv() {
 	local tmp_file=""
 
 	eval "value=\${${key}}"
-	cache_key="$(printf '%s' "v1|${group}|${value}|$(smartdns_should_seed_isp_defaults)|$(smartdns_get_isp_dns_slot 1)|$(smartdns_get_isp_dns_slot 2)" | md5sum | awk '{print $1}')"
+	[ -n "${FSS_WAN_UNIT:-}" ] || fss_wan_refresh
+	cache_key="$(printf '%s' "v2|${group}|${value}|$(smartdns_should_seed_isp_defaults)|$(smartdns_get_isp_dns_slot 1)|$(smartdns_get_isp_dns_slot 2)|${FSS_WAN_DNS6}" | md5sum | awk '{print $1}')"
 	cache_file="/tmp/fss_smartdns_items_${cache_key}.tsv"
 	if [ -s "${cache_file}" ];then
 		cat "${cache_file}"

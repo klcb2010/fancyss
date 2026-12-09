@@ -333,6 +333,9 @@ body.node-card-drag-active .node-card:not(.is-card-dragging):hover{transform:non
 .log-switch-btn{display:inline-flex;align-items:center;justify-content:center;min-width:88px;height:30px;padding:0 14px;border-radius:5px;border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.06);color:#dce7f3;font-size:12px;line-height:1;cursor:pointer;transition:all .16s ease;}
 .log-switch-btn:hover{background:rgba(255,255,255,0.1);border-color:rgba(255,255,255,0.22);}
 .log-switch-btn.active{background:linear-gradient(135deg,#2563eb,#37b4ff);border-color:rgba(70,160,255,0.48);color:#fff;box-shadow:0 8px 18px rgba(37,99,235,0.22);}
+.submgr-file-drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:120px;border:1px dashed currentColor;border-radius:6px;text-align:center;overflow-wrap:anywhere;padding:12px;cursor:pointer;}
+.submgr-file-drop:focus-within,.submgr-file-drop.is-over{outline:2px solid currentColor;outline-offset:-2px;}
+.submgr-file-drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;}
 .submgr-uri-box textarea{width:100%;min-height:260px;box-sizing:border-box;border-radius:5px;background:rgba(0,0,0,0.35);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:12px 14px;line-height:1.7;resize:vertical;font-family:Menlo, Monaco, Consolas, "Courier New", monospace;}
 .submgr-uri-box textarea:focus{outline:none;border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,0.18);}
 body .submgr-layer .layui-layer-btn{text-align:center !important;padding:0 16px 14px !important;}
@@ -677,6 +680,66 @@ body[skin="TS"] select option {
 	background: #0f1a1e;
 	color: #cffafe;
 }
+
+/* Match the native action height while keeping long labels on a single line. */
+#app[skin] .ss_btn.xray-form-action,
+#app[skin] .ss_btn.xray-form-action:hover {display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;width:auto;height:26px;line-height:1;white-space:nowrap;padding:0 10px;}
+.xray-json-inline,.xray-security-line {display:flex;gap:8px;align-items:flex-end;min-width:0;}
+.xray-json-inline textarea {flex:1 1 400px;min-width:0;max-width:400px;box-sizing:border-box;}
+.xray-network-line {display:flex;gap:8px;min-width:0;}
+.xray-network-line,.xray-security-line {align-items:center;}
+.xray-network-line select {min-width:6em;}
+.xdrive-field input {max-width:calc(100% - 14px);}
+.xdrive-field select {max-width:100%;}
+.xray-security-line select {flex:0 1 auto;min-width:6em;}
+.xray-security-hint {color:inherit;opacity:.85;font-size:12px;line-height:1.5;}
+body .xray-json-layer {--editor-action:#286482;--editor-surface:#192630;background:var(--editor-surface) !important;border-radius:8px;overflow:hidden;}
+body[skin="ROG"] .xray-json-layer {--editor-action:#9b2540;--editor-surface:#23191e;}
+body[skin="TUF"] .xray-json-layer {--editor-action:#855b19;--editor-surface:#28221b;}
+body[skin="TS"] .xray-json-layer {--editor-action:#116b6d;--editor-surface:#142829;}
+body .xray-json-layer .layui-layer-btn .layui-layer-btn0 {background:var(--editor-action) !important;border-color:var(--editor-action) !important;}
+body .xray-json-layer .layui-layer-close1 {filter:brightness(0) invert(1);opacity:.8;}
+body .xray-json-layer .layui-layer-close1:hover {opacity:1;}
+body .xray-json-layer .layui-layer-content {height:auto !important;max-height:calc(100vh - 112px);overflow:auto;}
+.xray-json-content {padding:14px 16px 4px;}
+.xray-json-help {margin:0 0 10px;color:#c4d0da;font-size:12px;line-height:1.6;}
+.xray-json-content textarea {display:block;height:clamp(110px,38vh,320px);min-height:0;max-height:55vh;font-weight:400;line-height:1.55;tab-size:2;}
+.xray-json-error {color:#ffb4ad;font-size:12px;line-height:1.5;margin-top:6px;}
+.xray-json-error:empty {display:none;}
+/* Hot apply feedback uses the available viewport width, with each node name kept together when it fits. */
+body .layui-layer.fss-apply-toast {
+	--notice-accent:#85c9ee; --notice-border:#425565;
+	width:max-content; min-width:0; max-width:min(640px, calc(100vw - 24px)); box-sizing:border-box;
+	background:#18232d; border:1px solid var(--notice-border); border-radius:12px;
+	box-shadow:0 10px 32px rgba(0,0,0,.32); overflow:hidden;
+}
+body[skin="ROG"] .fss-apply-toast {--notice-accent:#ff99ac; --notice-border:#61414a; background:#241d23;}
+body[skin="TUF"] .fss-apply-toast {--notice-accent:#f0c374; --notice-border:#60523d; background:#26231e;}
+body[skin="TS"] .fss-apply-toast {--notice-accent:#76dad1; --notice-border:#385b5c; background:#172829;}
+body .fss-apply-toast .layui-layer-content {
+	padding:15px 19px; max-height:calc(100vh - 24px); box-sizing:border-box; overflow:auto;
+	color:#f2f5f8; text-align:left; font:14px/1.5 system-ui,sans-serif;
+}
+.fss-notice {display:flex; align-items:flex-start; gap:11px;}
+.fss-notice-icon {display:grid; place-items:center; flex:none; width:23px; height:23px; border-radius:50%;}
+.fss-notice-icon.is-busy::after {content:""; width:15px; height:15px; border:2px solid var(--notice-border); border-top-color:var(--notice-accent); border-radius:50%; animation:fss-notice-spin .8s linear infinite;}
+.fss-notice-icon.is-done {background:#193e37; color:#7ce5c0;}
+.fss-notice-icon.is-done::after {content:""; width:5px; height:9px; border:solid currentColor; border-width:0 2px 2px 0; transform:translateY(-1px) rotate(45deg);}
+@keyframes fss-notice-spin {to {transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce) {.fss-notice-icon.is-busy::after {animation:none;}}
+.fss-notice-body {min-width:0;}
+.fss-notice-heading {display:flex; align-items:center; justify-content:space-between; gap:14px;}
+.fss-notice-elapsed {flex:none; min-width:3.2em; box-sizing:border-box; padding:1px 7px; border-radius:9px; background:rgba(255,255,255,.07); color:#c9d4de; text-align:center; font-size:12px; font-variant-numeric:tabular-nums;}
+.fss-notice-title {font-size:15px; font-weight:650; line-height:23px;}
+.fss-notice-route {display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 9px; margin-top:6px; color:#c4ced8;}
+.fss-notice-route bdi {min-width:0; max-width:100%; word-break:normal; overflow-wrap:anywhere;}
+.fss-notice-target {display:inline-flex; align-items:baseline; gap:9px; min-width:0; max-width:100%; color:#f2f5f8; font-weight:600;}
+.fss-notice-arrow {flex:none; color:var(--notice-accent);}
+.fss-notice-detail {margin-top:9px; padding-top:7px; border-top:1px solid var(--notice-border); color:#b8c4cd; font-size:12px;}
+.fss-notice-step {width:0; min-width:100%; min-height:1.5em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+body .layui-layer-shade.fss-notice-shade-busy {-webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px);}
+body .layui-layer-shade.fss-notice-shade-done {-webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px); pointer-events:none;}
+.fss-notice-detail code {color:inherit; background:none; padding:0; font:600 12px/1.5 ui-monospace,monospace;}
 </style>
 <script language="JavaScript" type="text/javascript" src="/js/jquery.js"></script>
 <script language="JavaScript" type="text/javascript" src="/res/layer/layer.js"></script>
@@ -688,7 +751,9 @@ body[skin="TS"] select option {
 <script language="JavaScript" type="text/javascript" src="/validator.js"></script>
 <script language="JavaScript" type="text/javascript" src="/client_function.js"></script>
 <script language="JavaScript" type="text/javascript" src="/js/table/table.js"></script>
-<script language="JavaScript" type="text/javascript" src="/res/ss-menu.js"></script>
+<script language="JavaScript" type="text/javascript" src="/res/ss-menu.js?v=3"></script>
+<script src="/res/ss-admin.js?v=10"></script>
+<script src="/res/ss-xdrive.js?v=6"></script>
 <script language="JavaScript" type="text/javascript" src="/res/dns_servers.json.js"></script>
 <script language="JavaScript" type="text/javascript" src="/res/shunt_manifest.json.js"></script>
 <script language="JavaScript" type="text/javascript" src="/res/softcenter.js"></script>
@@ -729,7 +794,7 @@ var STATUS_FLAG;
 var refreshRate;
 var ph_v2ray = "# 填入v2ray json配置，内容可以是标准的也可以是压缩的&#10;# 此处的配置可以支持v2ray运行更多协议，比如ss/vless/socks等xray支持的协议&#10;# 请保证你json内的outbound/outbounds部分配置正确！！！"
 var ph_xray = "# 填入xray json配置，内容可以是标准的也可以是压缩的&#10;# 此处的配置可以支持xray运行更多协议，比如ss/vmess/trojan/socks等xray支持的协议&#10;# 请保证你json内的outbound/outbounds部分配置正确！！！"
-var ph_tuic = "# 填入tuic client json配置，内容可以是标准的也可以是压缩的&#10;# 请保证你json内的relay部分的配置正确！！！" 	//fancyss-full
+var ph_tuic = "TUIC 客户端 JSON：兼容 relay 和 2.x 顶层 server、tls、backend。ECHConfigList 建议使用路由器上的绝对路径。" 	//fancyss-full
 var mainPanelNodeId = "";
 var option_proxy_modes = [["1", "gfw黑名单模式"], ["2", "大陆白名单模式"], ["3", "游戏模式"], ["5", "全局代理模式"]];
 var option_main_modes = [["1", "gfw黑名单模式"], ["2", "大陆白名单模式"], ["3", "游戏模式"], ["5", "全局代理模式"], ["7", "xray分流模式"]];
@@ -744,14 +809,13 @@ var option_headquic = [["none", "不伪装"], ["srtp", "伪装视频通话(srtp)
 var option_grpcmode = ["gun", "multi"];
 var option_xhttpmode = ["auto", "packet-up", "stream-up", "stream-one"];
 var option_bol = [["0", "false"], ["1", "true"]];
-var option_xflow = [["", "none"], ["xtls-rprx-vision", "xtls-rprx-vision"], ["xtls-rprx-origin", "xtls-rprx-origin"], ["xtls-rprx-origin-udp443", "xtls-rprx-origin-udp443"], ["xtls-rprx-direct", "xtls-rprx-direct"], ["xtls-rprx-direct-udp443", "xtls-rprx-direct-udp443"], ["xtls-rprx-splice", "xtls-rprx-splice"], ["xtls-rprx-splice-udp443", "xtls-rprx-splice-udp443"]];
+var option_xflow = [["", "none"], "xtls-rprx-vision", "xtls-rprx-vision-udp443"];
 var option_fingerprint = ["chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized", ""];
 var option_naive_prot = ["https", "quic"];						//fancyss-full
 var option_hy2_obfs = [["0", "停用"], ["1", "salamander"]];
 var option_hy2_cg = ["reno", "bbr", "brutal", "force-brutal"];
 var stop_scroll = 0;
 var close_latency_flag = 0;
-var stopFlag = 1;
 const pattern=/[`~!@#$^&*()=|{}':;'\\\[\]\.<>\/?~！@#￥……&*（）——|{}%【】'；：""'。，、？\s]/g;
 var time_wait;
 var ws;
@@ -829,6 +893,7 @@ var shuntCustomPresetLayerIndex = null;
 var shuntHintLayerIndex = null;
 var shuntStatsCache = {};
 var shuntStatsSummary = {};
+var shuntStatsHint = "正在读取";
 var nodeCardDragState = null;
 var nodeCardSuppressSelectUntil = 0;
 var NODE_CARD_DRAG_START_DISTANCE = 12;
@@ -860,10 +925,11 @@ var subscribeManagerLayerIndex = null;
 var subscribeProfileEditorLayerIndex = null;
 var ssLinksLayerIndex = null;
 var subscribeManagerActiveTab = "profiles";
+var subscribeImportFile = null;
+var subscribeImportUploading = false;
+var subscribeLogFileUrl = "/_temp/ss_subscribe_log.txt";
 var subscribeProfilesLoading = false;
 var subscribeLogLayerIndex = null;
-var subscribeLogWs = null;
-var subscribeLogWsFallbackTimer = null;
 var subscribeLogRefreshNodesAfterDone = false;
 var subscribeLogTaskDone = false;
 var subscribeLogCloseCountdown = -1;
@@ -902,16 +968,16 @@ var NODE_STORAGE_FIELDS_BY_TYPE = {
 	"0": ["server", "port", "method", "password", "ss_obfs", "ss_obfs_host"],
 	"1": ["server", "port", "method", "password", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param"],
 	"3": ["server", "port", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "v2ray_mux_enable"],
-	"4": ["server", "port", "xray_uuid", "xray_alterid", "xray_prot", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "xray_use_json"],
+	"4": ["server", "port", "xray_uuid", "xray_alterid", "xray_prot", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "xray_use_json"],
 	"5": ["server", "port", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "trojan_plugin", "trojan_obfs", "trojan_obfshost", "trojan_obfsuri"],
 	"6": ["naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass"],
 	"7": ["tuic_json"],
-	"8": ["hy2_server", "hy2_port", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg"],
-	"9": ["anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_ai"]
+	"8": ["hy2_server", "hy2_port", "hy2_hop_interval", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg"],
+	"9": ["anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_no_reuse", "anytls_dial_timeout", "anytls_idle_check", "anytls_idle_timeout", "anytls_min_idle", "anytls_ai"]
 };
 var ALLOW_INSECURE_NOTICE = "已勾选允许不安全；Xray-core 计划于 2026 年 6 月 1 日移除 allowInsecure，建议尽快迁移服务端配置，并改用 pinnedPeerCertSha256 / verifyPeerCertByName。";
-var NODE_COMMON_FIELDS = ["group", "name", "port", "method", "password", "mode", "ss_obfs", "ss_obfs_host", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "tuic_json", "xray_use_json", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_ai"];
-var NODE_FIELD_REWRITE_LIST = ["name", "server", "mode", "port", "password", "method", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "ss_obfs", "ss_obfs_host", "latency", "group", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "v2ray_mux_enable", "xray_uuid", "xray_alterid", "xray_prot", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "tuic_json", "xray_use_json", "type", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_ai"];
+var NODE_COMMON_FIELDS = ["group", "name", "port", "method", "password", "mode", "ss_obfs", "ss_obfs_host", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "tuic_json", "xray_use_json", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_hop_interval", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_no_reuse", "anytls_dial_timeout", "anytls_idle_check", "anytls_idle_timeout", "anytls_min_idle", "anytls_ai"];
+var NODE_FIELD_REWRITE_LIST = ["name", "server", "mode", "port", "password", "method", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "ss_obfs", "ss_obfs_host", "latency", "group", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "v2ray_mux_enable", "xray_uuid", "xray_alterid", "xray_prot", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "tuic_json", "xray_use_json", "type", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_hop_interval", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_no_reuse", "anytls_dial_timeout", "anytls_idle_check", "anytls_idle_timeout", "anytls_min_idle", "anytls_ai"];
 function refresh_ws_enable(){
 	ws_enable = 1;
 }
@@ -1080,7 +1146,7 @@ function normalize_smartdns_dns_item(item) {
 	};
 	if (normalized.kind == "isp") {
 		var slot = String(item.slot || "");
-		if ($.inArray(slot, ["1", "2"]) === -1) {
+		if ($.inArray(slot, ["1", "2", "v6_1", "v6_2"]) === -1) {
 			return null;
 		}
 		normalized.slot = slot;
@@ -1193,27 +1259,80 @@ function smartdns_build_catalog_from_data(groupKey, dnsdata) {
 		}
 	}
 }
-function smartdns_register_isp_catalog() {
-	var ispList = [
-		{slot: "1", value: (typeof isp_dns_1 != "undefined" ? isp_dns_1 : ""), description: "主用DNS"},
-		{slot: "2", value: (typeof isp_dns_2 != "undefined" ? isp_dns_2 : ""), description: "备用DNS"}
-	];
-	for (var i = 0; i < ispList.length; i++) {
-		var item = ispList[i];
-		if (!item.value) {
-			continue;
+var wanDnsSlots = [
+	{slot:"1", label:"活动 WAN 主用 DNS"},
+	{slot:"2", label:"活动 WAN 备用 DNS"},
+	{slot:"v6_1", label:"运营商 IPv6 主用 DNS"},
+	{slot:"v6_2", label:"运营商 IPv6 备用 DNS"}
+];
+const ispDnsSelectors = new Set([
+	"ss_basic_chng_china_udp_1_opt",
+	"ss_basic_chng_china_udp_2_opt",
+	"ss_basic_chng_china_udp_3_opt"
+]);
+var wanDnsAddresses = {};
+var wanDnsRequest = 0;
+function wan_dns_slot_address(slot) {
+	return wanDnsAddresses[slot] || "";
+}
+function render_china_wan_dns(select, selected) {
+	var group = select.querySelector("optgroup.wan-dns");
+	if (!group) {
+		group = document.createElement("optgroup");
+		group.label = "运营商DNS";
+		group.className = "wan-dns";
+		select.insertBefore(group, select.firstChild);
+	}
+	group.textContent = "";
+	group.hidden = true;
+	wanDnsSlots.forEach(function(item) {
+		var addr = wan_dns_slot_address(item.slot), value = "isp_udp_" + item.slot;
+		if (!addr && value !== selected) return;
+		// Preserve a configured slot through lease renewal and unrelated form saves.
+		var option = new Option(addr ? item.label + " (" + addr + ")" : "自动 DNS（当前设置）", value);
+		option.hidden = !addr;
+		if (addr) group.hidden = false;
+		group.appendChild(option);
+	});
+	select.value = selected;
+}
+function refresh_wan_dns_options() {
+	if (!E("ss_basic_chng_china_udp_1_opt")) return;
+	var request = ++wanDnsRequest;
+	function update(dns) {
+		if (request !== wanDnsRequest) return;
+		wanDnsAddresses = dns && typeof dns === "object" && !Array.isArray(dns) ? dns : {};
+		ispDnsSelectors.forEach(function(id) {
+			var select = E(id);
+			render_china_wan_dns(select, select.value);
+		});
+		if (smartdnsDnsOptionsReady) {
+			var selector = E("smartdns_chn_selector");
+			var selected = selector.value;
+			render_smartdns_dns_selector("chn");
+			if (Array.from(selector.options).some(function(o) { return o.value === selected; })) selector.value = selected;
+			render_smartdns_dns_chips("chn");
 		}
+	}
+	fssAdminRead("wan-dns-slots", {success: function(text) {
+		var dns;
+		try { dns = JSON.parse(text); } catch (e) { dns = null; }
+		update(dns);
+	}, error: function() { update(null); }});
+}
+function smartdns_register_isp_catalog() {
+	wanDnsSlots.forEach(function(item) {
 		smartdns_register_catalog_item("chn", {
 			id: "isp_udp_" + item.slot,
 			proto: "udp",
-			provider: "ISP DNS " + item.slot,
-			description: item.description,
+			provider: item.label,
+			description: "",
 			kind: "isp",
 			slot: item.slot,
 			isp: 1,
-			net: item.value.indexOf(":") !== -1 ? "ipv6" : "ipv4"
+			net: item.slot.indexOf("v6_") === 0 || (wanDnsAddresses[item.slot] || "").indexOf(":") !== -1 ? "ipv6" : "ipv4"
 		});
-	}
+	});
 }
 function smartdns_get_default_group_data(groupKey) {
 	var useLegacyIsp = db_ss["ss_basic_add_ispdns"] !== "0";
@@ -1275,9 +1394,8 @@ function encode_smartdns_dns_group(groupKey) {
 function smartdns_option_label(item) {
 	var prefix = "[" + item.proto + "] ";
 	if (item.kind == "isp") {
-		var ispAddr = item.slot == "2" ? (typeof isp_dns_2 != "undefined" ? isp_dns_2 : "") : (typeof isp_dns_1 != "undefined" ? isp_dns_1 : "");
-		var ispLabel = ispAddr || item.provider;
-		return prefix + ispLabel + " - " + item.provider + (item.description ? " - " + item.description : "");
+		var ispAddr = wan_dns_slot_address(String(item.slot));
+		return prefix + (ispAddr ? ispAddr + " - " : "") + item.provider + (item.description ? " - " + item.description : "");
 	}
 	if (item.proto == "dot") {
 		var dotText = item.host + "@" + item.host_ip;
@@ -1287,7 +1405,7 @@ function smartdns_option_label(item) {
 }
 function smartdns_chip_label(item) {
 	if (item.kind == "isp") {
-		var ispAddr = item.slot == "2" ? (typeof isp_dns_2 != "undefined" ? isp_dns_2 : "") : (typeof isp_dns_1 != "undefined" ? isp_dns_1 : "");
+		var ispAddr = wan_dns_slot_address(String(item.slot));
 		return "udp: " + (ispAddr || item.provider);
 	}
 	if (item.proto == "dot") {
@@ -1304,7 +1422,7 @@ function smartdns_chip_tip(item) {
 		parts.push(item.description);
 	}
 	if (item.kind == "isp") {
-		var ispAddr = item.slot == "2" ? (typeof isp_dns_2 != "undefined" ? isp_dns_2 : "") : (typeof isp_dns_1 != "undefined" ? isp_dns_1 : "");
+		var ispAddr = wan_dns_slot_address(String(item.slot));
 		if (ispAddr) {
 			parts.push(ispAddr);
 		}
@@ -1322,6 +1440,7 @@ function render_smartdns_dns_selector(groupKey) {
 	var catalog = smartdnsDnsCatalog[groupKey] || [];
 	for (var i = 0; i < catalog.length; i++) {
 		var item = catalog[i];
+		if (item.kind === "isp" && !wan_dns_slot_address(item.slot)) continue;
 		var provider = item.kind == "isp" ? "运营商DNS" : item.provider || "其它DNS";
 		if (!providers[provider]) {
 			providers[provider] = [];
@@ -1497,6 +1616,70 @@ function normalize_node_empty_default(type, field, value) {
 	}
 	return value;
 }
+function removedXrayTransport(network) {
+	return ["h2", "h3", "http", "quic"].indexOf(String(network || "").toLowerCase()) !== -1;
+}
+function removedXrayFlow(value) {
+	return !!value && value !== "xtls-rprx-vision" && value !== "xtls-rprx-vision-udp443";
+}
+function xrayMigrationMessage(network) {
+	if (!removedXrayTransport(network)) return "";
+	var replacement = network.toLowerCase() === "quic" ? "XHTTP stream-one + HTTP/3" : "XHTTP stream-one + HTTP/2 或 HTTP/3";
+	return "Xray 已移除旧传输 " + network + "。请向服务商获取新配置，或确认服务端支持 " + replacement + " 后重配路径与 TLS；使用 HTTP/3 时请在完整 JSON 中指定 ALPN h3。";
+}
+function prepareXrayNetworkSelect(el, value) {
+	if (!el || !/_(?:(?:xray|v2ray)_network|xray_flow|xray_network_security)$/.test(el.id)) return;
+	$(el).find("option[data-legacy-network]").remove();
+	var retired = /_network$/.test(el.id) ? removedXrayTransport(value) :
+		(/_flow$/.test(el.id) ? removedXrayFlow(value) : value === "xtls");
+	if (retired) {
+		var option = new Option(value + "（已移除，需迁移）", value);
+		option.setAttribute("data-legacy-network", "1");
+		el.add(option);
+	}
+}
+function xraySettingsMigration(net, header, seed, security, flow) {
+	var messages = [xrayMigrationMessage(net)];
+	if (security === "xtls" || removedXrayFlow(flow)) {
+		messages.push("旧 XTLS 安全层或流控已移除。请向服务商确认 TLS/REALITY 和 Vision 配置，或取得不启用流控的新节点。");
+	}
+	if (net === "kcp" && (seed || (header || "none") !== "none")) {
+		messages.push("新版 mKCP 已忽略旧 seed 和 header。请获取服务端对应的 FinalMask 配置，清除旧字段并在 Xray 节点填写 fm。");
+	}
+	return messages.join(" ").trim();
+}
+function xrayFormWarning(prefix, kind) {
+	var p = prefix + "_" + kind + "_";
+	if (kind === "xray" && getFieldValue(p+"network") === "xdrive") return "";
+	return xraySettingsMigration(getFieldValue(p+"network"), getFieldValue(p+"headtype_kcp"), getFieldValue(p+"kcp_seed"),
+		getFieldValue(p+"network_security"), getFieldValue(p+"flow"));
+}
+function savedXrayMigration(c) {
+	var p = c.type == "4" ? "xray_" : c.type == "3" ? "v2ray_" : "";
+	if (!p || c[p+"use_json"] == "1") return "";
+	return xraySettingsMigration(c[p+"network"], c[p+"headtype_kcp"], c[p+"kcp_seed"], c[p+"network_security"], c[p+"flow"]);
+}
+function validateXrayOrdinaryForm(prefix, kind) {
+	if (getFieldChecked(prefix + "_" + kind + "_use_json") || (kind === "xray" && getFieldValue(prefix + "_xray_network") === "xdrive")) return true;
+	var message = xrayFormWarning(prefix, kind);
+	if (message) { alert(message); return false; }
+	if (kind !== "xray") return true;
+	var fields = ["fm"];
+	if (getFieldValue(prefix + "_xray_network") === "xhttp") fields.push("xhttp_extra");
+	for (var i = 0; i < fields.length; i++) {
+		var input = E(prefix + "_xray_" + fields[i]);
+		var text = $.trim(input.value);
+		if (!text) continue;
+		try {
+			XrayJson.parseObject(text);
+		} catch (e) {
+			XrayJson.edit(input.nextElementSibling);
+			return false;
+		}
+		input.value = compact_node_json(text);
+	}
+	return true;
+}
 function set_node_table_field_value(node, field) {
 	var el = E("ss_node_table_" + field);
 	var value = "";
@@ -1508,6 +1691,7 @@ function set_node_table_field_value(node, field) {
 		value = String(node[field]);
 	}
 	value = normalize_node_empty_default(node ? node["type"] : "", field, value);
+	prepareXrayNetworkSelect(el, value);
 	el.value = value;
 	if (el.tagName && el.tagName.toLowerCase() == "select" && el.value !== value) {
 		defaultValue = get_node_empty_default(node ? node["type"] : "", field);
@@ -1709,10 +1893,35 @@ function get_tuic_relay_server(value) {
 			return "";
 		}
 	}
-	if (!tuicJson.relay || !tuicJson.relay.server) {
-		return "";
+	if (!tuicJson || typeof tuicJson !== "object") return "";
+	var server = tuicJson.server == null ? (tuicJson.relay && tuicJson.relay.server) : tuicJson.server;
+	return typeof server == "string" ? server : "";
+}
+function read_tuic_node_json(fieldId) {
+	var text = E(fieldId).value;
+	var cfg;
+	try {
+		cfg = JSON.parse(text);
+	} catch (err) {
+		alert("请填写有效的 TUIC 客户端 JSON。");
+		return null;
 	}
-	return String(tuicJson.relay.server);
+	if (!get_tuic_relay_server(cfg)) {
+		alert("请填写 TUIC 服务器地址和端口，2.x 使用顶层 server，旧节点使用 relay.server。");
+		return null;
+	}
+	var relay = cfg.relay || {};
+	var tls = $.extend({}, relay, cfg.tls || {});
+	if (tls.ech_config_list && tls.disable_sni) {
+		alert("ECH 需要发送 SNI，请关闭 disable_sni。");
+		return null;
+	}
+	if (cfg.backend && cfg.backend.mode == "quiche" &&
+		(tls.disable_sni || tls.disable_native_certs || (tls.certificates && tls.certificates.length))) {
+		alert("Quiche 使用系统信任库。自定义 CA、disable_sni 和 disable_native_certs 需要 Quinn。");
+		return null;
+	}
+	return Base64.encode(compact_node_json(text));
 }
 function get_tuic_relay_host(value) {
 	var relayServer = get_tuic_relay_server(value);
@@ -1740,6 +1949,78 @@ function get_node_table_xray_protocol() {
 		return confs[edit_id]["xray_prot"] || "vless";
 	}
 	return "vless";
+}
+function get_xray_json_outbound(config) {
+	if (!config || typeof config != "object") {
+		return null;
+	}
+	var outbound = config.outbound || config.outbounds;
+	return Array.isArray(outbound) ? outbound[0] : outbound;
+}
+function downloadNodeJson(raw, name) {
+	var url = URL.createObjectURL(new Blob([raw], {type:'application/json;charset=utf-8'}));
+	var link = document.createElement('a');
+	link.href = url;
+	link.download = (name || 'node').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') + '.json';
+	document.body.appendChild(link);
+	link.click();
+	document.body.removeChild(link);
+	setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+
+function compact_node_json(value) {
+	// Keep string contents and numeric tokens verbatim when reducing DBus payload size.
+	return value.replace(/"(?:\\.|[^"\\])*"|[ \t\r\n]+/g, function(token) {
+		return token.charAt(0) === '"' ? token : "";
+	});
+}
+var XDRIVE_SECURITY_HINT = "XDRIVE 的传输安全请选择 TLS 或关闭。";
+var xdriveSecuritySuffix = '<span class="xray-security-hint" data-show="xray_on x_json_off x_drive_on">' + XDRIVE_SECURITY_HINT + '</span></div>';
+function xdriveSecurityWarning(security) {
+	return security == null || security === "" || security === "tls" || security === "none" ? "" : XDRIVE_SECURITY_HINT;
+}
+function validate_xray_node_json(value) {
+	var outbound = null;
+	try {
+		outbound = get_xray_json_outbound(JSON.parse(value));
+	} catch (e) {
+		return "请输入有效的 Xray JSON。";
+	}
+	if (!outbound || typeof outbound != "object") {
+		return "Xray JSON 需要包含出站配置。";
+	}
+	var stream = outbound.streamSettings || {};
+	if (stream.network != "xdrive") {
+		return "";
+	}
+	var server = ((outbound.settings || {}).vnext || [])[0] || {};
+	var account = (server.users || [])[0] || {};
+	var storage = stream.xdriveSettings || {};
+	var mux = outbound.mux || {};
+	var securityWarning = xdriveSecurityWarning(stream.security);
+	if (securityWarning) return securityWarning;
+	if (outbound.protocol != "vless" || !server.address || !server.port || !account.id || !account.encryption || account.encryption == "none" || account.flow) {
+		return "XDRIVE 需要 VLESS 服务端地址、UUID 及服务端配套的 encryption，flow 请留空。";
+	}
+	return XdriveForm.validateStorage(storage, mux);
+}
+function fill_xdrive_json(id) {
+	var field = E(id);
+	if ($.trim(field.value)) {
+		alert("请将现有节点 JSON 另存并清空，再插入 XDRIVE 示例。");
+		return;
+	}
+	field.value = JSON.stringify({outbounds: [{
+		protocol: "vless",
+		settings: {vnext: [{address: "storage.example.com", port: 443, users: [{id: "", encryption: ""}]}]},
+		streamSettings: {
+			network: "xdrive", security: "tls", tlsSettings: {serverName: "storage.example.com"},
+			xdriveSettings: {service: "s3", remoteFolder: "fancyss", secrets: ["", ""],
+				s3: {endpoint: "https://storage.example.com", region: "us-east-1", bucket: "fancyss", pathStyle: true}}
+		},
+		mux: {enabled: true, concurrency: 8, xudpConcurrency: 8}
+	}]}, null, 2);
+	field.focus();
 }
 function build_node_derived_info(obj) {
 	if (!obj) {
@@ -1780,6 +2061,9 @@ function build_node_derived_info(obj) {
 					serverAddr = target.settings.vnext[0].address || serverAddr;
 				}
 				serverProt = target.protocol || serverProt;
+				if (target.streamSettings && target.streamSettings.network == "xdrive") {
+					obj["xray_transport"] = "xdrive";
+				}
 			}
 			if ("outbound" in json) {
 				if (isArray(json.outbound)) {
@@ -2154,21 +2438,29 @@ function normalize_shunt_rule(rule, idx) {
 	obj.remark = String(obj.remark || "");
 	return obj;
 }
-function get_shunt_rules_from_dbus() {
+function get_shunt_rules_from_dbus(strict) {
 	var raw = [];
 	try {
 		raw = JSON.parse(base64_decode_utf8(db_ss["ss_basic_shunt_rules"] || "W10=") || "[]");
 	} catch (e) {
-		raw = [];
+		return strict ? null : [];
 	}
 	if (!isArray(raw)) {
-		raw = [];
+		return strict ? null : [];
 	}
 	var rules = [];
 	for (var i = 0; i < raw.length; i++) {
 		rules.push(normalize_shunt_rule(raw[i], i + 1));
 	}
 	return rules;
+}
+function encode_shunt_rules_for_save() {
+	var rules = shuntRulesState.map(function(rule, i) { return normalize_shunt_rule(rule, i + 1); });
+	var text = JSON.stringify(rules);
+	var stored = db_ss.ss_basic_shunt_rules;
+	// Older rules can omit optional fields. Opening them fills in form defaults.
+	if (stored && JSON.stringify(get_shunt_rules_from_dbus(true)) === text) return stored;
+	return base64_encode_utf8(text);
 }
 function sync_shunt_state_from_dbus() {
 	shuntCustomPresetsState = get_shunt_custom_presets_from_dbus();
@@ -2715,7 +3007,7 @@ function delete_shunt_custom_preset_from_form() {
 			}
 			if (!persist_shunt_custom_presets_state({
 				"ss_basic_shunt_rules": base64_encode_utf8(JSON.stringify(shuntRulesState || []))
-			}, "定制规则已保存到当前配置。若已有分流规则引用它，请点击页面底部“保存&应用”后重启插件使运行时生效。")) {
+			}, "定制规则已保存到当前配置。点击页面底部“保存&应用”，使引用它的分流规则生效。")) {
 				shuntCustomPresetsState = JSON.parse(oldPresets || "[]");
 				shuntRulesState = JSON.parse(oldRules || "[]");
 			}
@@ -2752,7 +3044,7 @@ function save_shunt_custom_preset_from_form() {
 		}
 		shuntCustomPresetsState.push(preset);
 	}
-	if (!persist_shunt_custom_presets_state({}, "定制规则已保存到当前配置。若已有分流规则引用它，请点击页面底部“保存&应用”后重启插件使运行时生效。")) {
+	if (!persist_shunt_custom_presets_state({}, "定制规则已保存到当前配置。点击页面底部“保存&应用”，使引用它的分流规则生效。")) {
 		shuntCustomPresetsState = JSON.parse(oldPresets || "[]");
 	}
 	init_shunt_preset_map();
@@ -2776,7 +3068,7 @@ function open_shunt_custom_presets_manager() {
 	html += '</div>';
 	html += '</div>';
 	html += '<div class="shunt-editor-row"><div class="shunt-editor-label">占用预估</div><div class="shunt-editor-control"><div id="shunt_custom_usage" class="shunt-editor-hint">loading...</div></div></div>';
-	html += '<div class="shunt-editor-actions-tip">保存后会立即出现在“规则合集”下拉中；点击页面底部“提交”并重启插件后，规则集及引用它的节点分流规则才会正式生效。</div>';
+	html += '<div class="shunt-editor-actions-tip">保存后可在“规则合集”中选择。点击页面底部“保存&amp;应用”，使引用它的分流规则生效。</div>';
 	html += '</div>';
 	if (shuntCustomPresetLayerIndex !== null && typeof layer != "undefined" && layer.close) {
 		layer.close(shuntCustomPresetLayerIndex);
@@ -3230,14 +3522,9 @@ function normalize_shunt_stats_payload(res) {
 			payload = {};
 		}
 	}
-	if (!payload || typeof payload != "object") {
-		payload = {};
-	}
+	if (!payload || !payload.summary || typeof payload.summary != "object") return null;
 	if (!payload.stats || typeof payload.stats != "object") {
 		payload.stats = {};
-	}
-	if (!payload.summary || typeof payload.summary != "object") {
-		payload.summary = {};
 	}
 	payload.summary.traffic_ready = Number(payload.summary.traffic_ready || 0);
 	return payload;
@@ -3282,13 +3569,13 @@ function update_shunt_info_cards() {
 	var processReady = has_shunt_process_payload(summary);
 	var trafficReady = has_shunt_traffic_payload(summary);
 	if ($("#shunt_info_memory").length) {
-		$("#shunt_info_memory").text(summary.memory_text || (processReady ? "—" : "loading..."));
+		$("#shunt_info_memory").text(summary.memory_text || (processReady ? "—" : shuntStatsHint));
 	}
 	if ($("#shunt_info_traffic").length) {
-		$("#shunt_info_traffic").text(trafficReady ? ("↑ " + format_shunt_bytes(traffic.uplink) + " / ↓ " + format_shunt_bytes(traffic.downlink)) : "loading...");
+		$("#shunt_info_traffic").text(trafficReady ? ("↑ " + format_shunt_bytes(traffic.uplink) + " / ↓ " + format_shunt_bytes(traffic.downlink)) : shuntStatsHint);
 	}
 	if ($("#shunt_info_connection").length) {
-		$("#shunt_info_connection").text(processReady ? get_shunt_uptime_text() : "loading...");
+		$("#shunt_info_connection").text(processReady ? get_shunt_uptime_text() : shuntStatsHint);
 	}
 	if ($("#shunt_info_custom").length) {
 		$("#shunt_info_custom").text((shuntCustomPresetsState || []).length + " 组");
@@ -3342,6 +3629,9 @@ function stop_shunt_stats_runtime() {
 }
 function apply_shunt_stats_payload(payload) {
 	var normalized = normalize_shunt_stats_payload(payload);
+	if (!normalized) return false;
+	shuntStatsHint = Number(normalized.enabled) === 0 ? "分流未运行" : "暂无统计";
+	if (Number(normalized.enabled) === 0) { shuntStatsSummary = {}; shuntStatsCache = {}; }
 	var incomingStats = normalized.stats || {};
 	var incomingSummary = normalized.summary || {};
 	var nextSummary = $.extend({}, shuntStatsSummary || {}, incomingSummary);
@@ -3361,6 +3651,7 @@ function apply_shunt_stats_payload(payload) {
 	reset_shunt_uptime_clock(shuntStatsSummary);
 	apply_shunt_stats_to_cards();
 	start_shunt_uptime_tick();
+	return true;
 }
 function fallback_shunt_stats_ws() {
 	if (!should_run_shunt_stats_live()) {
@@ -3378,8 +3669,7 @@ function handle_shunt_stats_ws_payload(raw) {
 		if (!line || line.charAt(0) != "{") {
 			continue;
 		}
-		apply_shunt_stats_payload(line);
-		handled = true;
+		if (apply_shunt_stats_payload(line)) handled = true;
 	}
 	return handled;
 }
@@ -3392,7 +3682,7 @@ function start_shunt_stats_ws() {
 	}
 	shuntStatsWsClosing = false;
 	shuntStatsWsReceived = false;
-	shuntStatsWs = new WebSocket("ws://" + hostname + ":803/");
+	shuntStatsWs = fssAdminSocket();
 	shuntStatsWsOpenTimer = setTimeout(function() {
 		if (!shuntStatsWsReceived) {
 			fallback_shunt_stats_ws();
@@ -3401,7 +3691,7 @@ function start_shunt_stats_ws() {
 	shuntStatsWs.onopen = function() {
 		clear_shunt_stats_ws_timers();
 		try {
-			shuntStatsWs.send("sh /koolshare/scripts/ss_shunt_stats.sh follow_ws");
+			shuntStatsWs.send("shunt");
 		} catch (e) {
 			fallback_shunt_stats_ws();
 			return;
@@ -3413,8 +3703,8 @@ function start_shunt_stats_ws() {
 		}, 2500);
 	};
 	shuntStatsWs.onmessage = function(event) {
-		clear_shunt_stats_ws_timers();
 		if (handle_shunt_stats_ws_payload(event.data)) {
+			clear_shunt_stats_ws_timers();
 			shuntStatsWsReceived = true;
 		}
 	};
@@ -3455,44 +3745,15 @@ function schedule_shunt_stats_refresh(immediate) {
 	shuntStatsTimer = setTimeout(fetch_shunt_stats_http, immediate ? 0 : SHUNT_STATS_REFRESH_INTERVAL);
 }
 function fetch_shunt_stats_http() {
-	var id = parseInt(Math.random() * 100000000);
-	var postData = {"id": id, "method": "ss_conf.sh", "params": ["shunt_stats"], "fields": {}};
-	if (!should_run_shunt_stats_live()) {
-		stop_shunt_stats_runtime();
-		return;
-	}
-	if (shuntStatsRequestPending) {
-		schedule_shunt_stats_refresh(false);
-		return;
-	}
+	if (!should_run_shunt_stats_live()) { stop_shunt_stats_runtime(); return; }
+	if (shuntStatsRequestPending) { schedule_shunt_stats_refresh(false); return; }
 	shuntStatsRequestPending = true;
-	$.ajax({
-		type: "POST",
-		cache: false,
-		url: "/_api/",
-		data: JSON.stringify(postData),
-		dataType: "json",
-		success: function(response) {
-			if (!response || response.result != id) {
-				shuntStatsRequestPending = false;
-				schedule_shunt_stats_refresh(false);
-				return;
-			}
-			$.ajax({
-				url: "/_temp/ss_shunt_stats.json?_=" + new Date().getTime(),
-				type: "GET",
-				cache: false,
-				dataType: "text",
-				success: function(res) {
-					apply_shunt_stats_payload(res);
-				},
-				complete: function() {
-					shuntStatsRequestPending = false;
-					schedule_shunt_stats_refresh(false);
-				}
-			});
+	fssAdminRead("shunt", {
+		success: function(data) {
+			if (!apply_shunt_stats_payload(data.trim().split("\n").pop())) { shuntStatsHint = "读取失败，正在重试"; update_shunt_info_cards(); }
 		},
-		error: function() {
+		error: function() { shuntStatsHint = "读取失败，正在重试"; update_shunt_info_cards(); },
+		complete: function() {
 			shuntStatsRequestPending = false;
 			schedule_shunt_stats_refresh(false);
 		}
@@ -3516,9 +3777,9 @@ function render_shunt_info_band() {
 	var processReady = has_shunt_process_payload(summary);
 	var trafficReady = has_shunt_traffic_payload(summary);
 	var cards = "";
-	cards += render_shunt_info_card("shunt_info_memory", "内存占用", summary.memory_text || (processReady ? "—" : "loading..."), "代理 Xray 主进程内存", "memory");
-	cards += render_shunt_info_card("shunt_info_traffic", "流量统计", trafficReady ? ("↑ " + format_shunt_bytes(traffic.uplink) + " / ↓ " + format_shunt_bytes(traffic.downlink)) : "loading...", "经过代理的累计上下行", "traffic");
-	cards += render_shunt_info_card("shunt_info_connection", "运行时长", processReady ? get_shunt_uptime_text() : "loading...", "主 Xray 进程运行时长", "connection");
+	cards += render_shunt_info_card("shunt_info_memory", "内存占用", summary.memory_text || (processReady ? "—" : shuntStatsHint), "代理 Xray 主进程内存", "memory");
+	cards += render_shunt_info_card("shunt_info_traffic", "流量统计", trafficReady ? ("↑ " + format_shunt_bytes(traffic.uplink) + " / ↓ " + format_shunt_bytes(traffic.downlink)) : shuntStatsHint, "经过代理的累计上下行", "traffic");
+	cards += render_shunt_info_card("shunt_info_connection", "运行时长", processReady ? get_shunt_uptime_text() : shuntStatsHint, "主 Xray 进程运行时长", "connection");
 	cards += render_shunt_info_card("shunt_info_custom", "定制规则", (shuntCustomPresetsState || []).length + " 组", "点击管理自定义规则集合", "custom is-action", "return open_shunt_custom_presets_manager();");
 	return '<div class="shunt-info-band">' + cards + '</div>';
 }
@@ -3682,7 +3943,7 @@ function render_shunt_rule_list() {
 	}
 	html += render_shunt_summary_card("运行节点", runtimeBody, currentSupported ? "当前运行节点支持 xray 分流，界面展示的是实际承载分流流量的节点。" : "当前主节点不支持 xray 分流，运行时会自动切换到其它可用节点。", "shunt-summary-card--runtime");
 	html += render_shunt_summary_card("入口策略", '<div class="shunt-summary-inline">' + render_shunt_ingress_select(ingressMode, "ss_basic_shunt_ingress_mode", 'onchange="update_shunt_ingress_mode(this.value)"') + '</div>', "大陆白名单引流只把海外流量交给 xray；全量引流会把更多流量交给 xray，再由节点分流规则继续细分。", "shunt-summary-card--ingress");
-	html += render_shunt_summary_card("规则状态", '<div class="shunt-summary-primary">' + shuntRulesState.length + ' 条规则 / ' + Object.keys(uniqueTargets).length + ' 个目标节点</div><div class="shunt-summary-secondary">当前兜底：' + htmlEscape(fallbackLabel) + '</div>', "规则按顺序匹配；命中后即停止继续匹配。修改规则后，点击页面底部“提交”并重启插件后生效。", "shunt-summary-card--status");
+	html += render_shunt_summary_card("规则状态", '<div class="shunt-summary-primary">' + shuntRulesState.length + ' 条规则 / ' + Object.keys(uniqueTargets).length + ' 个目标节点</div><div class="shunt-summary-secondary">当前兜底：' + htmlEscape(fallbackLabel) + '</div>', "规则按顺序匹配，首次命中即停止。修改后点击页面底部“保存&应用”生效。", "shunt-summary-card--status");
 	html += render_shunt_add_card();
 	html += '</div>';
 	html += render_shunt_info_band();
@@ -3846,7 +4107,9 @@ function toggle_shunt_editor_source_fields(sourceValue) {
 	refresh_shunt_rule_editor_preview();
 }
 function show_shunt_rule_restart_notice() {
-	var msg = "节点分流规则已更新，点击页面底部“提交”并重启插件后生效。";
+	var msg = E("ss_basic_shunt_hot_reload") && E("ss_basic_shunt_hot_reload").checked
+		? "点击页面底部“保存&应用”热更新分流规则。新目标出站会自动加载。"
+		: "点击页面底部“保存&应用”重启插件，使分流规则生效。";
 	if (typeof layer != "undefined" && layer.msg) {
 		layer.msg(msg);
 	} else {
@@ -3969,7 +4232,7 @@ function open_shunt_rule_editor(ruleId, overrides) {
 	html += '<div class="shunt-editor-hint">规则按顺序匹配，命中后立即走对应节点出站。</div>';
 	html += '</div>';
 	html += '</div>';
-	html += '<div class="shunt-editor-actions-tip">保存后会先更新当前页面中的规则草稿；点击页面底部“提交”并重启插件后，新的节点分流规则才会真正生效。</div>';
+	html += '<div class="shunt-editor-actions-tip">保存后更新规则草稿。点击页面底部“保存&amp;应用”使规则生效。</div>';
 	html += '</div>';
 	html += '<div class="shunt-editor-side"><div id="shunt_rule_preview" class="shunt-editor-preview">' + render_shunt_rule_editor_preview(sourceValue, editing.target_node_id, "", "") + '</div></div>';
 	html += '</div>';
@@ -4244,6 +4507,14 @@ function build_schema2_node_payload(fieldBag, nodeId, source, preserveExisting, 
 		}
 		payload[field] = sanitize_node_payload_value(field, rawValue);
 	}
+	// Full-JSON forms clear their hidden server input. The backend derives
+	// this field from the JSON; keep it when saving an unrelated setting.
+	var core = payload.type == "4" ? "xray" : payload.type == "3" ? "v2ray" : "";
+	if (preserveExisting && raw && core && !payload.server && raw.server &&
+		raw[core + "_use_json"] == "1" && payload[core + "_use_json"] == "1" &&
+		raw[core + "_json"] === payload[core + "_json"]) {
+		payload.server = raw.server;
+	}
 	if (payload["type"] == "4" && !payload["xray_prot"]) {
 		payload["xray_prot"] = "vless";
 	}
@@ -4414,7 +4685,7 @@ function invalidate_schema2_webtest_results() {
 		type: "POST",
 		cache:false,
 		url: "/_api/",
-		data: JSON.stringify({"id": id, "method": "ss_webtest.sh", "params":["clear_webtest"], "fields": {}}),
+		data: JSON.stringify({"id": id, "method": "ss_admin.sh", "params":["run,test-clear"], "fields": {}}),
 		dataType: "json"
 	});
 }
@@ -4433,7 +4704,7 @@ function schedule_schema2_node_direct_refresh() {
 			type: "POST",
 			cache:false,
 			url: "/_api/",
-			data: JSON.stringify({"id": id, "method": "ss_webtest.sh", "params":["schedule_node_direct_refresh"], "fields": {}}),
+			data: JSON.stringify({"id": id, "method": "ss_admin.sh", "params":["run,node-direct-refresh"], "fields": {}}),
 			dataType: "json"
 		});
 	}, 200);
@@ -4453,7 +4724,7 @@ function schedule_schema2_webtest_warm() {
 			type: "POST",
 			cache:false,
 			url: "/_api/",
-			data: JSON.stringify({"id": id, "method": "ss_webtest.sh", "params":["schedule_warm"], "fields": {}}),
+			data: JSON.stringify({"id": id, "method": "ss_admin.sh", "params":["run,test-warm"], "fields": {}}),
 			dataType: "json"
 		});
 	}, 200);
@@ -5078,13 +5349,14 @@ function fetch_subscription_profiles_dbus(cb, options) {
 	});
 }
 function call_subscription_profile_api(action, fields, cb) {
-	call_script_api("ss_subscribe_profile.sh", [action], fields || {}, cb);
+	call_script_api("ss_subscribe_profile.sh", [action], fields || {}, cb, action === "save" ? 30000 : undefined);
 }
-function call_script_api(method, params, fields, cb) {
+function call_script_api(method, params, fields, cb, timeout) {
 	var id = parseInt(Math.random() * 100000000);
 	$.ajax({
 		type: "POST",
 		cache: false,
+		timeout: timeout,
 		url: "/_api/",
 		data: JSON.stringify({"id": id, "method": method, "params": params || [], "fields": fields || {}}),
 		dataType: "json",
@@ -5094,12 +5366,12 @@ function call_script_api(method, params, fields, cb) {
 					cb(true, response.payload || null, null);
 				}
 			} else if (typeof cb === "function") {
-				cb(false, null, response && response.error ? response.error : null);
+				cb(false, null, response && (response.error || response.result) || null);
 			}
 		},
-		error: function() {
+		error: function(xhr, status) {
 			if (typeof cb === "function") {
-				cb(false, null, null);
+				cb(false, null, status);
 			}
 		}
 	});
@@ -5277,7 +5549,7 @@ function bind_sslinks_logged_in_actions() {
 }
 function poll_sslinks_auto_subscribe(profileId, startTs, attempt) {
 	attempt = attempt || 0;
-	$.ajax({
+	fssAdminFile({
 		type: "GET",
 		url: '/_temp/ss_subscribe_log.txt?_=' + new Date().getTime(),
 		dataType: 'text',
@@ -5323,26 +5595,17 @@ function start_sslinks_auto_subscribe(profileId) {
 	}
 	set_sslinks_layer_overlay(true, "登录成功，检测ssLinks账户信息，获得有效订阅1个，开始自动订阅。", false);
 	clear_text_file_poll_state("subscribe_log");
-	var id = parseInt(Math.random() * 100000000);
-	var fields = {"ss_subscribe_profile_selected": profileId};
-	$.ajax({
-		type: "POST",
-		cache: false,
-		url: "/_api/",
-		data: JSON.stringify({"id": id, "method": "ss_node_subscribe.sh", "params": ["3"], "fields": fields}),
-		dataType: "json",
-		success: function(response) {
+	var id = 100 + Math.floor(Math.random() * 99999900);
+	fssAdminControl(id, ["subscribe","3",String(profileId)], {}, function(response) {
 			if (response && String(response.result) == String(id)) {
 				poll_sslinks_auto_subscribe(profileId, Date.now(), 0);
 				return;
 			}
 			set_sslinks_layer_overlay(false);
 			$("#sslinks_login_result").html(render_sslinks_login_result({ok: false, message: "自动订阅任务提交异常，请稍后在订阅管理中手动同步。"}));
-		},
-		error: function() {
+		}, function() {
 			set_sslinks_layer_overlay(false);
 			$("#sslinks_login_result").html(render_sslinks_login_result({ok: false, message: "自动订阅任务提交失败，请检查软件中心接口。"}));
-		}
 	});
 }
 function show_sslinks_login_form() {
@@ -5750,11 +6013,17 @@ function render_subscription_manager_body() {
 	var html = '<div class="submgr-shell">';
 	html += '<div class="submgr-tabs">';
 	html += '<a href="javascript:void(0);" class="submgr-tab' + (subscribeManagerActiveTab == "profiles" ? ' active' : '') + '" onclick="handle_subscription_manager_tab(\'profiles\')">订阅配置管理</a>';
-	html += '<a href="javascript:void(0);" class="submgr-tab' + (subscribeManagerActiveTab == "uri" ? ' active' : '') + '" onclick="handle_subscription_manager_tab(\'uri\')">分享链接导入</a>';
+	html += '<a href="javascript:void(0);" class="submgr-tab' + (subscribeManagerActiveTab == "uri" ? ' active' : '') + '" onclick="handle_subscription_manager_tab(\'uri\')">链接 / JSON 导入</a>';
+	html += '<a href="javascript:void(0);" class="submgr-tab' + (subscribeManagerActiveTab == "file" ? ' active' : '') + '" onclick="handle_subscription_manager_tab(\'file\')">本地文件导入</a>';
 	html += '</div>';
 	if (subscribeManagerActiveTab == "uri") {
-		html += '<div class="submgr-toolbar"><div class="submgr-toolbar-note">用于快速解析单条或多条分享链接，沿用现有 URI 导入逻辑，不进入订阅 profile。</div></div>';
-		html += '<div class="submgr-uri-box"><textarea id="submgr_uri_input" placeholder="填入 ss://、ssr://、vmess://、vless://、trojan://、hy2://、hysteria2://、tuic://、naive+https://、naive+quic://、anytls:// 等链接，支持多行。"></textarea></div>';
+		html += '<div class="submgr-toolbar"><div class="submgr-toolbar-note">粘贴分享链接、完整 XDRIVE 客户端 JSON，或选择 JSON 文件。此处保存为本地节点。</div></div>';
+		html += '<div class="submgr-uri-box"><textarea id="submgr_uri_input" placeholder="粘贴 XDRIVE JSON 或填入 ss://、ssr://、vmess://、vless://、trojan://、hy2://、hysteria2://、tuic://、naive+https://、naive+quic://、anytls:// 等链接，支持多行。"></textarea><label>选择 JSON 文件 <input type="file" accept=".json,application/json" onchange="readXdriveImportFile(this)"></label></div>';
+	} else if (subscribeManagerActiveTab == "file") {
+		html += '<div class="submgr-toolbar-note">从 Clash / Mihomo 的 proxies 导入本地节点，重复项跳过。YAML 支持 SS、Trojan' + (PKG_TYPE == "full" ? "、AnyTLS" : "") + '，文本文件支持分享链接。</div>';
+		html += '<label class="submgr-file-drop" ondragover="event.preventDefault();this.classList.add(\'is-over\')" ondragleave="this.classList.remove(\'is-over\')" ondrop="event.preventDefault();this.classList.remove(\'is-over\');select_subscription_file(event.dataTransfer.files)">';
+		html += '<strong id="submgr_filename">选择文件或拖到此处</strong><span>.yaml / .yml / .txt，最多 4 MiB</span>';
+		html += '<input type="file" accept=".yaml,.yml,.txt" aria-label="选择本地节点文件" onchange="select_subscription_file(this.files);this.value=\'\'"></label>';
 	} else {
 		html += render_subscription_profiles_cards();
 	}
@@ -5776,8 +6045,8 @@ function update_subscription_manager_buttons() {
 	var btn0 = btnBox.find(".layui-layer-btn0");
 	var btn1 = btnBox.find(".layui-layer-btn1");
 	var btn2 = btnBox.find(".layui-layer-btn2");
-	if (subscribeManagerActiveTab == "uri") {
-		btn0.text("解析并保存为节点").show();
+	if (subscribeManagerActiveTab == "uri" || subscribeManagerActiveTab == "file") {
+		btn0.text(subscribeManagerActiveTab == "uri" ? "解析并保存为节点" : (subscribeImportUploading ? "正在上传…" : "导入本地节点")).show();
 		btn1.hide();
 		btn2.text("关闭窗口").show();
 	} else {
@@ -5790,6 +6059,9 @@ function render_subscription_manager() {
 	var root = $("#subscription_manager_root");
 	if (root.length) {
 		root.html(render_subscription_manager_body());
+		if (subscribeManagerActiveTab == "file" && subscribeImportFile) {
+			$("#submgr_filename").text(subscribeImportFile.name);
+		}
 		update_subscription_manager_buttons();
 		adjust_subscription_manager_layer_height();
 	}
@@ -5811,7 +6083,8 @@ function wait_subscription_profiles_until(checkFn, cb, attempt) {
 	});
 }
 function handle_subscription_manager_tab(tabKey) {
-	subscribeManagerActiveTab = tabKey == "uri" ? "uri" : "profiles";
+	subscribeImportFile = null;
+	subscribeManagerActiveTab = tabKey == "uri" || tabKey == "file" ? tabKey : "profiles";
 	render_subscription_manager();
 }
 function open_subscription_manager() {
@@ -5841,13 +6114,15 @@ function open_subscription_manager() {
 		yes: function(index) {
 			if (subscribeManagerActiveTab == "uri") {
 				submit_subscription_uri_from_manager();
+			} else if (subscribeManagerActiveTab == "file") {
+				submit_subscription_file();
 			} else {
 				open_subscription_profile_editor('');
 			}
 			return false;
 		},
 		btn2: function(index) {
-			if (subscribeManagerActiveTab == "uri") {
+			if (subscribeManagerActiveTab != "profiles") {
 				return false;
 			}
 			sync_subscription_profiles('');
@@ -5858,6 +6133,7 @@ function open_subscription_manager() {
 		},
 		end: function() {
 			subscribeManagerLayerIndex = null;
+			subscribeImportFile = null;
 		}
 	});
 }
@@ -6105,6 +6381,9 @@ function validate_subscription_custom_hours() {
 	return true;
 }
 function save_subscription_profile_from_editor(syncAfter) {
+	var editorIndex = subscribeProfileEditorLayerIndex;
+	var editor = $("#layui-layer" + editorIndex);
+	if (editor.find(".submgr-editor-saving-mask").length) return false;
 	var payload = get_subscription_profile_editor_payload();
 	var duplicated = null;
 	var originalProfile = payload.id ? (subscribeProfileMap[payload.id] || null) : null;
@@ -6129,7 +6408,7 @@ function save_subscription_profile_from_editor(syncAfter) {
 			refresh_table();
 		}
 		render_subscription_manager();
-		if (subscribeProfileEditorLayerIndex !== null) {
+		if (subscribeProfileEditorLayerIndex === editorIndex && editorIndex !== null) {
 			layer.close(subscribeProfileEditorLayerIndex);
 			subscribeProfileEditorLayerIndex = null;
 		}
@@ -6158,14 +6437,22 @@ function save_subscription_profile_from_editor(syncAfter) {
 	}
 	if (!payload.id) {
 		payload.id = generate_subscription_profile_id();
+		editor.attr("data-profile-id", payload.id);
 		originalProfile = null;
 	}
 	shouldRefreshNodePanel = !!originalProfile && subscription_profile_is_enabled(originalProfile) !== !!payload.enabled;
 	set_subscription_profile_editor_saving(true);
-	call_subscription_profile_api("save", {"ss_subscribe_profile_payload": base64_encode_utf8(JSON.stringify(payload))}, function(ok) {
+	call_subscription_profile_api("save", {"ss_subscribe_profile_payload": base64_encode_utf8(JSON.stringify(payload))}, function(ok, unused, error) {
 		if (!ok) {
+			if (subscribeProfileEditorLayerIndex !== editorIndex) return;
 			set_subscription_profile_editor_saving(false);
-			layer.msg("保存订阅配置失败");
+			var message = "保存订阅配置失败，请检查别名和订阅链接后重试。";
+			if (error === "FSS_PROFILE_JQ_UNAVAILABLE") {
+				message = "缺少可用的 jq，请覆盖安装当前平台的 fancyss 后重试。";
+			} else if (error === "timeout") {
+				message = "等待保存结果超时，请重试。";
+			}
+			layer.msg(message, {time: 5000});
 			return;
 		}
 		finalize_profile_save();
@@ -6203,16 +6490,13 @@ function delete_subscription_profile(profileId) {
 function sync_subscription_profiles(profileId) {
 	var dbus_post = {};
 	db_ss["ss_basic_action"] = "13";
-	if (profileId) {
-		dbus_post["ss_subscribe_profile_selected"] = profileId;
-	}
 	push_subscription_data("3", dbus_post, profileId ? "同步订阅配置" : "同步全部订阅配置", profileId || "", true);
 	return false;
 }
 function submit_subscription_uri_from_manager() {
 	var value = $("#submgr_uri_input").val() || "";
 	if (!$.trim(value)) {
-		alert("请填写至少一条分享链接。");
+		alert("请填写分享链接或完整 XDRIVE JSON。");
 		return false;
 	}
 	db_ss["ss_basic_action"] = "13";
@@ -6221,6 +6505,43 @@ function submit_subscription_uri_from_manager() {
 	};
 	push_subscription_data("4", dbus_post, "分享链接导入日志", "", true);
 	return false;
+}
+function select_subscription_file(files) {
+	if (subscribeImportUploading) return;
+	subscribeImportFile = null;
+	$("#submgr_filename").text("选择文件或拖到此处");
+	if (!files || !files.length) return;
+	var file = files[0];
+	if (files.length != 1 || !/\.(yaml|yml|txt)$/i.test(file.name) || !file.size || file.size > 4194304) {
+		alert("请选择一个非空的 .yaml、.yml 或 .txt 文件，最多 4 MiB。");
+		return;
+	}
+	subscribeImportFile = file;
+	$("#submgr_filename").text(file.name);
+}
+function submit_subscription_file() {
+	if (subscribeImportUploading) return;
+	if (!subscribeImportFile) { alert("请先选择本地节点文件。"); return; }
+	var bytes = new Uint8Array(16);
+	window.crypto.getRandomValues(bytes);
+	var token = Array.prototype.map.call(bytes, function(b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+	var name = "fss_import_" + token + ".yaml";
+	var data = new FormData();
+	data.append(name, subscribeImportFile, name);
+	subscribeImportUploading = true;
+	update_subscription_manager_buttons();
+	$.ajax({
+		url: "/_upload", type: "POST", data: data, processData: false, contentType: false,
+		success: function() {
+			subscribeImportFile = null;
+			push_subscription_data("5", {}, "本地文件导入日志", token, true);
+		},
+		error: function() { alert("上传失败，请重新选择文件后重试。"); },
+		complete: function() {
+			subscribeImportUploading = false;
+			update_subscription_manager_buttons();
+		}
+	});
 }
 function get_legacy_node_ids() {
 	var ids = [];
@@ -6647,7 +6968,7 @@ function try_ws_connect(probeOnly){
 		return false;
 	}
 	ws_probe_pending = true;
-	wss = new WebSocket("ws://" + hostname + ":803/");
+	wss = fssAdminSocket();
 	var ws_test_done = false;
 	var ws_test_timer = setTimeout(function() {
 		if (ws_test_done){
@@ -6664,12 +6985,12 @@ function try_ws_connect(probeOnly){
 		if (!probeOnly) {
 			get_ss_status(false);
 		}
-	}, 1000);
+	}, 4000);
 	wss.onopen = function() {
 		if (ws_test_done){
 			return;
 		}
-		wss.send("echo ws_ok");
+		wss.send("ping");
 	};
 	wss.onerror = function(event) {
 		if (ws_test_done){
@@ -6696,8 +7017,8 @@ function try_ws_connect(probeOnly){
 		ws_test_done = true;
 		clearTimeout(ws_test_timer);
 		ws_probe_pending = false;
-		ws_flag = 1;
-		wss_open = 1;
+		ws_flag = event.data === "ws_ok" ? 1 : 0;
+		wss_open = ws_flag;
 		//console.log('ws_test message_ok!');
 		try {
 			wss.close();
@@ -6748,6 +7069,7 @@ function get_dbus_data(cb) {
 					// basic conf to fill element
 					conf2obj(db_ss);
 					init_smartdns_dns_ui();
+					refresh_wan_dns_options();
 					// generate node info (obj confs) for node table
 					generate_node_info();
 					// generate options for node select
@@ -6804,6 +7126,17 @@ function conf2obj(obj, action) {
 	var _base64 = ["ss_basic_password", "ss_dnsmasq", "ss_wan_white_ip", "ss_wan_white_domain", "ss_wan_black_ip", "ss_wan_black_domain", "ss_online_links", "ss_basic_custom"];
 	for (var field in obj) {
 		var el = E(field);
+		// Older ISP choices were saved as literal addresses. Keep the exact
+		// value selectable even when a new WAN advertises different servers.
+		if (el && ispDnsSelectors.has(field) &&
+		    obj[field] && !Array.from(el.options).some(function(o){ return o.value === obj[field]; })) {
+			if (/^isp_udp_(1|2|v6_1|v6_2)$/.test(obj[field])) {
+				render_china_wan_dns(el, obj[field]);
+			} else {
+				el.add(new Option(obj[field] + "（已保存）", obj[field]));
+			}
+		}
+		prepareXrayNetworkSelect(el, obj[field]);
 		// do not fill
 		if (field == "ss_base64_links") {
 			continue;
@@ -6819,11 +7152,11 @@ function conf2obj(obj, action) {
 		}											//fancyss-full
 		// base64_decode then format json then fill
 		if (field == "ss_basic_v2ray_json" || field == "ss_basic_xray_json") {
-			el.value = do_js_beautify(Base64.decode(obj[field]));
+			el.value = field == "ss_basic_xray_json" ? Base64.decode(obj[field]) : do_js_beautify(Base64.decode(obj[field]));
 			continue;
 		}
 		if (field == "ss_basic_tuic_json") {						//fancyss-full
-			el.value = do_js_beautify(Base64.decode(obj[field]));	//fancyss-full
+			el.value = Base64.decode(obj[field]);	//fancyss-full
 			continue;												//fancyss-full
 		}															//fancyss-full
 		if (el != null && el.getAttribute("type") == "checkbox") {
@@ -6844,6 +7177,7 @@ function conf2obj(obj, action) {
 			}
 		}
 	}
+	if (Object.prototype.hasOwnProperty.call(obj, "ss_basic_xray_json") || Object.prototype.hasOwnProperty.call(obj, "ss_basic_xray_use_json")) XdriveForm.load("ss_basic");
 	if (E("ss_basic_status_mode") && typeof obj["ss_basic_status_mode"] == "undefined") {
 		E("ss_basic_status_mode").value = "serve";
 	}
@@ -7001,6 +7335,7 @@ function refresh_options() {
 	E("ss_basic_row").value = db_ss["ss_basic_row"]||15;
 }
 function save() {
+	if (fssApplyPending) return;
 	var dbus = {};
 	var node_sel = resolve_node_id(E("ssconf_basic_node").value);
 	var saveMainPanelNode = false;
@@ -7011,7 +7346,6 @@ function save() {
 	}
 	saveMainPanelNode = should_save_main_panel_node(node_sel);
 	var node_type = get_node_type(node_sel);
-	submit_flag="1";
 	if (E("ss_basic_mode") && E("ss_basic_mode").value == "7") {
 		if (node_sel && !is_shunt_supported_node(node_sel)) {
 			show_shunt_node_block_layer(node_sel);
@@ -7231,7 +7565,7 @@ function save() {
 			dbus["ss_basic_shunt_default_node_identity"] = get_node_identity(shuntDefaultNodeId);
 		}
 	}
-	dbus["ss_basic_shunt_rules"] = base64_encode_utf8(JSON.stringify(shuntRulesState));
+	dbus["ss_basic_shunt_rules"] = encode_shunt_rules_for_save();
 	var shuntCustomPresetsPayload = encode_shunt_custom_presets_payload(shuntCustomPresetsState);
 	if (shuntCustomPresetsPayload.length > SHUNT_CUSTOM_PRESETS_FIELD_MAX) {
 		alert("定制规则编码后总长度为 " + shuntCustomPresetsPayload.length + " bytes，超过软件中心单字段上限 " + SHUNT_CUSTOM_PRESETS_FIELD_MAX + " bytes，请减少定制规则内容。");
@@ -7289,6 +7623,7 @@ function save() {
 	}
 	//v2ray
 	if (node_type == "3" ){
+		if (E("ss_basic_enable").checked && !validateXrayOrdinaryForm("ss_basic", "v2ray")) return false;
 		// for v2ray json, we need to encode json format
 		if (E("ss_basic_v2ray_use_json").checked == true){
 			var params_vr_more = ["server", "port", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_mux_enable", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http"];
@@ -7367,24 +7702,22 @@ function save() {
 	}
 	//xray
 	if (node_type == "4" ){
+		if (E("ss_basic_enable").checked && !validateXrayOrdinaryForm("ss_basic", "xray")) return false;
 		// for xray json, we need to encode json format
-		if (E("ss_basic_xray_use_json").checked == true){
-			var params_xr_more = ["server", "port", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http"];
+		var xrayJson = XdriveForm.read("ss_basic");
+		if (xrayJson === false) return false;
+		if (xrayJson !== null){
+			var params_xr_more = ["server", "port", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http"];
 			for (var i = 0; i < params_xr_more.length; i++) {
 				dbus["ssconf_basic_" + params_xr_more[i] + "_" + node_sel] = "";
 			}
 			dbus["ssconf_basic_xray_use_json_" + node_sel] = "1";
-			if(isJSON(E('ss_basic_xray_json').value)){
-				if(E('ss_basic_xray_json').value.indexOf("outbound") != -1){
-					dbus["ssconf_basic_xray_json_" + node_sel] = Base64.encode(pack_js(E('ss_basic_xray_json').value));
-				}else{
-					alert("错误！你的json配置文件有误！请修复错误后重试！");
-					return false;
-				}
-			}else{
-				alert("错误！检测到你输入的xray配置不是标准json格式！");
+			var xrayJsonError = validate_xray_node_json(xrayJson);
+			if (xrayJsonError) {
+				alert(xrayJsonError);
 				return false;
 			}
+			dbus["ssconf_basic_xray_json_" + node_sel] = Base64.encode(compact_node_json(xrayJson));
 		}else{
 			dbus["ssconf_basic_xray_json_" + node_sel] = "";
 			dbus["ssconf_basic_xray_use_json_" + node_sel] = "";
@@ -7393,6 +7726,8 @@ function save() {
 			dbus["ssconf_basic_xray_uuid_" + node_sel] = E("ss_basic_xray_uuid").value;
 			dbus["ssconf_basic_xray_encryption_" + node_sel] = E("ss_basic_xray_encryption").value;
 			dbus["ssconf_basic_xray_network_" + node_sel] = E("ss_basic_xray_network").value;
+			dbus["ssconf_basic_xray_fm_" + node_sel] = $.trim(E("ss_basic_xray_fm").value);
+			dbus["ssconf_basic_xray_xhttp_extra_" + node_sel] = $.trim(E("ss_basic_xray_xhttp_extra").value);
 			if(E("ss_basic_xray_network").value == "tcp"){
 				dbus["ssconf_basic_xray_headtype_tcp_" + node_sel] = E("ss_basic_xray_headtype_tcp").value;
 				if(E("ss_basic_xray_headtype_tcp").value == "http"){
@@ -7478,22 +7813,15 @@ function save() {
 		for (var i = 0; i < params_tuic_1.length; i++) {
 			dbus["ssconf_basic_" + params_tuic_1[i] + "_" + node_sel] = E("ss_basic_" + params_tuic_1[i]).value;
 		}
-		if(isJSON(E('ss_basic_tuic_json').value)){
-			if(get_tuic_relay_server(E('ss_basic_tuic_json').value)){
-				dbus["ssconf_basic_tuic_json_" + node_sel] = Base64.encode(pack_js(E('ss_basic_tuic_json').value));
-			}else{
-				alert("错误！你的json配置文件有误！请修复错误后重试！");
-				return false;
-			}
-		}else{
-			alert("错误！检测到你输入的tuic client配置不是标准json格式！");
-			return false;
-		}
+		var tuicJson = read_tuic_node_json("ss_basic_tuic_json");
+		if (tuicJson === null) return false;
+		dbus["ssconf_basic_tuic_json_" + node_sel] = tuicJson;
 	}
 	// fancyss_full_2
 	// hysteria2
 		if (node_type == "8" ){
-			var params_hy2_1 = ["mode", "hy2_server", "hy2_port", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_cg"];
+			if (!validate_hy2_ports("ss_basic")) return false;
+			var params_hy2_1 = ["mode", "hy2_server", "hy2_port", "hy2_hop_interval", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_cg"];
 			for (var i = 0; i < params_hy2_1.length; i++) {
 				dbus["ssconf_basic_" + params_hy2_1[i] + "_" + node_sel] = E("ss_basic_" + params_hy2_1[i]).value;
 			}
@@ -7511,25 +7839,6 @@ function save() {
 		}
 		// fancyss_anytls_2
 		}
-	// show different title when subscribe
-	if(E("ss_basic_enable").checked){
-		var sel_mode = E("ss_basic_mode").value;
-		if (sel_mode == "1") {
-			db_ss["ss_basic_action"] = "1";
-		} else if (sel_mode == "2") {
-			db_ss["ss_basic_action"] = "2";
-		} else if (sel_mode == "3") {
-			db_ss["ss_basic_action"] = "3";
-		} else if (sel_mode == "5") {
-			db_ss["ss_basic_action"] = "5";
-		} else if (sel_mode == "7") {
-			db_ss["ss_basic_action"] = "28";
-		} else if (sel_mode == "6") {
-			db_ss["ss_basic_action"] = "6";
-		}
-	}else{
-		db_ss["ss_basic_action"] = "0";
-	}
 	//---------------------------------------------------------------
 	if (get_node_storage_schema() == 2) {
 		var failoverNodeId = resolve_node_id(E("ss_failover_s4_3").value, true);
@@ -7548,156 +7857,16 @@ function save() {
 	}
 	//console.log("post_dbus", post_dbus);
 
-	if(dbus["ss_basic_enable"] == "1"){
-		if(is_ws_available()){
-			//console.log("push_data_ws");
-			push_data_ws("ss_config.sh", submit_arg,  post_dbus);
-		}else{
-			//console.log("push_data_httpd");
-			push_data("ss_config.sh", submit_arg,  post_dbus);
-		}
-	}else{
-		if(is_ws_available()){
-			push_data_ws("ss_config.sh", "stop",  post_dbus);
-		}else{
-			push_data("ss_config.sh", "stop",  post_dbus);
-		}
+	attach_schema2_postsave_marker(post_dbus);
+	var targetLabel = "";
+	if (submit_arg == "start_shunt_hot" && Object.prototype.hasOwnProperty.call(post_dbus, "ss_basic_shunt_default_node")) {
+		targetLabel = is_shunt_direct_target(shuntDefaultNodeId) ? "DIRECT（直连）" : String((confs[shuntDefaultNodeId] || {}).name || ("节点 " + shuntDefaultNodeId));
 	}
+	fssApplySettings(dbus["ss_basic_enable"] == "1" ? submit_arg : "stop", post_dbus, targetLabel);
 }
-function push_data_ws(script, arg, obj, flag, ws_cmd){
-	// just push data, show log through ws
-	var id = parseInt(Math.random() * 100000000);
-	var postData;
-	var resolvedWsCmd = ws_cmd || "";
-	var wsCommandStarted = false;
-	var wsCommandFinished = false;
-	var wsFallbackStarted = false;
-	var wsFallbackTimer = null;
-	var fallbackToHttp = function() {
-		push_data(script, arg, obj, flag);
-	};
-	var clearWsFallbackTimer = function() {
-		if (wsFallbackTimer) {
-			clearTimeout(wsFallbackTimer);
-			wsFallbackTimer = null;
-		}
-	};
-	var startLogPollFallback = function(reason) {
-		if (wsFallbackStarted || wsCommandFinished) {
-			return;
-		}
-		wsFallbackStarted = true;
-		clearWsFallbackTimer();
-		if (reason) {
-			E('log_content3').value += reason + '\n';
-			E("log_content3").scrollTop = E("log_content3").scrollHeight;
-		}
-		get_realtime_log();
-	};
-	var armWsFallbackTimer = function() {
-		clearWsFallbackTimer();
-		if (!wsCommandStarted || wsCommandFinished) {
-			return;
-		}
-		wsFallbackTimer = setTimeout(function() {
-			if (wsCommandStarted && !wsCommandFinished) {
-				startLogPollFallback("WebSocket日志长时间无更新，切换为日志文件轮询...");
-			}
-		}, 15000);
-	};
-	if (!is_ws_available()) {
-		fallbackToHttp();
-		return;
-	}
-	if (script == "ss_config.sh") {
-		attach_schema2_postsave_marker(obj);
-		postData = {"id": id, "method": "dummy_script.sh", "params":[], "fields": obj};
-	} else {
-		postData = build_schema2_postsave_request(id, obj) || {"id": id, "method": "dummy_script.sh", "params":[], "fields": obj};
-	}
-	$.ajax({
-		type: "POST",
-		cache:false,
-		url: "/_api/",
-		data: JSON.stringify(postData),
-		dataType: "json",
-		success: function(response){
-			if(response.result == id){
-				// run command through ws
-				ws = new WebSocket("ws://" + hostname + ":803/");
-				ws.onopen = function() {
-					//console.log('ws：成功建立websocket链接，开始获取启动日志...');
-					if (resolvedWsCmd) {
-						ws.send(resolvedWsCmd);
-					} else if (script == "ss_config.sh") {
-						ws.send(script + " " + arg);
-					} else {
-						ws.send(". " + script + " " + arg);
-					}
-					wsCommandStarted = true;
-					armWsFallbackTimer();
-					if (flag != "1" && flag != "2"){
-						showSSLoadingBar();
-					}
-				};
-				ws.onclose = function() {
-					if (wsCommandStarted && !wsCommandFinished) {
-						startLogPollFallback("WebSocket日志连接已断开，切换为日志文件轮询...");
-					}
-				};
-				ws.onerror = function(event) {
-					if (wsCommandStarted) {
-						startLogPollFallback("WebSocket日志连接异常，切换为日志文件轮询...");
-					} else {
-						fallbackToHttp();
-					}
-				};
-				ws.onmessage = function(event) {
-					armWsFallbackTimer();
-					var wsMsg = String(event.data || "");
-					if (wsFallbackStarted) {
-						if(wsMsg.indexOf("XU6J03M6") != -1 || wsMsg == "fancyss"){
-							wsCommandFinished = true;
-							clearWsFallbackTimer();
-							try { ws.close(); } catch (e) {}
-						}
-						return;
-					}
-					if(wsMsg.indexOf("XU6J03M6") != -1){
-						wsCommandFinished = true;
-						clearWsFallbackTimer();
-						var cleanMsg = wsMsg.myReplace("XU6J03M6", " ").replace(/^\s+|\s+$/g, "");
-						if(cleanMsg){
-							E('log_content3').value += cleanMsg + '\n';
-						}
-						E("ok_button").style.display = "";
-						count_down_close();
-						ws.close();
-					}else if(wsMsg == "fancyss"){
-						wsCommandFinished = true;
-						clearWsFallbackTimer();
-						ws.close();
-						if (flag == "1"){
-							refreshpage();
-						}
-					}else{
-						E('log_content3').value += wsMsg + '\n';
-					}
-					E("log_content3").scrollTop = E("log_content3").scrollHeight;
-				};
-			}else{
-				fallbackToHttp();
-			}
-		},
-		error: function() {
-			fallbackToHttp();
-		}
-	});
-}
-
 function should_touch_shunt_rule_ts(nextFields){
 	if (!nextFields) return false;
-	if (!db_ss["ss_basic_shunt_rule_ts"]) return true;
+	if (!db_ss["ss_basic_shunt_rule_ts"] && nextFields.ss_basic_mode == "7") return true;
 	var watched = [
 		"ss_basic_shunt_rules",
 		"ss_basic_shunt_custom_presets",
@@ -7707,7 +7876,7 @@ function should_touch_shunt_rule_ts(nextFields){
 	];
 	for (var i = 0; i < watched.length; i++) {
 		var key = watched[i];
-		if (String(nextFields[key] || "") != String(db_ss[key] || "")) {
+		if (Object.prototype.hasOwnProperty.call(nextFields, key) && String(nextFields[key] || "") != String(db_ss[key] || "")) {
 			return true;
 		}
 	}
@@ -7724,10 +7893,13 @@ function should_use_shunt_hot_reload(post_dbus){
 		"ss_basic_shunt_rules": 1,
 		"ss_basic_shunt_default_node": 1,
 		"ss_basic_shunt_default_node_identity": 1,
-		"ss_basic_shunt_ingress_mode": 1,
 		"ss_basic_shunt_custom_presets": 1,
 		"ss_basic_shunt_rule_ts": 1
 	};
+	var nextCurrentId = resolve_node_id(post_dbus.fss_node_current || post_dbus.ssconf_basic_node || (E("ssconf_basic_node") ? E("ssconf_basic_node").value : "") || get_current_node_id(), true);
+	if (post_dbus.ss_basic_shunt_default_node && !is_shunt_direct_target(post_dbus.ss_basic_shunt_default_node) && String(post_dbus.ss_basic_shunt_default_node) === String(nextCurrentId)) {
+		allowed.fss_node_current = allowed.fss_node_current_identity = allowed.ssconf_basic_node = 1;
+	}
 	var has_real_change = false;
 	for (var key in post_dbus) {
 		if (!post_dbus.hasOwnProperty(key)) continue;
@@ -7767,6 +7939,23 @@ function schedule_realtime_log_start(delayMs){
 		realtimeLogStartTimer = null;
 		get_realtime_log();
 	}, delayMs || 1500);
+}
+function clear_realtime_log_start(){
+	if (realtimeLogStartTimer){
+		clearTimeout(realtimeLogStartTimer);
+		realtimeLogStartTimer = null;
+	}
+}
+function dismiss_loading_bar_without_refresh(){
+	x = -1;
+	checkss = 0;
+	if (typeof E === "function" && E("LoadingBar")){
+		E("LoadingBar").style.visibility = "hidden";
+	}
+	if (typeof document !== "undefined" && document.getElementsByTagName){
+		var htmlEls = document.getElementsByTagName("html");
+		if (htmlEls && htmlEls[0]) htmlEls[0].style.overflow = "";
+	}
 }
 function get_text_file_poll_state(key){
 	if (!textFilePollStates[key]){
@@ -7817,7 +8006,7 @@ function poll_text_file(opts){
 			state.timer = null;
 		}
 	}
-	$.ajax({
+	fssAdminFile({
 		url: opts.url,
 		type: opts.type || "GET",
 		dataType: opts.dataType || "text",
@@ -7860,33 +8049,32 @@ function push_data(script, arg, obj, flag){
 		attach_schema2_postsave_marker(obj);
 	}
 	var postData = {"id": id, "method": script, "params":[arg], "fields": obj};
-	$.ajax({
-		type: "POST",
-		cache:false,
-		url: "/_api/",
-		data: JSON.stringify(postData),
-		dataType: "json",
-		beforeSend: function() {
-			if (actionProfile.logMode == "realtime") {
-				E('log_content3').value = "";
-				schedule_realtime_log_start(actionProfile.logDelay);
-			}
-		},
-		success: function(response){
-			if(response.result == id){
-				if(flag && flag == "1"){
-					refreshpage();
-				}else if(flag && flag == "2"){
-					//continue;
-					//do nothing
-				}else{
-					if (actionProfile.logMode != "realtime") {
-						get_realtime_log();
-					}
-				}
-			}
+	if (script === "dummy_script.sh") postData = build_schema2_postsave_request(id, obj) || postData;
+	function before() {
+		if (actionProfile.logMode == "realtime") {
+			E('log_content3').value = "";
+			schedule_realtime_log_start(actionProfile.logDelay);
 		}
-	});
+	}
+	function success(response) {
+		if (/^(ss_rule_update\.sh|ss_update\.sh|ss_xray\.sh)$/.test(String(script || "")) && response && response.result === "busy") {
+			clear_realtime_log_start();
+			if (!flag) dismiss_loading_bar_without_refresh();
+			if (typeof layer !== "undefined" && layer.msg) {
+				layer.msg("已有更新任务正在执行，请稍后重试。");
+			}
+			return;
+		}
+		if(!response || response.result != id) return;
+		if(flag == "1") refreshpage();
+		else if(flag != "2" && actionProfile.logMode != "realtime") get_realtime_log();
+	}
+	before();
+	if (script == "ss_config.sh") {
+		fssAdminControl(id, [arg], obj, success);
+		return;
+	}
+	$.ajax({type:"POST",cache:false,url:"/_api/",data:JSON.stringify(postData),dataType:"json",success:success});
 }
 function get_subscription_log_layero() {
 	if (subscribeLogLayerIndex === null || typeof layer == "undefined") {
@@ -8013,7 +8201,7 @@ function open_subscription_log_layer(title) {
 		end: function() {
 			clear_subscription_log_close_countdown();
 			clear_text_file_poll_state("subscribe_log");
-			close_subscription_log_ws();
+
 			finish_subscription_log_with_refresh();
 			subscribeLogLayerIndex = null;
 			subscribeLogTaskDone = false;
@@ -8021,18 +8209,7 @@ function open_subscription_log_layer(title) {
 		}
 	});
 }
-function close_subscription_log_ws() {
-	if (subscribeLogWsFallbackTimer) {
-		clearTimeout(subscribeLogWsFallbackTimer);
-		subscribeLogWsFallbackTimer = null;
-	}
-	if (subscribeLogWs) {
-		try {
-			subscribeLogWs.close();
-		} catch (e) {}
-		subscribeLogWs = null;
-	}
-}
+
 function finish_subscription_log_with_refresh() {
 	if (subscribeLogRefreshNodesAfterDone) {
 		subscribeLogRefreshNodesAfterDone = false;
@@ -8048,7 +8225,7 @@ function poll_subscription_log(reset) {
 	poll_text_file({
 		key: "subscribe_log",
 		reset: reset === true,
-		url: '/_temp/ss_subscribe_log.txt',
+		url: subscribeLogFileUrl,
 		dataType: 'text',
 		onSuccess: function(response, state) {
 			var retArea = E("submgr_log_textarea");
@@ -8095,195 +8272,33 @@ function poll_subscription_log(reset) {
 	});
 }
 function start_subscription_log_http() {
-	close_subscription_log_ws();
+
 	poll_subscription_log(true);
 }
-function start_subscription_log_stream(action, profileId, fallbackRunner) {
-	var retArea = E("submgr_log_textarea");
-	var statusEl = E("submgr_log_status");
-	var commandSent = false;
-	var fallbackStarted = false;
-	function fallback_to_http() {
-		if (fallbackStarted) {
-			return;
-		}
-		fallbackStarted = true;
-		if (!commandSent && typeof fallbackRunner == "function") {
-			close_subscription_log_ws();
-			fallbackRunner();
-			return;
-		}
-		start_subscription_log_http();
-	}
-	if (!is_ws_available()) {
-		fallback_to_http();
-		return;
-	}
-	close_subscription_log_ws();
-	if (statusEl) {
-		statusEl.innerHTML = "正在建立 WebSocket 日志通道...";
-	}
-	subscribeLogWs = new WebSocket("ws://" + hostname + ":803/");
-	subscribeLogWsFallbackTimer = setTimeout(function() {
-		if (subscribeLogWs) {
-			fallback_to_http();
-		}
-	}, 2500);
-	subscribeLogWs.onopen = function() {
-		if (subscribeLogWsFallbackTimer) {
-			clearTimeout(subscribeLogWsFallbackTimer);
-			subscribeLogWsFallbackTimer = null;
-		}
-		if (statusEl) {
-			statusEl.innerHTML = "订阅任务运行中...";
-		}
-		try {
-			commandSent = true;
-			subscribeLogWs.send("env LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 sh /koolshare/scripts/ss_node_subscribe.sh " + String(action || "3") + (profileId ? (" " + String(profileId)) : ""));
-		} catch (e) {
-			commandSent = false;
-			fallback_to_http();
-		}
-	};
-	subscribeLogWs.onerror = function() {
-		fallback_to_http();
-	};
-	subscribeLogWs.onmessage = function(event) {
-		var msg = String(event.data || "");
-		if (!retArea) {
-			close_subscription_log_ws();
-			return;
-		}
-		if (msg.indexOf("XU6J03M6") != -1) {
-			var cleanMsg = msg.myReplace("XU6J03M6", " ");
-			if (cleanMsg) {
-				retArea.value += cleanMsg + '\n';
-			}
-			retArea.scrollTop = retArea.scrollHeight;
-			if (statusEl) {
-				statusEl.innerHTML = "订阅任务已完成";
-			}
-			finish_subscription_log_with_refresh();
-			finish_subscription_log_task();
-			close_subscription_log_ws();
-			return;
-		}
-		retArea.value += msg + '\n';
-		retArea.scrollTop = retArea.scrollHeight;
-	};
-	subscribeLogWs.onclose = function() {
-		if (subscribeLogWsFallbackTimer) {
-			clearTimeout(subscribeLogWsFallbackTimer);
-			subscribeLogWsFallbackTimer = null;
-		}
-		subscribeLogWs = null;
-	};
-}
 function push_subscription_data(action, obj, title, profileId, affectsNodeList) {
-	var id = parseInt(Math.random() * 100000000);
-	var useWsLog = is_ws_available();
-	var postData = {"id": id, "method": "ss_node_subscribe.sh", "params": [action], "fields": obj || {}};
-	var fields = obj || {};
+	var id = 100 + Math.floor(Math.random()*99999900);
+	action = String(action);
+	var params = ["subscribe", action];
+	if (profileId) params.push(String(profileId));
+	subscribeLogFileUrl = "/_temp/ss_subscribe_log.txt";
+	if (action === "5") {
+		if (!/^[a-f0-9]{32}$/.test(profileId)) return;
+		subscribeLogFileUrl = "/_temp/ss_import_" + profileId + ".log";
+	}
 	clear_text_file_poll_state("subscribe_log");
 	subscribeLogRefreshNodesAfterDone = !!affectsNodeList;
-	function begin_http_subscription(skipOpen) {
-		$.ajax({
-		type: "POST",
-		cache: false,
-		url: "/_api/",
-		data: JSON.stringify(postData),
-		dataType: "json",
-		beforeSend: function() {
-			if (!skipOpen) {
-				open_subscription_log_layer(title || "订阅更新日志");
-			}
-		},
-		success: function(response) {
-			var statusEl = E("submgr_log_status");
-				if (response && String(response.result) == String(id)) {
-					if (statusEl) {
-						statusEl.innerHTML = "订阅任务已开始，正在获取日志...";
-					}
-					start_subscription_log_http();
-					return;
-				}
-			if (statusEl) {
-				statusEl.innerHTML = "订阅任务提交异常";
-			}
-			unlock_subscription_log_close_button();
-		},
-		error: function() {
-			var retArea = E("submgr_log_textarea");
-			var statusEl = E("submgr_log_status");
-			if (retArea) {
-				retArea.value += (retArea.value ? "\n" : "") + "订阅任务提交失败，请检查软件中心接口。";
-			}
-			if (statusEl) {
-				statusEl.innerHTML = "订阅任务提交失败";
-			}
-			unlock_subscription_log_close_button();
-		}
-		});
+	open_subscription_log_layer(title || "订阅更新日志");
+	function failed() {
+		var el = E("submgr_log_status");
+		if (el) el.textContent = "订阅任务未确认";
+		unlock_subscription_log_close_button();
 	}
-	function has_fields(fields) {
-		for (var key in fields) {
-			if (fields.hasOwnProperty(key)) {
-				return true;
-			}
-		}
-		return false;
-	}
-	function prepare_ws_fields(next) {
-		if (!has_fields(fields)) {
-			next();
-			return;
-		}
-		var writeId = parseInt(Math.random() * 100000000);
-		var statusEl = E("submgr_log_status");
-		var retArea = E("submgr_log_textarea");
-		if (statusEl) {
-			statusEl.innerHTML = "正在提交订阅参数...";
-		}
-		$.ajax({
-			type: "POST",
-			cache: false,
-			url: "/_api/",
-			data: JSON.stringify({"id": writeId, "method": "dummy_script.sh", "params": [], "fields": fields}),
-			dataType: "json",
-			success: function(response) {
-				if (response && String(response.result) == String(writeId)) {
-					next();
-					return;
-				}
-				if (retArea) {
-					retArea.value += (retArea.value ? "\n" : "") + "订阅参数提交异常，已停止任务。";
-				}
-				if (statusEl) {
-					statusEl.innerHTML = "订阅参数提交异常";
-				}
-				unlock_subscription_log_close_button();
-			},
-			error: function() {
-				if (retArea) {
-					retArea.value += (retArea.value ? "\n" : "") + "订阅参数提交失败，请检查软件中心接口。";
-				}
-				if (statusEl) {
-					statusEl.innerHTML = "订阅参数提交失败";
-				}
-				unlock_subscription_log_close_button();
-			}
-		});
-	}
-	if (useWsLog) {
-		open_subscription_log_layer(title || "订阅更新日志");
-		prepare_ws_fields(function() {
-			start_subscription_log_stream(action, profileId || "", function() {
-				begin_http_subscription(true);
-			});
-		});
-		return;
-	}
-	begin_http_subscription(false);
+	fssAdminControl(id, params, obj, function(response) {
+		if (String(response.result) !== String(id)) { failed(); return; }
+		var el = E("submgr_log_status");
+		if (el) el.textContent = "订阅任务已开始，正在获取日志...";
+		start_subscription_log_http();
+	}, failed);
 }
 function persist_shunt_local_fields(fields, successText) {
 	var id = parseInt(Math.random() * 100000000);
@@ -8401,7 +8416,7 @@ function getNodeCtx() {
 	var v_net = getFieldValue("ss_node_table_v2ray_network");
 	var v_head_tcp = getFieldValue("ss_node_table_v2ray_headtype_tcp");
 	ctx.v_net_tcp = v_net == "tcp";
-	ctx.v_net_kcp = v_net == "kcp";
+	ctx.v_net_kcp = v_net == "kcp" && (getFieldValue("ss_node_table_v2ray_kcp_seed") || (getFieldValue("ss_node_table_v2ray_headtype_kcp") || "none") !== "none");
 	ctx.v_net_quic = v_net == "quic";
 	ctx.v_net_grpc = v_net == "grpc";
 	ctx.v_grpc_on = ctx.v_net_grpc;
@@ -8414,8 +8429,9 @@ function getNodeCtx() {
 	ctx.x_json_off = ctx.xray_on && !getFieldChecked("ss_node_table_xray_use_json");
 	var x_net = getFieldValue("ss_node_table_xray_network");
 	var x_head_tcp = getFieldValue("ss_node_table_xray_headtype_tcp");
+	ctx.x_drive_on = x_net == "xdrive";
 	ctx.x_net_tcp = x_net == "tcp";
-	ctx.x_net_kcp = x_net == "kcp";
+	ctx.x_net_kcp = x_net == "kcp" && (getFieldValue("ss_node_table_xray_kcp_seed") || (getFieldValue("ss_node_table_xray_headtype_kcp") || "none") !== "none");
 	ctx.x_net_quic = x_net == "quic";
 	ctx.x_net_grpc = x_net == "grpc";
 	ctx.x_grpc_on = ctx.x_net_grpc;
@@ -8423,10 +8439,10 @@ function getNodeCtx() {
 	ctx.x_host_on = x_net == "ws" || x_net == "h2" || x_net == "quic" || x_net == "httpupgrade" || x_net == "xhttp" || (x_net == "tcp" && x_head_tcp == "http");
 	ctx.x_path_on = x_net == "ws" || x_net == "h2" || x_net == "quic" || x_net == "grpc" || x_net == "httpupgrade" || x_net == "xhttp" || (x_net == "tcp" && x_head_tcp == "http");
 	ctx.x_tls_on = getFieldValue("ss_node_table_xray_network_security") == "tls";
-	ctx.x_real_on = getFieldValue("ss_node_table_xray_network_security") == "reality";
-	ctx.x_ai_off = !getFieldChecked("ss_node_table_xray_network_security_ai");
+	ctx.x_real_on = !ctx.x_drive_on && getFieldValue("ss_node_table_xray_network_security") == "reality";
+	ctx.x_ai_off = ctx.x_drive_on || !getFieldChecked("ss_node_table_xray_network_security_ai");
 	ctx.x_ai_on = getFieldChecked("ss_node_table_xray_network_security_ai");
-	ctx.x_flow_on = should_show_xray_flow(x_net, getFieldValue("ss_node_table_xray_network_security"), get_node_table_xray_protocol(), getFieldValue("ss_node_table_xray_encryption"));
+	ctx.x_flow_on = ctx.x_drive_on ? !!getFieldValue("ss_node_table_xray_flow") : (removedXrayFlow(getFieldValue("ss_node_table_xray_flow")) || should_show_xray_flow(x_net, getFieldValue("ss_node_table_xray_network_security"), get_node_table_xray_protocol(), getFieldValue("ss_node_table_xray_encryption")));
 
 	ctx.trojan_ai_off = !getFieldChecked("ss_node_table_trojan_ai");
 	ctx.trojan_ai_on = getFieldChecked("ss_node_table_trojan_ai");
@@ -8441,7 +8457,13 @@ function getNodeCtx() {
 	ctx.basic_pass_on = ctx.ss_on || ctx.ssr_on;
 	return ctx;
 }
+function updateXrayFormWarnings(prefix) {
+	["xray","v2ray"].forEach(function(kind) {
+		$("#"+prefix+"_"+kind+"_migration").text(xrayFormWarning(prefix, kind));
+	});
+}
 function applyNodeVisibility() {
+	updateXrayFormWarnings("ss_node_table");
 	var ctx = getNodeCtx();
 	if (!ctx) return;
 	applyVisibility("#table_add_nodes", ctx);
@@ -8463,6 +8485,8 @@ function applyNodeVisibility() {
 	}
 }
 function verifyFields(r) {
+	XdriveForm.change(r);
+	updateXrayFormWarnings("ss_basic");
 	var node_sel = E("ssconf_basic_node").value;
 	var ss_on = false;
 	var ssr_on = false;
@@ -8626,7 +8650,7 @@ function verifyFields(r) {
 		v_json_on: v_json_on,
 		v_json_off: v_json_off,
 		v_net_tcp: v_net == "tcp",
-		v_net_kcp: v_net == "kcp",
+		v_net_kcp: v_net == "kcp" && (getFieldValue("ss_basic_v2ray_kcp_seed") || (getFieldValue("ss_basic_v2ray_headtype_kcp") || "none") !== "none"),
 		v_net_quic: v_net == "quic",
 		v_net_grpc: v_net == "grpc",
 		v_host_on: v_host_on,
@@ -8635,17 +8659,18 @@ function verifyFields(r) {
 		v_mux_on: E("ss_basic_v2ray_mux_enable").checked,
 		x_json_on: x_json_on,
 		x_json_off: x_json_off,
+		x_drive_on: x_net == "xdrive",
 		x_net_tcp: x_net == "tcp",
-		x_net_kcp: x_net == "kcp",
+		x_net_kcp: x_net == "kcp" && (getFieldValue("ss_basic_xray_kcp_seed") || (getFieldValue("ss_basic_xray_headtype_kcp") || "none") !== "none"),
 		x_net_quic: x_net == "quic",
 		x_net_grpc: x_net == "grpc",
 		x_host_on: x_host_on,
 		x_path_on: x_path_on,
 		x_tls_on: x_tls_on,
-		x_real_on: x_real_on,
-		x_ai_off: x_ai_off,
+		x_real_on: x_net != "xdrive" && x_real_on,
+		x_ai_off: x_net == "xdrive" || x_ai_off,
 		x_ai_on: x_ai_on,
-		x_flow_on: should_show_xray_flow(x_net, E("ss_basic_xray_network_security").value, dbus["ssconf_basic_xray_prot_" + node_sel] || "vless", E("ss_basic_xray_encryption").value),
+		x_flow_on: x_net == "xdrive" ? !!getFieldValue("ss_basic_xray_flow") : should_show_xray_flow(x_net, E("ss_basic_xray_network_security").value, dbus["ssconf_basic_xray_prot_" + node_sel] || "vless", E("ss_basic_xray_encryption").value),
 		x_xhttp_on: x_xhttp_on,
 		trojan_ai_off: trojan_ai_off,
 		trojan_ai_on: trojan_ai_on,
@@ -8719,11 +8744,7 @@ function verifyFields(r) {
 	if ( trid == "ss_basic_qrcode" || trid == "ss_basic_dragable" || trid == "ss_basic_tablet" || trid == "ss_basic_noserver" || trid == "ss_basic_node_cards") {
 		var dbus_post = {};
 		dbus_post[trid] = E(trid).checked ? '1' : '0';
-		if(is_ws_available()){
-			push_data_ws("ss_dummy.sh", "", dbus_post, "1");
-		}else{
-			push_data("dummy_script.sh", "", dbus_post, "1");
-		}
+		push_data("dummy_script.sh", "", dbus_post, "1");
 		if ($("#tablet_1").is(":visible")) {
 			refresh_html();
 		}
@@ -8731,11 +8752,7 @@ function verifyFields(r) {
 	if ( $(r).attr("id") == "ss_adv_sub" ) {
 		var dbus_post = {};
 		dbus_post["ss_adv_sub"] = E("ss_adv_sub").checked ? '1' : '0';
-		if(is_ws_available()){
-			push_data_ws("ss_dummy.sh", "", dbus_post, "2");
-		}else{
-			push_data("dummy_script.sh", "", dbus_post, "2");
-		}
+		push_data("dummy_script.sh", "", dbus_post, "2");
 	}
 	sync_chinadns_ipv6_drop_proxy_ui();
 	if (E("ACL_table")) {
@@ -8978,6 +8995,7 @@ function add_ss_node_conf(flag) {
 		ns[p + "_password_" + node_id] = Base64.encode($.trim($("#ss_node_table_password").val()));
 		ns[p + "_type_" + node_id] = "1";
 	} else if (flag == 'v2ray') {
+		if (!validateXrayOrdinaryForm("ss_node_table", "v2ray")) return false;
 		var params4_1 = ["mode", "name", "server", "port", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_sni", "v2ray_mux_concurrency"]; //for v2ray
 		var params4_2 = ["v2ray_use_json", "v2ray_mux_enable", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http"];
 		if (E("ss_node_table_v2ray_use_json").checked == true){
@@ -9010,28 +9028,21 @@ function add_ss_node_conf(flag) {
 		}
 		ns[p + "_type_" + node_id] = "3";
 	} else if (flag == 'xray') {
-		var params5_1 = ["mode", "name", "server", "port", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx"]; //for xray
+		if (!validateXrayOrdinaryForm("ss_node_table", "xray")) return false;
+		var params5_1 = ["mode", "name", "server", "port", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx"]; //for xray
 		var params5_2 = ["xray_use_json", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_show"];
-		if (E("ss_node_table_xray_use_json").checked == true){
+		var xrayJson = XdriveForm.read("ss_node_table");
+		if (xrayJson === false) return false;
+		if (xrayJson !== null){
 			ns[p + "_mode_" + node_id] = $.trim($("#ss_node_table_mode").val());
 			ns[p + "_name_" + node_id] = $.trim($("#ss_node_table_name").val());
 			ns[p + "_xray_use_json_" + node_id] = "1";
-			if ($("#ss_node_table_xray_json").val()){
-				if(isJSON(E('ss_node_table_xray_json').value)){
-					if(E('ss_node_table_xray_json').value.indexOf("outbound") != -1){
-						ns[p + "_xray_json_" + node_id] = Base64.encode(pack_js(E('ss_node_table_xray_json').value));
-					}else{
-						alert("错误！你的json配置文件有误！");
-						return false;
-					}
-				}else{
-					alert("错误！检测到你输入的xray配置不是标准json格式！");
-					return false;
-				}
-			}else{
-				alert("错误！你的json配置为空！");
+			var xrayJsonError = validate_xray_node_json(xrayJson);
+			if (xrayJsonError) {
+				alert(xrayJsonError);
 				return false;
 			}
+			ns[p + "_xray_json_" + node_id] = Base64.encode(compact_node_json(xrayJson));
 		}else{
 			for (var i = 0; i < params5_1.length; i++) {
 				ns[p + "_" + params5_1[i] + "_" + node_id] = $.trim($('#ss_node_table' + "_" + params5_1[i]).val());
@@ -9056,11 +9067,12 @@ function add_ss_node_conf(flag) {
 	}
 	//fancyss_naive_1
 	else if (flag == 'naive') {
-		var params7 = ["mode", "name", "naive_prot", "naive_server", "naive_port", "naive_user"]; //naive
+		var params7 = ["mode", "name", "naive_prot", "naive_server", "naive_port"]; //naive
 		for (var i = 0; i < params7.length; i++) {
 			ns[p + "_" + params7[i] + "_" + node_id] = $.trim($('#ss_node_table' + "_" + params7[i]).val());
 		}
-		ns[p + "_naive_pass_" + node_id] = Base64.encode($.trim($("#ss_node_table_naive_pass").val()));
+		ns[p + "_naive_user_" + node_id] = E("ss_node_table_naive_user").value;
+		ns[p + "_naive_pass_" + node_id] = Base64.encode(E("ss_node_table_naive_pass").value);
 		ns[p + "_type_" + node_id] = "6";
 	}
 	//fancyss_naive_2
@@ -9068,27 +9080,15 @@ function add_ss_node_conf(flag) {
 	else if (flag == 'tuic') {
 		ns[p + "_mode_" + node_id] = $.trim($("#ss_node_table_mode").val());
 		ns[p + "_name_" + node_id] = $.trim($("#ss_node_table_name").val());
-		if ($("#ss_node_table_tuic_json").val()){
-			if(isJSON(E('ss_node_table_tuic_json').value)){
-				if(get_tuic_relay_server(E('ss_node_table_tuic_json').value)){
-					ns[p + "_tuic_json_" + node_id] = Base64.encode(pack_js(E('ss_node_table_tuic_json').value));
-				}else{
-					alert("错误！你的json配置文件有误！");
-					return false;
-				}
-			}else{
-				alert("错误！检测到你输入的tuic client配置不是标准json格式！");
-				return false;
-			}
-		}else{
-			alert("错误！你的json配置为空！");
-			return false;
-		}
+		var tuicJson = read_tuic_node_json("ss_node_table_tuic_json");
+		if (tuicJson === null) return false;
+		ns[p + "_tuic_json_" + node_id] = tuicJson;
 		ns[p + "_type_" + node_id] = "7";
 	}
 	//fancyss_tuic_2
 		else if (flag == 'hysteria2') {
-			var params8 = ["mode", "name", "hy2_server", "hy2_port", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_cg"];
+			if (!validate_hy2_ports("ss_node_table")) return false;
+			var params8 = ["mode", "name", "hy2_server", "hy2_port", "hy2_hop_interval", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_cg"];
 			for (var i = 0; i < params8.length; i++) {
 				ns[p + "_" + params8[i] + "_" + node_id] = $.trim($('#ss_node_table' + "_" + params8[i]).val());
 			}
@@ -9191,7 +9191,7 @@ function remove_conf_table(o) {
 	//console.log("删除第", id, "个节点！！！")
 	var dbus_tmp = {};
 	var perf = "ssconf_basic_"
-	var temp = ["name", "server", "mode", "port", "password", "method", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "ss_obfs", "ss_obfs_host", "latency", "group", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "v2ray_mux_enable", "xray_uuid", "xray_alterid", "xray_prot", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "tuic_json", "xray_use_json", "type", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_ai"];
+	var temp = ["name", "server", "mode", "port", "password", "method", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "ss_obfs", "ss_obfs_host", "latency", "group", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "v2ray_mux_enable", "xray_uuid", "xray_alterid", "xray_prot", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "tuic_json", "xray_use_json", "type", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_hop_interval", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_no_reuse", "anytls_dial_timeout", "anytls_idle_check", "anytls_idle_timeout", "anytls_min_idle", "anytls_ai"];
 	var new_nodes = ss_nodes.concat()
 	new_nodes.splice(new_nodes.indexOf(id), 1);
 	//first: mark all node from ss_nodes data as empty
@@ -9592,15 +9592,13 @@ function edit_conf_table(o) {
 	var c = confs[id];
 	var params1_base64 = ["password", "naive_pass"];
 	var params1_check = ["v2ray_use_json", "v2ray_mux_enable", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http", "xray_use_json", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "trojan_ai", "xray_show", "hy2_ai", "hy2_tfo", "anytls_ai"];
-	var params1_input = ["name", "server", "mode", "port", "method", "ss_obfs", "ss_obfs_host", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_sni", "v2ray_mux_concurrency", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "hy2_server", "hy2_port", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni"];
+	var params1_input = ["name", "server", "mode", "port", "method", "ss_obfs", "ss_obfs_host", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_sni", "v2ray_mux_concurrency", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "hy2_server", "hy2_port", "hy2_hop_interval", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni"];
 	if(c["v2ray_json"]){
 		E("ss_node_table_v2ray_json").value = do_js_beautify(Base64.decode(c["v2ray_json"]));
 	}
-	if(c["xray_json"]){
-		E("ss_node_table_xray_json").value = do_js_beautify(Base64.decode(c["xray_json"]));
-	}
+	E("ss_node_table_xray_json").value = c["xray_json"] ? Base64.decode(c["xray_json"]) : "";
 	if(c["tuic_json"]){																				//fancyss-full
-		E("ss_node_table_tuic_json").value = do_js_beautify(Base64.decode(c["tuic_json"]));			//fancyss-full
+		E("ss_node_table_tuic_json").value = Base64.decode(c["tuic_json"]);			//fancyss-full
 	}																								//fancyss-full
 	for (var i = 0; i < params1_base64.length; i++) {
 		if(c[params1_base64[i]]){
@@ -9618,6 +9616,7 @@ function edit_conf_table(o) {
 	for (var i = 0; i < params1_input.length; i++) {
 		set_node_table_field_value(c, params1_input[i]);
 	}
+	XdriveForm.load("ss_node_table");
 	E("cancel_Btn").style.display = "";
 	E("add_node").style.display = "none";
 	E("edit_node").style.display = "";
@@ -9761,6 +9760,7 @@ function edit_ss_node_conf(flag) {
 		ns[p + "_type_" + edit_id] = "1";
 	}
 	else if (flag == 'v2ray') {
+		if (!validateXrayOrdinaryForm("ss_node_table", "v2ray")) return false;
 		var params4_1 = ["mode", "name", "server", "port", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_sni", "v2ray_mux_concurrency"]; //for v2ray non json
 		var params4_2 = ["v2ray_use_json", "v2ray_mux_enable", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http"];
 		if (E("ss_node_table_v2ray_use_json").checked == true){
@@ -9794,28 +9794,21 @@ function edit_ss_node_conf(flag) {
 		ns[p + "_type_" + edit_id] = "3";
 	}
 	else if (flag == 'xray') {
-		var params5_1 = ["mode", "name", "server", "port", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx"]; //for xray
+		if (!validateXrayOrdinaryForm("ss_node_table", "xray")) return false;
+		var params5_1 = ["mode", "name", "server", "port", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx"]; //for xray
 		var params5_2 = ["xray_use_json", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_show"];
-		if (E("ss_node_table_xray_use_json").checked == true){
+		var xrayJson = XdriveForm.read("ss_node_table");
+		if (xrayJson === false) return false;
+		if (xrayJson !== null){
 			ns[p + "_mode_" + edit_id] = $.trim($("#ss_node_table_mode").val());
 			ns[p + "_name_" + edit_id] = $.trim($("#ss_node_table_name").val());
 			ns[p + "_xray_use_json_" + edit_id] = "1";
-			if($("#ss_node_table_xray_json").val()){
-				if(isJSON(E('ss_node_table_xray_json').value)){
-					if(E('ss_node_table_xray_json').value.indexOf("outbound") != -1){
-						ns[p + "_xray_json_" + edit_id] = Base64.encode(pack_js(E('ss_node_table_xray_json').value));
-					}else{
-						alert("错误！你的json配置文件有误！");
-						return false;
-					}
-				}else{
-					alert("错误！检测到你输入的xray配置不是标准json格式！");
-					return false;
-				}
-			}else{
-				alert("错误！你的json配置为空！");
+			var xrayJsonError = validate_xray_node_json(xrayJson);
+			if (xrayJsonError) {
+				alert(xrayJsonError);
 				return false;
 			}
+			ns[p + "_xray_json_" + edit_id] = Base64.encode(compact_node_json(xrayJson));
 		}else{
 			for (var i = 0; i < params5_1.length; i++) {
 				ns[p + "_" + params5_1[i] + "_" + edit_id] = $('#ss_node_table' + "_" + params5_1[i]).val();
@@ -9842,11 +9835,12 @@ function edit_ss_node_conf(flag) {
 	}
 	//fancyss_naive_1
 	else if (flag == 'naive') {
-		var params7 = ["mode", "name", "naive_prot", "naive_server", "naive_port", "naive_user"]; //naive
+		var params7 = ["mode", "name", "naive_prot", "naive_server", "naive_port"]; //naive
 		for (var i = 0; i < params7.length; i++) {
 			ns[p + "_" + params7[i] + "_" + edit_id] = $.trim($('#ss_node_table' + "_" + params7[i]).val());
 		}
-		ns[p + "_naive_pass_" + edit_id] = Base64.encode($.trim($("#ss_node_table_naive_pass").val()));
+		ns[p + "_naive_user_" + edit_id] = E("ss_node_table_naive_user").value;
+		ns[p + "_naive_pass_" + edit_id] = Base64.encode(E("ss_node_table_naive_pass").value);
 		ns[p + "_type_" + edit_id] = "6";
 	}
 	//fancyss_naive_2
@@ -9854,27 +9848,15 @@ function edit_ss_node_conf(flag) {
 	else if (flag == 'tuic') {
 		ns[p + "_mode_" + edit_id] = $.trim($("#ss_node_table_mode").val());
 		ns[p + "_name_" + edit_id] = $.trim($("#ss_node_table_name").val());
-		if($("#ss_node_table_tuic_json").val()){
-			if(isJSON(E('ss_node_table_tuic_json').value)){
-				if(get_tuic_relay_server(E('ss_node_table_tuic_json').value)){
-					ns[p + "_tuic_json_" + edit_id] = Base64.encode(pack_js(E('ss_node_table_tuic_json').value));
-				}else{
-					alert("错误！你的json配置文件有误！");
-					return false;
-				}
-			}else{
-				alert("错误！检测到你输入的tuic client配置不是标准json格式！");
-				return false;
-			}
-		}else{
-			alert("错误！你的json配置为空！");
-			return false;
-		}
+		var tuicJson = read_tuic_node_json("ss_node_table_tuic_json");
+		if (tuicJson === null) return false;
+		ns[p + "_tuic_json_" + edit_id] = tuicJson;
 		ns[p + "_type_" + edit_id] = "7";
 	}
 	//fancyss_tuic_2
 		else if (flag == 'hysteria2') {
-			var params8 = ["mode", "name", "hy2_server", "hy2_port", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_cg"];
+			if (!validate_hy2_ports("ss_node_table")) return false;
+			var params8 = ["mode", "name", "hy2_server", "hy2_port", "hy2_hop_interval", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_cg"];
 			for (var i = 0; i < params8.length; i++) {
 				ns[p + "_" + params8[i] + "_" + edit_id] = $.trim($('#ss_node_table' + "_" + params8[i]).val());
 			}
@@ -9947,10 +9929,11 @@ function edit_ss_node_conf(flag) {
 				E("ss_node_table_anytls_server").value = "";	//fancyss-full
 				E("ss_node_table_anytls_port").value = "443";	//fancyss-full
 				E("ss_node_table_anytls_pass").value = "";		//fancyss-full
-				E("ss_node_table_anytls_sni").value = "";		//fancyss-full
+				E("ss_node_table_anytls_sni").value = "";	//fancyss-full
 				E("ss_node_table_anytls_ai").checked = false;	//fancyss-full
 				E("ss_node_table_hy2_server").value = "";
 			E("ss_node_table_hy2_port").value = "";
+			E("ss_node_table_hy2_hop_interval").value = "";
 			E("ss_node_table_hy2_pass").value = "";
 			E("ss_node_table_hy2_tfo").value = "";
 			E("ss_node_table_hy2_obfs").value = "0";
@@ -10078,7 +10061,7 @@ function generate_node_info() {
 			obj["type"] = db_ss["ssconf_basic_type_" + idx];
 		}
 		//这些值统一处理
-		var params = ["group", "name", "port", "method", "password", "mode", "ss_obfs", "ss_obfs_host", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "tuic_json", "xray_use_json", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_ai"];
+		var params = ["group", "name", "port", "method", "password", "mode", "ss_obfs", "ss_obfs_host", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "xray_uuid", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx", "xray_show", "xray_json", "tuic_json", "xray_use_json", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_hop_interval", "hy2_pass", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_no_reuse", "anytls_dial_timeout", "anytls_idle_check", "anytls_idle_timeout", "anytls_min_idle", "anytls_ai"];
 		for (var i = 0; i < params.length; i++) {
 			var ofield = p + "_" + params[i] + "_" + idx;
 			if (typeof db_ss[ofield] == "undefined") {
@@ -10456,8 +10439,13 @@ function get_node_display_type_label(c) {
 		case "1":
 			return "ssr";
 		case "3":
+			if (savedXrayMigration(c)) return (c["v2ray_network"] || "tcp") + "（需迁移）";
 			return c["protoc"] || "vmess";
 		case "4":
+			if (savedXrayMigration(c)) return (c["xray_network"] || "tcp") + "（需迁移）";
+			if (c["xray_transport"] == "xdrive") {
+				return "XDRIVE";
+			}
 			return c["protoc"] || c["xray_prot"] || "vless";
 		case "5":
 			return "trojan";
@@ -11598,7 +11586,7 @@ function save_new_order(){
 	}
 	var dbus_tmp = {};
 	var perf = "ssconf_basic_"
-	var temp = ["name", "server", "mode", "port", "password", "method", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "ss_obfs", "ss_obfs_host", "latency", "group", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "v2ray_mux_enable", "xray_uuid", "xray_alterid", "xray_prot", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx","xray_show", "xray_json", "tuic_json", "xray_use_json", "type", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_ai"];
+	var temp = ["name", "server", "mode", "port", "password", "method", "rss_protocol", "rss_protocol_param", "rss_obfs", "rss_obfs_param", "ss_obfs", "ss_obfs_host", "latency", "group", "v2ray_uuid", "v2ray_alterid", "v2ray_security", "v2ray_network", "v2ray_headtype_tcp", "v2ray_headtype_kcp", "v2ray_kcp_seed", "v2ray_headtype_quic", "v2ray_grpc_mode", "v2ray_grpc_authority", "v2ray_network_path", "v2ray_network_host", "v2ray_network_security", "v2ray_network_security_ai", "v2ray_network_security_alpn_h2", "v2ray_network_security_alpn_http", "v2ray_network_security_sni", "v2ray_mux_concurrency", "v2ray_json", "v2ray_use_json", "v2ray_mux_enable", "xray_uuid", "xray_alterid", "xray_prot", "xray_encryption", "xray_flow", "xray_network", "xray_headtype_tcp", "xray_headtype_kcp", "xray_kcp_seed", "xray_headtype_quic", "xray_grpc_mode", "xray_grpc_authority", "xray_xhttp_mode", "xray_xhttp_extra", "xray_fm", "xray_network_path", "xray_network_host", "xray_network_security", "xray_network_security_ai", "xray_network_security_alpn_h2", "xray_network_security_alpn_http", "xray_network_security_sni", "xray_pcs", "xray_vcn", "xray_fingerprint", "xray_publickey", "xray_shortid", "xray_spiderx","xray_show", "xray_json", "tuic_json", "xray_use_json", "type", "trojan_ai", "trojan_uuid", "trojan_sni", "trojan_pcs", "trojan_vcn", "trojan_tfo", "naive_prot", "naive_server", "naive_port", "naive_user", "naive_pass", "hy2_server", "hy2_port", "hy2_hop_interval", "hy2_up", "hy2_dl", "hy2_obfs", "hy2_obfs_pass", "hy2_pass", "hy2_sni", "hy2_pcs", "hy2_vcn", "hy2_ai", "hy2_tfo", "hy2_cg", "anytls_server", "anytls_port", "anytls_pass", "anytls_sni", "anytls_no_reuse", "anytls_dial_timeout", "anytls_idle_check", "anytls_idle_timeout", "anytls_min_idle", "anytls_ai"];
 	//first: mark all node from ss_nodes data as empty
 	for (var i = 0; i < tr.length; i++) {
 		var rowid = tr[i].getAttribute("id").split("_")[1];
@@ -11877,7 +11865,7 @@ function build_xray_standard_link(c) {
 		return 2;
 	}
 	var network = c["xray_network"] || "tcp";
-	if (network == "quic") {
+	if (removedXrayTransport(network)) {
 		return 2;
 	}
 	if (network == "tcp" && c["xray_headtype_tcp"] == "http") {
@@ -11888,7 +11876,7 @@ function build_xray_standard_link(c) {
 		return 2;
 	}
 	var params = [];
-	var shareType = network == "h2" ? "http" : network;
+	var shareType = network;
 	append_share_query_param(params, "type", shareType);
 	append_share_query_param(params, "encryption", c["xray_encryption"] || (protocol == "vmess" ? "auto" : "none"));
 	append_share_query_param(params, "flow", c["xray_flow"]);
@@ -11906,17 +11894,16 @@ function build_xray_standard_link(c) {
 			}
 			append_share_query_param(params, "seed", c["xray_kcp_seed"]);
 		}
-		if (shareType == "quic" && c["xray_headtype_quic"] && c["xray_headtype_quic"] != "none") {
-			append_share_query_param(params, "headerType", c["xray_headtype_quic"]);
-		}
-		if (shareType == "ws" || shareType == "http" || shareType == "quic" || shareType == "httpupgrade" || shareType == "xhttp") {
+		if (shareType == "ws" || shareType == "httpupgrade" || shareType == "xhttp") {
 			append_share_query_param(params, "host", c["xray_network_host"]);
 			append_share_query_param(params, "path", c["xray_network_path"]);
 		}
 		if (shareType == "xhttp") {
 			append_share_query_param(params, "mode", c["xray_xhttp_mode"]);
+			append_share_query_param(params, "extra", c["xray_xhttp_extra"]);
 		}
 	}
+	append_share_query_param(params, "fm", c["xray_fm"]);
 	if (security != "none") {
 		append_share_query_param(params, "security", security);
 	}
@@ -12034,6 +12021,15 @@ function build_tuic_standard_link(c) {
 	} catch (e) {
 		return 6;
 	}
+	// The TUIC URI has no lossless representation for a native backend or ECH configuration.
+	if (json && get_tuic_relay_server(json) && Object.keys(json).some(function(key) {
+		return ["relay","local","log_level","lazy"].indexOf(key) < 0;
+	})) return "tuic-raw-json";
+	if (json && json.relay) {
+		var uriFields = ["server","uuid","password","ip","sni","server_name","alpn","udp_relay_mode","congestion_control",
+			"skip_cert_verify","disable_sni","zero_rtt_handshake","startup_mode","lazy"];
+		if (Object.keys(json.relay).some(function(key) { return uriFields.indexOf(key) < 0; })) return "tuic-raw-json";
+	}
 	if (!json || !json["relay"] || !json["relay"]["server"] || !json["relay"]["uuid"] || !json["relay"]["password"]) {
 		return 6;
 	}
@@ -12043,8 +12039,8 @@ function build_tuic_standard_link(c) {
 		return 6;
 	}
 	var params = [];
-	if (relay["skip_cert_verify"] === true || is_truthy_share_value(relay["skip_cert_verify"])) {
-		append_share_query_param(params, "allow_insecure", "1");
+	if (relay["skip_cert_verify"] != null) {
+		append_share_query_param(params, "allow_insecure", is_truthy_share_value(relay["skip_cert_verify"]) ? "1" : "0");
 	}
 	if ($.isArray(relay["alpn"])) {
 		append_share_query_param(params, "alpn", relay["alpn"].join(","));
@@ -12054,11 +12050,11 @@ function build_tuic_standard_link(c) {
 	append_share_query_param(params, "congestion_control", relay["congestion_control"]);
 	append_share_query_param(params, "udp_relay_mode", relay["udp_relay_mode"]);
 	append_share_query_param(params, "sni", relay["sni"] || relay["server_name"]);
-	if (relay["disable_sni"] === true || is_truthy_share_value(relay["disable_sni"])) {
-		append_share_query_param(params, "disable_sni", "1");
+	if (relay["disable_sni"] != null) {
+		append_share_query_param(params, "disable_sni", is_truthy_share_value(relay["disable_sni"]) ? "1" : "0");
 	}
-	if (relay["zero_rtt_handshake"] === true || is_truthy_share_value(relay["zero_rtt_handshake"])) {
-		append_share_query_param(params, "zero_rtt_handshake", "1");
+	if (relay["zero_rtt_handshake"] != null) {
+		append_share_query_param(params, "zero_rtt_handshake", is_truthy_share_value(relay["zero_rtt_handshake"]) ? "1" : "0");
 	}
 	append_share_query_param(params, "ip", relay["ip"]);
 	var uri = "tuic://" + encodeURIComponent(relay["uuid"]) + ":" + encodeURIComponent(relay["password"]) + "@" + format_share_remote_host(serverInfo["host"]);
@@ -12072,6 +12068,27 @@ function build_tuic_standard_link(c) {
 		uri += "#" + encodeURIComponent(c["name"]);
 	}
 	return uri;
+}
+function validate_hy2_ports(prefix) {
+	var field = E(prefix + "_hy2_port");
+	var ports = $.trim(field.value || "443").split(",");
+	for (var i = 0; i < ports.length; i++) {
+		var m = /^(\d+)(?:-(\d+))?$/.exec(ports[i]);
+		if (!m || +m[1] < 1 || +m[1] > 65535 || (m[2] && (+m[2] < +m[1] || +m[2] > 65535))) {
+			alert("请填写 1–65535 的端口，可用逗号组合端口和起止范围，例如 443,5000-5010。");
+			return false;
+		}
+		ports[i] = String(+m[1]) + (m[2] ? "-" + String(+m[2]) : "");
+	}
+	var interval = E(prefix + "_hy2_hop_interval");
+	var seconds = $.trim(interval.value);
+	if (seconds && (!/^\d+$/.test(seconds) || +seconds < 5 || +seconds > 2147483647)) {
+		alert("跳转间隔需填写至少 5 秒的整数，留空使用 30 秒。");
+		return false;
+	}
+	field.value = ports.join(",");
+	interval.value = seconds ? String(+seconds) : "";
+	return true;
 }
 function build_hy2_standard_link(c) {
 	if (!c || !c["hy2_server"] || !c["hy2_pass"]) {
@@ -12094,6 +12111,7 @@ function build_hy2_standard_link(c) {
 		append_share_query_param(params, "insecure", "1");
 	}
 	append_share_query_param(params, "pinSHA256", c["hy2_pcs"]);
+	if (c["hy2_hop_interval"]) append_share_query_param(params, "hopInterval", c["hy2_hop_interval"] + "s");
 	var uri = "hysteria2://" + auth + "@" + host;
 	if (port && port != "443") {
 		uri += ":" + port;
@@ -12116,6 +12134,11 @@ function build_anytls_standard_link(c) {																	//fancyss-full
 		return 8;																						//fancyss-full
 	}																									//fancyss-full
 	var params = [];																					//fancyss-full
+	append_share_query_param(params, "disable-reuse", c["anytls_no_reuse"]); //fancyss-full
+	append_share_query_param(params, "dial-timeout", c["anytls_dial_timeout"]); //fancyss-full
+	append_share_query_param(params, "idle-session-check-interval", c["anytls_idle_check"]); //fancyss-full
+	append_share_query_param(params, "idle-session-timeout", c["anytls_idle_timeout"]); //fancyss-full
+	append_share_query_param(params, "min-idle-session", c["anytls_min_idle"]); //fancyss-full
 	append_share_query_param(params, "sni", c["anytls_sni"]);											//fancyss-full
 	if (is_truthy_share_value(c["anytls_ai"])) {															//fancyss-full
 		append_share_query_param(params, "insecure", "1");												//fancyss-full
@@ -12139,6 +12162,13 @@ function makeQRcode(node){
 	var p = "ssconf_basic";
 	id = ids[ids.length - 1];
 	var c = confs[id];
+	var migration = savedXrayMigration(c);
+	if (migration) {
+		$("#qrtitle").html(build_qrcode_title_html(c));
+		showQRcode(2);
+		$("#qrcode").text(migration);
+		return;
+	}
 	if(c["type"] == "0"){
 		var ssUserInfo = Base64.encode(c["method"] + ":" + Base64.decode(c["password"]) + "@" + format_share_remote_host(c["server"]) + ":" + c["port"]);
 		if(c["ss_obfs"] == "http" || c["ss_obfs"] == "tls"){
@@ -12209,6 +12239,16 @@ function makeQRcode(node){
 	$("#qrcode_show").css("top", "240px");
 
 	showQRcode(code);
+	if (c.xray_transport == "xdrive" && c.xray_use_json == "1") {
+		$("#qrcode").empty().append($('<button type="button" class="ss_btn">导出原始 JSON</button>').on("click", function() {
+			downloadNodeJson(Base64.decode(c.xray_json), c.name || "XDRIVE");
+		}));
+	}
+	if (code === "tuic-raw-json") {
+		$("#qrcode").append($('<button type="button" class="ss_btn">导出原始 JSON</button>').on("click", function() {
+			downloadNodeJson(Base64.decode(c.tuic_json), c.name || "TUIC");
+		}));
+	}
 }
 function qrcode_uri_copyable(data) {
 	return typeof data == "string" && data.indexOf("://") > 0;
@@ -12290,6 +12330,10 @@ function showQRcode(data) {
 	else if(data == 7){
 		$("#qrcode").html('<span style="font-size:15px;color:#000;line-height:1.7;">当前Naïve节点缺少生成标准二维码所需的基础信息。<br />请检查协议、服务器、账户和密码是否完整。</span>')
 	}
+	else if(data === "tuic-raw-json"){
+		$("#qrcode").text("此 TUIC 节点使用高级配置，请通过完整 JSON 分享。");
+	}
+
 	else
 	{
 		require(['/res/qrcode.js'], function() {
@@ -12350,19 +12394,11 @@ function save_latency_sett(){
 		//console.log(post_dbus);
 		//now post
 		var id = parseInt(Math.random() * 100000000);
-		var postData = {"id": id, "method": "ss_webtest.sh", "params":[post_para], "fields": post_dbus};
-		$.ajax({
-			type: "POST",
-			cache:false,
-			url: "/_api/",
-			data: JSON.stringify(postData),
-			dataType: "json",
-			success: function(response) {
+		fssAdminControl(id, ["test-settings",String(post_para)], post_dbus, function(response) {
 				if (response.result == id){
 					leav_test_sett();
 					refresh_dbss();
 				}
-			}
 		});
 	}else{
 		leav_test_sett();
@@ -12430,61 +12466,11 @@ function latency_table_is_fresh() {
 	}
 	return true;
 }
-function send_webtest_ws_command(command, onDone, onBusy, onError) {
-	if (!is_ws_available()) {
+function read_webtest_file_ws(path, onSuccess, onError) {
+	if (path !== "/tmp/upload/webtest.txt" && path !== "/tmp/upload/webtest_bakcup.txt") {
 		if (typeof onError === "function") onError();
 		return false;
 	}
-	var ctl = new WebSocket("ws://" + hostname + ":803/");
-	var finished = false;
-	var timer = setTimeout(function() {
-		if (!finished) {
-			finished = true;
-			try { ctl.close(); } catch (e) {}
-			if (typeof onError === "function") onError();
-		}
-	}, 5000);
-	ctl.onopen = function() {
-		try {
-			ctl.send(command);
-		} catch (e) {
-			clearTimeout(timer);
-			if (!finished) {
-				finished = true;
-				if (typeof onError === "function") onError();
-			}
-		}
-	};
-	ctl.onerror = function() {
-		clearTimeout(timer);
-		if (!finished) {
-			finished = true;
-			if (typeof onError === "function") onError();
-		}
-	};
-	ctl.onmessage = function(event) {
-		var msg = String(event.data || "");
-		if (msg == "busy") {
-			clearTimeout(timer);
-			if (!finished) {
-				finished = true;
-				try { ctl.close(); } catch (e) {}
-				if (typeof onBusy === "function") onBusy();
-			}
-			return;
-		}
-		if (msg.indexOf("XU6J03M6") != -1) {
-			clearTimeout(timer);
-			if (!finished) {
-				finished = true;
-				try { ctl.close(); } catch (e) {}
-				if (typeof onDone === "function") onDone();
-			}
-		}
-	};
-	return true;
-}
-function read_webtest_file_ws(path, onSuccess, onError) {
 	var now = Date.now();
 	var cached = webtestFileWsCache[path];
 	if (cached && (now - cached.ts) < 2000) {
@@ -12511,7 +12497,7 @@ function read_webtest_file_ws(path, onSuccess, onError) {
 			if (typeof cb === "function") cb(data);
 		}
 	};
-	var ctl = new WebSocket("ws://" + hostname + ":803/");
+	var ctl = fssAdminSocket();
 	var finished = false;
 	var buffer = "";
 	var quietTimer = null;
@@ -12538,7 +12524,7 @@ function read_webtest_file_ws(path, onSuccess, onError) {
 	};
 	ctl.onopen = function() {
 		try {
-			ctl.send("cat " + path);
+			ctl.send(path === "/tmp/upload/webtest.txt" ? "test-cache" : "test-backup");
 		} catch (e) {
 			clearTimeout(timer);
 			if (!finished) {
@@ -12763,7 +12749,7 @@ function start_latency_ws(action) {
 	batch_ws_fallback_started = false;
 	batch_ws_completed = false;
 	batch_ws_last_message_at = Date.now();
-	wswt = new WebSocket("ws://" + hostname + ":803/");
+	wswt = fssAdminSocket();
 	batch_ws_watchdog_timer = setInterval(function() {
 		if (!batch_test_running || batch_ws_completed) {
 			return;
@@ -12786,7 +12772,7 @@ function start_latency_ws(action) {
 		batch_ws_last_message_at = Date.now();
 		clearTimeout(ws_open_timer);
 		try {
-			wswt.send("sh /koolshare/scripts/ss_webtest.sh follow_webtest_ws");
+			wswt.send("test-live");
 		} catch (ex) {
 			fallback_latency_ws(action);
 		}
@@ -12814,7 +12800,7 @@ function start_single_latency_ws(node) {
 	}
 	close_single_latency_ws();
 	singleLatencyWsFallbackStarted = false;
-	singleLatencySocket = new WebSocket("ws://" + hostname + ":803/");
+	singleLatencySocket = fssAdminSocket();
 	var socketRef = singleLatencySocket;
 	var wsOpened = false;
 	singleLatencyWsLastMessageAt = Date.now();
@@ -12847,7 +12833,7 @@ function start_single_latency_ws(node) {
 			singleLatencyWsOpenTimer = null;
 		}
 		try {
-			singleLatencySocket.send("sh /koolshare/scripts/ss_webtest.sh follow_webtest_single_ws " + String(node));
+			singleLatencySocket.send("test-node " + String(node));
 		} catch (ex) {
 			fallback_single_latency_ws(node);
 		}
@@ -12945,134 +12931,57 @@ function start_single_latency_ws(node) {
 		});
 	}
 	function post_latency_test_http(test_flag) {
-		var dbus_post = {};
-		var post_para = "";
 		var id = parseInt(Math.random() * 100000000);
-		dbus_post["ss_basic_latency_val"] = String(test_flag);
-		if(test_flag == 0){
-			post_para = "close_latency_test";
-		}else if(test_flag == 2){
-			post_para = "manual_webtest";
-		}
-		var postData = {"id": id, "method": "ss_webtest.sh", "params":[post_para], "fields": dbus_post};
-		$.ajax({
-			type: "POST",
-			cache:false,
-			url: "/_api/",
-			data: JSON.stringify(postData),
-			dataType: "json",
-			success: function(response) {
-				if (response.result == id){
-					$(".show-btn1").trigger("click");
-					if(test_flag == 0){
-						apply_latency_feature_disabled_ui();
-					}else if(test_flag == 2){
-						apply_latency_feature_enabled_ui();
-					}
-				}
-			}
+		fssAdminControl(id, [test_flag == 2 ? "test-start" : "test-close"], {}, function(response) {
+			if (response.result != id) return;
+			$(".show-btn1").trigger("click");
+			if (test_flag == 0) apply_latency_feature_disabled_ui();
+			else if (test_flag == 2) apply_latency_feature_enabled_ui();
 		});
 	}
 	function test_latency_now(test_flag) {
 		if(test_flag == 2){
 			cancel_schema2_postchange_jobs();
 		}
-		if(is_ws_available() && test_flag == 2){
-			send_webtest_ws_command("sh /koolshare/scripts/ss_webtest.sh ws_start_batch", function() {
-				apply_latency_feature_enabled_ui();
-			}, null, function() {
-				layer.msg("测速启动失败，已回退到HTTP方式");
-				post_latency_test_http(test_flag);
-			});
-			return;
-		}
-		if(is_ws_available() && test_flag == 0){
-			send_webtest_ws_command("sh /koolshare/scripts/ss_webtest.sh ws_close_latency", function() {
-				apply_latency_feature_disabled_ui();
-			}, null, function() {
-				layer.msg("关闭延迟测试失败，已回退到HTTP方式");
-				post_latency_test_http(test_flag);
-			});
-			return;
-		}
+
 		post_latency_test_http(test_flag);
 	}
 function stop_latency_batch() {
 	if(!batch_test_running || batch_stop_pending){
 		return;
 	}
-	if(is_ws_available()){
-		batch_stop_pending = true;
-		update_latency_action_links();
-		$("#ss_wts_show").html("<em>【停止中...】</em>");
-		send_webtest_ws_command("sh /koolshare/scripts/ss_webtest.sh ws_stop_batch", function() {}, null, function() {
-			batch_stop_pending = false;
-			update_latency_action_links();
-		});
-		return;
-	}
-	var id = parseInt(Math.random() * 100000000);
-	var postData = {"id": id, "method": "ss_webtest.sh", "params":["stop_webtest"], "fields": {}};
+
 	batch_stop_pending = true;
 	update_latency_action_links();
 	$("#ss_wts_show").html("<em>【停止中...】</em>");
-	$.ajax({
-		type: "POST",
-		cache:false,
-		url: "/_api/",
-		data: JSON.stringify(postData),
-		dataType: "json",
-		success: function(response) {
+	var id = 100 + Math.floor(Math.random() * 99999900);
+	fssAdminControl(id, ["test-stop"], {}, function(response) {
 			if(response.result != id){
 				batch_stop_pending = false;
 				update_latency_action_links();
 			}
-		},
-		error: function() {
+		}, function() {
 			batch_stop_pending = false;
 			update_latency_action_links();
 		}
-	});
+	);
 }
 function clear_latency_cache() {
-	if(is_ws_available()){
-		send_webtest_ws_command("sh /koolshare/scripts/ss_webtest.sh ws_clear_cache", function() {
-			close_latency_ws();
-			close_single_latency_ws();
-			batch_test_running = false;
-			batch_stop_pending = false;
-			$(".latency .latency_val").html("");
-			$("#ss_wts_show").html("");
-			$("#dropdown").width(150);
-			update_latency_action_links();
-		}, function() {
+	var id = 100 + Math.floor(Math.random() * 99999900);
+	fssAdminControl(id, ["test-clear"], {}, function(response) {
+		if (response.result == "busy") {
 			layer.msg("正在测速，请稍后重试");
-		});
-		return;
-	}
-	var id = parseInt(Math.random() * 100000000);
-	var postData = {"id": id, "method": "ss_webtest.sh", "params":["clear_webtest"], "fields": {}};
-	$.ajax({
-		type: "POST",
-		cache:false,
-		url: "/_api/",
-		data: JSON.stringify(postData),
-		dataType: "json",
-		success: function(response) {
-			if(response.result == "busy"){
-				layer.msg("正在测速，请稍后重试");
-				return;
-			}
-			if (response.result == id){
-				close_latency_ws();
-				batch_test_running = false;
-				batch_stop_pending = false;
-				$(".latency .latency_val").html("");
-				$("#ss_wts_show").html("");
-				$("#dropdown").width(150);
-				update_latency_action_links();
-			}
+			return;
 		}
+		if (response.result != id) return;
+		close_latency_ws();
+		close_single_latency_ws();
+		batch_test_running = false;
+		batch_stop_pending = false;
+		$(".latency .latency_val").html("");
+		$("#ss_wts_show").html("");
+		$("#dropdown").width(150);
+		update_latency_action_links();
 	});
 }
 	function enable_latency_feature() {
@@ -13106,35 +13015,9 @@ function test_latency_single(node){
 	singleLatencyPollingNode = null;
 	write_webtest([[String(node), "waiting"]]);
 	disable_latency_buttons(node);
-	if(is_ws_available()){
-		send_webtest_ws_command("sh /koolshare/scripts/ss_webtest.sh ws_single_test " + String(node), function() {
-			start_single_latency_ws(node);
-		}, function() {
-			if(cell.length){
-				cell.html("busy");
-			}
-			layer.msg("后台正在进行批量测速，请稍后再试");
-			single_test_running = false;
-			single_test_node = null;
-			singleLatencyPollingNode = null;
-			enable_latency_buttons();
-		}, function() {
-			single_test_running = false;
-			single_test_node = null;
-			singleLatencyPollingNode = null;
-			enable_latency_buttons();
-		});
-		return;
-	}
-	var id = parseInt(Math.random() * 100000000);
-	var postData = {"id": id, "method": "ss_webtest.sh", "params":["single_test", String(node)], "fields": {}};
-	$.ajax({
-		type: "POST",
-		cache:false,
-		url: "/_api/",
-		data: JSON.stringify(postData),
-		dataType: "json",
-		success: function(response) {
+
+	var id = 100 + Math.floor(Math.random() * 99999900);
+	fssAdminControl(id, ["test-single", String(node)], {}, function(response) {
 			if(response.result == "busy"){
 				if(cell.length){
 					cell.html("busy");
@@ -13147,6 +13030,7 @@ function test_latency_single(node){
 				return;
 			}
 			if (response.result == id){
+				if (is_ws_available() && start_single_latency_ws(node)) return;
 				singleLatencyPollSeq += 1;
 				setTimeout(function() { get_latency_data_single(node, 0, singleLatencyPollSeq); }, 300);
 			}else{
@@ -13155,18 +13039,17 @@ function test_latency_single(node){
 				singleLatencyPollingNode = null;
 				enable_latency_buttons();
 			}
-		},
-		error: function() {
+		}, function() {
 			single_test_running = false;
 			single_test_node = null;
 			singleLatencyPollingNode = null;
 			enable_latency_buttons();
 		}
-	});
+	);
 }
 
 function check_batch_status(cb){
-	$.ajax({
+	fssAdminFile({
 		url: '/_temp/webtest.txt',
 		type: 'GET',
 		cache:false,
@@ -13193,7 +13076,6 @@ function latency_test(action) {
 	
 	if(action == "2"){
 		cancel_schema2_postchange_jobs();
-		var bash_para = "web_webtest";
 		batch_stop_pending = false;
 		batch_ws_fallback_started = false;
 		batch_ws_completed = false;
@@ -13201,7 +13083,7 @@ function latency_test(action) {
 	}
 	//now post
 	var id = parseInt(Math.random() * 100000000);
-	var postData = {"id": id, "method": "ss_webtest.sh", "params":[bash_para], "fields": ""};
+	var postData = {"id": id, "method": "ss_admin.sh", "params":["run,test-auto"], "fields": {}};
 	$.ajax({
 		type: "POST",
 		async: true,
@@ -13269,7 +13151,7 @@ function get_latency_data_single(node, retry, pollSeq){
 		return;
 	}
 	var URL = '/_temp/webtest.txt'
-	$.ajax({
+	fssAdminFile({
 		url: URL,
 		type: 'GET',
 		cache:false,
@@ -13354,7 +13236,7 @@ function get_latency_data(action, pollSeq){
 	}
 	if(close_latency_flag == 1) return false;
 	var URL = '/_temp/webtest.txt'
-	$.ajax({
+	fssAdminFile({
 		url: URL,
 		type: 'GET',
 		cache:false,
@@ -13403,7 +13285,7 @@ function load_latency_cache(){
 		load_latency_backup(usable);
 	};
 	var fallback_http = function() {
-		$.ajax({
+		fssAdminFile({
 			url: '/_temp/webtest.txt',
 			type: 'GET',
 			cache:false,
@@ -13427,7 +13309,7 @@ function load_latency_backup(minCount){
 		}
 	};
 	var fallback_http = function() {
-		$.ajax({
+		fssAdminFile({
 			url: '/_temp/webtest_bakcup.txt',
 			type: 'GET',
 			cache:false,
@@ -13757,11 +13639,7 @@ function upload_ss_backup() {
 	});
 }
 function restore_ss_conf() {
-	if(is_ws_available()){
-		push_data_ws("ss_conf.sh", "4", {});
-		return;
-	}
-	push_data("ss_conf.sh", "4", "");
+	push_data("ss_conf.sh", "4", {});
 }
 function remove_SS_node() {
 	db_ss["ss_basic_action"] = "10";
@@ -13770,20 +13648,35 @@ function remove_SS_node() {
 function restart_dnsmaq() {
 	db_ss["ss_basic_action"] = "21";
 	if(is_ws_available()){
-		push_data_ws("ss_conf.sh", "8", {});
+		push_data("ss_conf.sh", "8", {});
 	}else{
 		push_data("ss_conf.sh", "8", "");
 	}
 }
+function refresh_rule_counts() {
+	if (!E("rule_count_gfwlist")) return;
+	fssAdminRead("rule-summary", {success: function(text) {
+		var rules;
+		try { rules = JSON.parse(text); } catch (e) { return; }
+		["gfwlist", "chnlist", "chnroute"].forEach(function(key) {
+			if (!rules[key]) return;
+			$("#rule_count_" + key).text(addCommas(rules[key].count));
+			$("#rule_date_" + key).text(rules[key].date);
+		});
+		if (rules.chnroute) $("#rule_chnroute_ips").text(addCommas(rules.chnroute.count_ip));
+	}});
+}
 function updatelist(arg) {
 	var dbus_post = {};
 	db_ss["ss_basic_action"] = "8";
-	dbus_post["ss_basic_rule_update"] = E("ss_basic_rule_update").value;
-	dbus_post["ss_basic_rule_update_time"] = E("ss_basic_rule_update_time").value;
-	dbus_post["ss_basic_gfwlist_update"] = E("ss_basic_gfwlist_update").checked ? '1' : '0';
-	dbus_post["ss_basic_chnroute_update"] = E("ss_basic_chnroute_update").checked ? '1' : '0';
-	dbus_post["ss_basic_chnlist_update"] = E("ss_basic_chnlist_update").checked ? '1' : '0';
-	push_data("ss_rule_update.sh", arg,  dbus_post);
+	if (arg == 1) {
+		dbus_post["ss_basic_rule_update"] = E("ss_basic_rule_update").value;
+		dbus_post["ss_basic_rule_update_time"] = E("ss_basic_rule_update_time").value;
+		dbus_post["ss_basic_gfwlist_update"] = E("ss_basic_gfwlist_update").checked ? '1' : '0';
+		dbus_post["ss_basic_chnroute_update"] = E("ss_basic_chnroute_update").checked ? '1' : '0';
+		dbus_post["ss_basic_chnlist_update"] = E("ss_basic_chnlist_update").checked ? '1' : '0';
+	}
+	push_data("ss_rule_update.sh", arg, dbus_post);
 }
 function version_show() {
 	if(!db_ss["ss_basic_version_local"]) db_ss["ss_basic_version_local"] = "0.0.0"
@@ -13932,6 +13825,7 @@ var tab_actions = {
 		verifyFields();
 	},
 	3: function() {
+		refresh_wan_dns_options();
 		var selects = [
 			'#ss_basic_chng_china_udp_1_opt',
 			'#ss_basic_chng_china_tcp_1_opt',
@@ -13983,6 +13877,7 @@ var tab_actions = {
 		});
 	},
 	7: function() {
+		refresh_rule_counts();
 		$('#apply_button').hide();
 		$('#ss_failover_save').hide();
 		verifyFields();
@@ -14115,8 +14010,12 @@ function refresh_basic_input_width() {
 		'#ss_basic_hy2_vcn'
 	];
 	for (var i = 0; i < inputs.length; i++) {
-		change_select_width(inputs[i], null, {min: 152, max: 438});
+		fit_node_text_input(inputs[i]);
 	}
+}
+
+function fit_node_text_input(input) {
+	change_select_width(input, null, {min: 152, max: 438});
 }
 
 function change_select_width(o, p, cfg) {
@@ -14132,7 +14031,8 @@ function change_select_width(o, p, cfg) {
 			}
 
 			var text = $this.val();
-			if (!text) text = $this.attr("placeholder") || "";
+			if (text && this.type === "password") text = text.replace(/[\s\S]/g, "•");
+			if (!text && !(cfg && cfg.valueOnly)) text = $this.attr("placeholder") || "";
 
 			var $aux = $("<span></span>").text(text);
 			$aux.css({
@@ -14251,22 +14151,27 @@ function set_ss_status_waiting(text) {
 	update_ss_status_tip("", "", ipv6Mode);
 }
 
+var statusHeartbeatAckPending = false;
 function handle_ss_status_heartbeat(showRefreshPrompt) {
-	var dbus_post = {};
-	dbus_post["ss_heart_beat"] = "0";
-	push_data("dummy_script.sh", "", dbus_post, "2");
-	if (showRefreshPrompt) {
-		layer.confirm('<li>科学上网插件页面需要刷新！</li><br /><li>由于故障转移功能已经在后台切换了节点，为了保证页面显示正确配置！需要刷新此页面！</li><br /><li>确定现在刷新吗？</li>', {
-			time: 3e4,
-			shade: 0.8
-		}, function(index) {
-			layer.close(index);
-			refreshpage();
-		}, function(index) {
-			layer.close(index);
-			return false;
-		});
-	}
+	if (statusHeartbeatAckPending) return;
+	statusHeartbeatAckPending = true;
+	var id = 1 + Math.floor(Math.random() * 99999999);
+	fssAdminRequest(id, ["run", "ack-heartbeat"], function(reply) {
+		statusHeartbeatAckPending = false;
+		if (String(reply.result) !== "1") return;
+		if (showRefreshPrompt) {
+			layer.confirm('<li>科学上网插件页面需要刷新！</li><br /><li>由于故障转移功能已经在后台切换了节点，为了保证页面显示正确配置！需要刷新此页面！</li><br /><li>确定现在刷新吗？</li>', {
+				time: 3e4,
+				shade: 0.8
+			}, function(index) {
+				layer.close(index);
+				refreshpage();
+			}, function(index) {
+				layer.close(index);
+				return false;
+			});
+		}
+	}, function() { statusHeartbeatAckPending = false; });
 }
 
 function status_payload_is_waiting(res) {
@@ -14330,6 +14235,12 @@ function apply_ss_status(res, with_heartbeat, showRefreshPrompt) {
 }
 
 function setup_status_ws(onFail, with_heartbeat, onReady) {
+	var failHandled = false;
+	function triggerFail() {
+		if (failHandled) return;
+		failHandled = true;
+		onFail();
+	}
 	if (wss && wss.readyState === 1){
 		wss_open = 1;
 		wss.onerror = function(event) {
@@ -14338,11 +14249,11 @@ function setup_status_ws(onFail, with_heartbeat, onReady) {
 			if (!with_heartbeat && statusFrontPending) {
 				statusFrontPending = false;
 				clear_front_status_ws_watchdog();
-				onFail();
+				triggerFail();
 				return;
 			}
 			if (with_heartbeat) {
-				onFail();
+				triggerFail();
 			}
 		};
 		wss.onclose = function() {
@@ -14351,11 +14262,11 @@ function setup_status_ws(onFail, with_heartbeat, onReady) {
 			if (!with_heartbeat && statusFrontPending) {
 				statusFrontPending = false;
 				clear_front_status_ws_watchdog();
-				onFail();
+				triggerFail();
 				return;
 			}
 			if (with_heartbeat) {
-				onFail();
+				triggerFail();
 			}
 		};
 		wss.onmessage = function(event) {
@@ -14380,7 +14291,7 @@ function setup_status_ws(onFail, with_heartbeat, onReady) {
 		onFail();
 		return false;
 	}
-	wss = new WebSocket("ws://" + hostname + ":803/");
+	wss = fssAdminSocket();
 	var ws_open_timeout = false;
 	var ws_test_timer = setTimeout(function() {
 		ws_open_timeout = true;
@@ -14388,8 +14299,8 @@ function setup_status_ws(onFail, with_heartbeat, onReady) {
 		try {
 			wss.close();
 		} catch (e) {}
-		onFail();
-	}, 1000);
+		triggerFail();
+	}, 2500);
 	wss.onopen = function() {
 		if (ws_open_timeout){
 			try {
@@ -14414,11 +14325,11 @@ function setup_status_ws(onFail, with_heartbeat, onReady) {
 		if (!with_heartbeat && statusFrontPending) {
 			statusFrontPending = false;
 			clear_front_status_ws_watchdog();
-			onFail();
+			triggerFail();
 			return;
 		}
 		if (with_heartbeat) {
-			onFail();
+			triggerFail();
 		}
 	};
 	wss.onclose = function() {
@@ -14431,11 +14342,11 @@ function setup_status_ws(onFail, with_heartbeat, onReady) {
 		if (!with_heartbeat && statusFrontPending) {
 			statusFrontPending = false;
 			clear_front_status_ws_watchdog();
-			onFail();
+			triggerFail();
 			return;
 		}
 		if (with_heartbeat) {
-			onFail();
+			triggerFail();
 		}
 	};
 	wss.onmessage = function(event) {
@@ -14507,25 +14418,10 @@ function get_ss_status_front_httpd() {
 		return false;
 	}
 	statusFrontHttpPending = true;
-	var id = parseInt(Math.random() * 100000000);
-	var postData = {"id": id, "method": "ss_status.sh", "params":[id], "fields": ""};
-	$.ajax({
-		type: "POST",
-		url: "/_api/",
-		async: true,
-		cache: false,
-		dataType: "json",
+	fssAdminRead("status", {
 		timeout: Math.max(12000, get_status_refresh_delay_ms() + 4000),
-		data: JSON.stringify(postData),
-		success: function(apiResponse) {
-			var payload = "";
-			if (apiResponse && typeof apiResponse.result != "undefined") {
-				payload = apiResponse.result;
-			} else if (typeof apiResponse == "string") {
-				payload = apiResponse;
-			}
-			apply_ss_status(payload, false);
-		},
+		silentAuth: true,
+		success: function(payload) { apply_ss_status(payload, false); },
 		error: function() {
 			if (!statusFrontHasValidPayload) {
 				set_ss_status_waiting("Waiting ...");
@@ -14565,12 +14461,16 @@ function get_ss_status_front_websocket() {
 	setup_status_ws(get_ss_status_front_httpd, false, function() {
 		try {
 			if (status_front_ws_direct) {
-				wss.send("/koolshare/bin/statusctl --socket-path /tmp/status-tool.sock probe-once");
+				wss.send("status-native");
 			} else {
-				wss.send("/koolshare/scripts/ss_status.sh ws");
+				wss.send("status");
 			}
 		} catch (ex) {
-			throw ex;
+			statusFrontPending = false;
+			status_front_ws_direct = false;
+			clear_front_status_ws_watchdog();
+			close_front_status_socket();
+			schedule_next_front_status_poll(1000);
 		}
 	});
 }
@@ -14604,7 +14504,7 @@ function get_ss_status_back_websocket() {
 			wss_open = 0;
 			return;
 		}
-		wss.send("cat /tmp/upload/ss_status.txt");
+		wss.send("status-cache");
 	} catch (ex) {
 		console.log('Cannot send: ' + ex);
 	}
@@ -14621,12 +14521,13 @@ function get_ss_status_back_httpd() {
 		set_ss_status_waiting("Waiting.....");
 		return false;
 	}
-	$.ajax({
+	fssAdminFile({
 		url: '/_temp/ss_status.txt?_=' + new Date().getTime(),
 		type: 'GET',
 		dataType: 'html',
 		async: true,
 		cache: false,
+		silentAuth: true,
 		success: function(response) {
 			var res = response.trim();
 			apply_ss_status(res, true, true);
@@ -14686,7 +14587,7 @@ function dns_test(s) {
 		$("#log_dig").show();
 		$("#log_resv").hide();
 		dns_log["ss_basic_logname"] = "dns_gfwlist";
-		var note1 = '1. gfwlist的域名清单来自：<a href="https://github.com/hq450/fancyss/blob/3.0/rules_ng/gfwlist.gz" target="_blank"><em><u>https://github.com/hq450/fancyss/blob/3.0/rules_ng/gfwlist.gz</u></em></a>，收录了常见的被gfw屏蔽的域名。';
+		var note1 = '1. gfwlist的域名清单来自：<a href="https://github.com/hq450/fancyss/blob/3.0/rules_ng2/site/gfw.txt" target="_blank"><em><u>https://github.com/hq450/fancyss/blob/3.0/rules_ng2/site/gfw.txt</u></em></a>，收录了常见的被gfw屏蔽的域名。';
 		var note2 = '2. 由于gfwlist清单较长，将每次随机选取100个域名进行测试！理想情况下，解析结果应该全部是海外IP地址，没有大陆IP地址！';
 		var note3 = '3. 解析结果和速度可能受节点、DNS方案、上游DNS缓存等因素影响，本测试也无法判断解析结果正确性！所以测试结果仅供参考！';
 	}
@@ -14860,11 +14761,11 @@ function get_status_log_ws(s) {
 	statusHistoryType = s;
 	var retArea = (s == 1) ? E("log_content_f") : E("log_content_c");
 	retArea.value = "";
-	statusHistorySocket = new WebSocket("ws://" + hostname + ":803/");
+	statusHistorySocket = fssAdminSocket();
 	statusHistorySocket.onopen = function() {
 		statusHistorySocket.send(s == 1
-			? "sh /koolshare/scripts/ss_status_ws.sh follow_ssf_status"
-			: "sh /koolshare/scripts/ss_status_ws.sh follow_ssc_status");
+			? "history-foreign"
+			: "history-china");
 	};
 	statusHistorySocket.onmessage = function(event) {
 		if (STATUS_FLAG != 1 || statusHistoryType != s) {
@@ -14960,9 +14861,6 @@ function get_status_log_httpd(s) {
 		}
 	});
 }
-function get_current_log_ws_file() {
-	return current_log_view == "subscribe" ? "/tmp/upload/ss_subscribe_log.txt" : "/tmp/upload/ss_log.txt";
-}
 function get_current_log_http_path() {
 	return current_log_view == "subscribe" ? "/_temp/ss_subscribe_log.txt" : "/_temp/ss_log.txt";
 }
@@ -14995,11 +14893,11 @@ function get_log() {
 		get_log_httpd();
 		return false;
 	}
-	wsl = new WebSocket("ws://" + hostname + ":803/");
+	wsl = fssAdminSocket();
 	wsl.onopen = function() {
 		//console.log('wsl：成功建立websocket链接，开始获取日志...');
 		E('log_content1').value = "";
-		wsl.send("cat " + get_current_log_ws_file());
+		wsl.send(current_log_view == "subscribe" ? "log-subscribe" : "log-plugin");
 	};
 	//wsl.onclose = function() {
 	//	console.log('wsl： DISCONNECT');
@@ -15223,11 +15121,19 @@ function get_acl_current_node_type() {
 
 function acl_current_node_supports_udp() {
 	var nodeType = get_acl_current_node_type();
+	var node = confs[get_acl_current_node_id()] || {};
+	if (nodeType == "0" && node["ss_obfs"] == "tls") {
+		return false;
+	}
 	return nodeType != "6" && nodeType != "9";
 }
 
 function get_acl_udp_unsupported_node_label() {
-	return get_acl_current_node_type() == "9" ? "AnyTLS节点" : "Naïve节点";
+	var nodeType = get_acl_current_node_type();
+	if (nodeType == "0") {
+		return "Shadowsocks TLS obfs节点";
+	}
+	return nodeType == "9" ? "AnyTLS节点" : "Naïve节点";
 }
 
 function get_acl_main_mode() {
@@ -15493,6 +15399,8 @@ function capture_node_form_defaults() {
 }
 
 function reset_node_form() {
+	XdriveForm.reset("ss_node_table");
+	["v2ray_network","xray_network","xray_flow","xray_network_security"].forEach(function(field) { prepareXrayNetworkSelect(E("ss_node_table_" + field), ""); });
 	if (!node_form_defaults) {
 		capture_node_form_defaults();
 	}
@@ -16179,11 +16087,11 @@ function get_proc_status_ws() {
 		window.procStatusWs = null;
 	}
 	var gotData = false;
-	var ws = new WebSocket("ws://" + hostname + ":803/");
+	var ws = fssAdminSocket();
 	window.procStatusWs = ws;
 	ws.onopen = function() {
 		set_proc_status_text("");
-		ws.send("sh /koolshare/scripts/ss_proc_status.sh ws");
+		ws.send("process");
 	};
 	ws.onerror = function() {
 		if (!gotData) {
@@ -16215,50 +16123,12 @@ function get_proc_status_ws() {
 function get_proc_status_httpd() {
 	set_proc_status_text("请稍后，正在获取状态中...");
 	$("#detail_status").fadeIn(500);
-	var id = parseInt(Math.random() * 100000000);
-	var postData = {"id": id, "method": "ss_proc_status.sh", "params":[], "fields": ""};
-	setTimeout(function() {
-		write_proc_status(true);
-	}, 300);
-	$.ajax({
-		type: "POST",
-		cache: false,
-		url: "/_api/",
-		timeout: 3000,
-		data: JSON.stringify(postData),
-		dataType: "json",
-		success: function(response) {
-			if(response.result == id){
-				write_proc_status(false);
-			}
-		},
-		error: function() {
-			write_proc_status(false);
-		}
+	fssAdminRead("process", {
+		success: function(text) { set_proc_status_text(text.replace(/XU6J03M6\s*$/, "")); },
+		error: function() { set_proc_status_text("读取失败，请确认管理会话有效。"); }
 	});
 }
-function write_proc_status(reset) {
-	poll_text_file({
-		key: "proc_status",
-		reset: reset === true,
-		url: '/_temp/ss_proc_status.txt',
-		dataType: 'text',
-		onSuccess: function(res, state) {
-			var text = String(res || "");
-			if (!text.trim() && state.attempt < 40) {
-				return {done: false, delay: 250};
-			}
-			set_proc_status_text(text);
-			return {done: true};
-		},
-		onError: function(xhr, state) {
-			if (state.attempt < 40) {
-				return {done: false, delay: 250};
-			}
-			return {done: true};
-		}
-	});
-}
+
 function get_online_nodes(action) {
 	if (action == 0 || action == 1) {
 		layer.confirm('你确定要删除吗？', {
@@ -16355,11 +16225,7 @@ function save_failover() {
 	for (var i = 0; i < fov_chk.length; i++) {
 		dbus_post[fov_chk[i]] = E(fov_chk[i]).checked ? '1' : '0';
 	}
-	if(is_ws_available()){
-		push_data_ws("ss_status_reset.sh", "", dbus_post);
-	}else{
-		push_data("ss_status_reset.sh", "", dbus_post);
-	}
+	push_data("ss_status_reset.sh", "", dbus_post);
 }
 function toggleKeyMask(o, show){
 	var el = $(o).attr("id");
@@ -16386,6 +16252,7 @@ function toggleKeyMask(o, show){
 				<textarea cols="50" rows="30" wrap="on" readonly="readonly" id="log_content3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="border:1px solid #000;width:99%; font-family:'Lucida Console'; font-size:11px;background:transparent;color:#FFFFFF;outline: none;padding-left:3px;padding-right:22px;overflow-x:hidden"></textarea>
 			</div>
 			<div id="ok_button" class="apply_gen" style="background: #000;display: none;">
+				<input id="ss_apply_restart" class="button_gen" type="button" style="display:none" onclick="fssApplySettings('restart', {})" value="重启插件">
 				<input id="ok_button1" class="button_gen" type="button" onclick="hideSSLoadingBar()" value="确定">
 			</div>
 			</td>
@@ -16604,7 +16471,7 @@ function toggleKeyMask(o, show){
 																<a><i>当前版本：</i></a>
 															</div>
 															<div style="display:table-cell;float: left;margin-left:270px;position: absolute;padding: 5.5px 0px;">
-																<a type="button" class="ss_btn" target="_blank" href="https://github.com/klcb2010/fancyss/blob/security/xray-mptcp-2026/Changelog.txt">更新日志</a>
+																<a type="button" class="ss_btn" target="_blank" href="https://github.com/hq450/fancyss/blob/3.0/Changelog.txt">更新日志</a>
 															</div>
 															<div style="display:table-cell;float: left;margin-left:350px;position: absolute;padding: 5.5px 0px;">
 																<a type="button" class="ss_btn" href="javascript:void(0);" onclick="pop_help()">插件帮助</a>
@@ -16686,7 +16553,7 @@ function toggleKeyMask(o, show){
 																		{ title: '使用json配置', data:{show:'v2ray_on'}, id:'ss_node_table_v2ray_use_json', type:'checkbox', func:'v', help:'27', value:false},
 																		{ title: '使用json配置', data:{show:'xray_on'}, id:'ss_node_table_xray_use_json', type:'checkbox', func:'v', help:'25', value:false},
 																		{ title: '节点别名', id:'ss_node_table_name', type:'text', maxlen:'64', style:'width:400px'},
-																		{ title: '服务器地址', data:{show:'basic_server_on'}, id:'ss_node_table_server', type:'text', maxlen:'64', style:'width:400px'},
+																		{ title: '服务器地址', data:{show:'basic_server_on'}, id:'ss_node_table_server', type:'text', maxlen:'253', style:'width:400px'},
 																		{ title: '服务器端口', data:{show:'basic_server_on'}, id:'ss_node_table_port', type:'text', maxlen:'64', style:'width:400px'},
 																		{ title: '密码', data:{show:'basic_pass_on'}, id:'ss_node_table_password', type:'text', maxlen:'64', style:'width:400px'},
 																		{ title: '加密方式', data:{show:'basic_pass_on'}, id:'ss_node_table_method', type:'select', options:option_method, style:'width:412px', value: "aes-256-cfb"},
@@ -16704,7 +16571,7 @@ function toggleKeyMask(o, show){
 																		{ title: '额外ID (Alterld)', data:{show:'v2ray_on v_json_off'}, id:'ss_node_table_v2ray_alterid', type:'text', maxlen:'300', style:'width:400px', value: "0"},
 																		{ title: '加密方式 (security)', data:{show:'v2ray_on v_json_off'}, id:'ss_node_table_v2ray_security', type:'select', options:option_v2enc, style:'width:412px', value: "auto"},
 																		{ title: '<em>底层传输方式</em>', class:'v2ray_elem', data:{show:'v2ray_on v_json_off'}, th:'2'},
-																		{ title: '传输协议 (network)', data:{show:'v2ray_on v_json_off'}, id:'ss_node_table_v2ray_network', type:'select', func:'v', options:["tcp", "kcp", "ws", "h2", "quic", "grpc", "httpupgrade"], style:'width:412px', value: "tcp"},
+																		{ title: '传输协议 (network)', data:{show:'v2ray_on v_json_off'}, id:'ss_node_table_v2ray_network', type:'select', func:'v', options:["tcp", "kcp", "ws", "grpc", "httpupgrade"], style:'width:412px', value: "tcp", suffix:'<span role="status" style="display:block;color:#ffb660" id="ss_node_table_v2ray_migration"></span>'},
 																		{ title: '* tcp伪装类型 (type)', data:{show:'v2ray_on v_json_off v_net_tcp'}, id:'ss_node_table_v2ray_headtype_tcp', type:'select', func:'v', options:option_headtcp, style:'width:412px', value: "none"},
 																		{ title: '* kcp伪装类型 (type)', data:{show:'v2ray_on v_json_off v_net_kcp'}, id:'ss_node_table_v2ray_headtype_kcp', type:'select', func:'v', options:option_headkcp, style:'width:412px', value: "none"},
 																		{ title: '* quic伪装类型 (type)', data:{show:'v2ray_on v_json_off v_net_quic'}, id:'ss_node_table_v2ray_headtype_quic', type:'select', options:option_headquic, value: "none"},
@@ -16726,21 +16593,22 @@ function toggleKeyMask(o, show){
 																		// xray
 																		{ title: '<em>服务器配置</em>（以下配置使用vless作为传出协议，其它传出协议请使用json配置）', class:'xray_elem', data:{show:'xray_on x_json_off'}, th:'2'},
 																		{ title: '用户id (id)', data:{show:'xray_on x_json_off'}, id:'ss_node_table_xray_uuid', type:'text', maxlen:'300', style:'width:400px'},
-																		{ title: '加密 (encryption)', data:{show:'xray_on x_json_off'}, id:'ss_node_table_xray_encryption', type:'text', hint:'55', maxlen:'300', style:'width:400px', value: "none"},
+																		{ title: '加密 (encryption)', data:{show:'xray_on x_json_off'}, id:'ss_node_table_xray_encryption', type:'text', hint:'55', style:'width:400px', value: "none"},
 																		{ title: 'flow (流控模式，没有请留空)', data:{show:'xray_on x_json_off x_flow_on'}, id:'ss_node_table_xray_flow', type:'select', options:option_xflow, style:'width:412px', value: ""},
 																		{ title: '<em>底层传输方式</em>', class:'xray_elem', data:{show:'xray_on x_json_off'}, th:'2'},
-																		{ title: '传输协议 (network)', data:{show:'xray_on x_json_off'}, id:'ss_node_table_xray_network', type:'select', func:'v', options:["tcp", "kcp", "ws", "h2", "quic", "grpc", "httpupgrade", "xhttp"], style:'width:412px', value: "tcp"},
+																		{ title: '传输协议 (network)', data:{show:'xray_on x_json_off'}, id:'ss_node_table_xray_network', type:'select', func:'v', options:["tcp", "kcp", "ws", "grpc", "httpupgrade", "xhttp", ["xdrive","XDRIVE"]], style:'width:412px', value: "tcp", prefix:'<div class="xray-network-line">', suffix:XrayJson.extraButton('ss_node_table') + '</div><span role="status" style="display:block;color:#ffb660" id="ss_node_table_xray_migration"></span>'},
 																		{ title: '* tcp伪装类型 (type)', data:{show:'xray_on x_json_off x_net_tcp'}, id:'ss_node_table_xray_headtype_tcp', type:'select', hint:'36', func:'v', options:option_headtcp, style:'width:412px', value: "none"},
 																		{ title: '* 伪装类型 (type)', data:{show:'xray_on x_json_off x_net_kcp'}, id:'ss_node_table_xray_headtype_kcp', type:'select', func:'v', options:option_headkcp, style:'width:412px', value: "none"},
 																		{ title: '* quic伪装类型 (type)', data:{show:'xray_on x_json_off x_net_quic'}, id:'ss_node_table_xray_headtype_quic', type:'select', options:option_headquic, value: "none"},
 																		{ title: '* grpc模式', data:{show:'xray_on x_json_off x_net_grpc'}, id:'ss_node_table_xray_grpc_mode', type:'select', options:option_grpcmode, value: "multi"},
 																		{ title: '* authority', data:{show:'xray_on x_json_off x_net_grpc'}, id:'ss_node_table_xray_grpc_authority', type:'text', maxlen:'300', style:'width:400px', ph:'没有请留空'},
 																		{ title: '* xhttp模式', data:{show:'xray_on x_json_off x_xhttp_on'}, id:'ss_node_table_xray_xhttp_mode', type:'select', options:option_xhttpmode, value: "auto"},
+																		XrayJson.finalMaskField('ss_node_table'),
 																		{ title: '* 伪装域名 (host)', data:{show:'xray_on x_json_off x_host_on'}, id:'ss_node_table_xray_network_host', type:'text', maxlen:'300', style:'width:400px'},
 																		{ title: '* 路径 (path)', data:{show:'xray_on x_json_off x_path_on'}, id:'ss_node_table_xray_network_path', type:'text', maxlen:'300', style:'width:400px', ph:'没有请留空'},
 																		{ title: '* kcp seed', data:{show:'xray_on x_json_off x_net_kcp'}, id:'ss_node_table_xray_kcp_seed', type:'text', maxlen:'300', style:'width:400px', ph:'没有请留空'},
-																		{ title: '底层传输安全', data:{show:'xray_on x_json_off'}, id:'ss_node_table_xray_network_security', type:'select', func:'v', options:[["none", "关闭"], ["tls", "tls"], ["reality", "reality"]], style:'width:412px', value: "none"},
-																		{ title: '* 跳过证书验证 (AllowInsecure)', data:{show:'xray_on x_json_off x_tls_on'}, id:'ss_node_table_xray_network_security_ai', type:'checkbox', func:'v', hint:'56', value: "false", suffix: render_allow_insecure_notice('xray_on x_json_off x_tls_on x_ai_on')},
+																		{ title: '底层传输安全', data:{show:'xray_on x_json_off'}, id:'ss_node_table_xray_network_security', type:'select', func:'v', options:[["none", "关闭"], ["tls", "tls"], ["reality", "reality"]], style:'width:412px', value: "none", prefix:'<div class="xray-security-line">', suffix:xdriveSecuritySuffix},
+																		{ title: '* 跳过证书验证 (AllowInsecure)', data:{show:'xray_on x_json_off x_tls_on', showNot:'x_drive_on'}, id:'ss_node_table_xray_network_security_ai', type:'checkbox', func:'v', hint:'56', value: "false", suffix: render_allow_insecure_notice('xray_on x_json_off x_tls_on x_ai_on')},
 																		{ title: '* pinnedPeerCertSha256', data:{show:'xray_on x_json_off x_tls_on x_ai_off'}, id:'ss_node_table_xray_pcs', type:'text', style:'width:400px', ph:'没有请留空'},
 																		{ title: '* verifyPeerCertByName', data:{show:'xray_on x_json_off x_tls_on x_ai_off'}, id:'ss_node_table_xray_vcn', type:'text', style:'width:400px', ph:'没有请留空'},
 																		{ title: '* alpn', data:{show:'xray_on x_json_off x_tls_on'}, multi: [
@@ -16753,7 +16621,7 @@ function toggleKeyMask(o, show){
 																		{ title: '* publicKey', data:{show:'xray_on x_json_off x_real_on'}, id:'ss_node_table_xray_publickey', maxlen:'300', style:'width:400px', type:'text'},
 																		{ title: '* shortId', data:{show:'xray_on x_json_off x_real_on'}, id:'ss_node_table_xray_shortid', type:'text', style:'width:400px', ph:'没有请留空'},
 																		{ title: '* spiderX', data:{show:'xray_on x_json_off x_real_on'}, id:'ss_node_table_xray_spiderx', type:'text', ph:'没有请留空'},
-																		{ title: 'xray json', data:{show:'xray_on x_json_on'}, id:'ss_node_table_xray_json', type:'textarea', rows:'32', ph:ph_xray, style:'width:400px'},
+																		{ title: 'xray json', data:{show:'xray_on x_json_on'}, id:'ss_node_table_xray_json', type:'textarea', rows:'32', ph:ph_xray, prefix:'<div class="xray-json-inline">', suffix:'<button type="button" class="ss_btn xray-form-action" onclick="fill_xdrive_json(\'ss_node_table_xray_json\')">插入 XDRIVE 示例</button></div>'},
 																		// trojan
 																		{ title: 'trojan 密码', data:{show:'trojan_on'}, id:'ss_node_table_trojan_uuid', type:'text', maxlen:'300', style:'width:400px'},
 																		{ title: '跳过证书验证 (AllowInsecure)', data:{show:'trojan_on'}, id:'ss_node_table_trojan_ai', type:'checkbox', func:'v', value: "false", suffix: render_allow_insecure_notice('trojan_on trojan_ai_on')},
@@ -16765,7 +16633,7 @@ function toggleKeyMask(o, show){
 																		{ title: 'NaïveProxy 协议', data:{show:'naive_on'}, id:'ss_node_table_naive_prot', type:'select', func:'v', options:option_naive_prot, maxlen:'300', style:'width:412px', value: "https"},		//fancyss-full
 																		{ title: 'NaïveProxy 服务器', data:{show:'naive_on'}, id:'ss_node_table_naive_server', type:'text', maxlen:'300', style:'width:400px'},														//fancyss-full
 																		{ title: 'NaïveProxy 端口', data:{show:'naive_on'}, id:'ss_node_table_naive_port', type:'text', maxlen:'300', style:'width:400px', value: "443"},												//fancyss-full
-																		{ title: 'NaïveProxy 账户', data:{show:'naive_on'}, id:'ss_node_table_naive_user', type:'text', maxlen:'300', style:'width:400px'},															//fancyss-full
+																		{ title: 'NaïveProxy 账户', data:{show:'naive_on'}, id:'ss_node_table_naive_user', type:'text', maxlen:'300', ph:'原文填写，HTTP Basic 用户名不能含冒号', style:'width:400px'},															//fancyss-full
 																		{ title: 'NaïveProxy 密码', data:{show:'naive_on'}, id:'ss_node_table_naive_pass', type:'text', maxlen:'300', style:'width:400px'},															//fancyss-full
 																		// tuic
 																		{ title: 'tuic client json', data:{show:'tuic_on'}, id:'ss_node_table_tuic_json', type:'textarea', rows:'18', ph:ph_tuic, style:'width:400px'},												//fancyss-full
@@ -16778,6 +16646,7 @@ function toggleKeyMask(o, show){
 																		// hy2
 																		{ title: '服务器', data:{show:'hy2_on'}, id:'ss_node_table_hy2_server', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px'},
 																		{ title: '端口', data:{show:'hy2_on'}, id:'ss_node_table_hy2_port', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px', value: "443"},
+																		{ title: '跳转间隔（秒）', data:{show:'hy2_on'}, id:'ss_node_table_hy2_hop_interval', type:'text', ph:'默认 30，最小 5', maxlen:'10'},
 																		{ title: '认证密码', data:{show:'hy2_on'}, id:'ss_node_table_hy2_pass', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px'},
 																		{ title: '最大上行（mbps）', data:{show:'hy2_on'}, id:'ss_node_table_hy2_up', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px', value: ""},
 																		{ title: '最大下行（mbps）', data:{show:'hy2_on'}, id:'ss_node_table_hy2_dl', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px', value: ""},
@@ -16812,7 +16681,7 @@ function toggleKeyMask(o, show){
 															{ title: '模式', id:'ss_basic_mode', type:'select', func:'v', hint:'1', options:option_main_modes, value: "1"},
 															{ title: '使用json配置', id:'ss_basic_v2ray_use_json', data:{show:'v2ray_on'}, type:'checkbox', func:'v', hint:'27'},
 															{ title: '使用json配置', id:'ss_basic_xray_use_json', data:{show:'xray_on'}, type:'checkbox', func:'v', hint:'27'},
-															{ title: '服务器地址', id:'ss_basic_server', data:{show:'basic_server_on'}, type:'text', maxlen:'100'},
+															{ title: '服务器地址', id:'ss_basic_server', data:{show:'basic_server_on'}, type:'text', maxlen:'253'},
 															{ title: '服务器端口', id:'ss_basic_port', data:{show:'basic_server_on'}, type:'text', maxlen:'100'},
 															{ title: '密码', id:'ss_basic_password', data:{show:'basic_pass_on'}, type:'password', maxlen:'100', peekaboo:'1'},
 															{ title: '加密方式', id:'ss_basic_method', data:{show:'basic_pass_on'}, type:'select', func:'v', style:'width:auto;min-width:135px;', options:option_method},
@@ -16828,7 +16697,7 @@ function toggleKeyMask(o, show){
 															{ title: '用户id (id)', id:'ss_basic_v2ray_uuid', data:{show:'v2ray_on v_json_off'}, type:'password', hint:'49', maxlen:'300', style:'width:300px;', peekaboo:'1'},
 															{ title: '额外ID (Alterld)', id:'ss_basic_v2ray_alterid', data:{show:'v2ray_on v_json_off'}, type:'text', hint:'48', maxlen:'50'},
 															{ title: '加密方式 (security)', id:'ss_basic_v2ray_security', data:{show:'v2ray_on v_json_off'}, type:'select', hint:'47', options:option_v2enc},
-															{ title: '传输协议 (network)', id:'ss_basic_v2ray_network', data:{show:'v2ray_on v_json_off'}, type:'select', func:'v', hint:'35', options:["tcp", "kcp", "ws", "h2", "quic", "grpc", "httpupgrade"]},
+															{ title: '传输协议 (network)', id:'ss_basic_v2ray_network', data:{show:'v2ray_on v_json_off'}, type:'select', func:'v', hint:'35', options:["tcp", "kcp", "ws", "grpc", "httpupgrade"], suffix:'<span role="status" style="display:block;color:#ffb660" id="ss_basic_v2ray_migration"></span>'},
 															{ title: '* tcp伪装类型 (type)', id:'ss_basic_v2ray_headtype_tcp', data:{show:'v2ray_on v_json_off v_net_tcp'}, type:'select', func:'v', hint:'36', options:option_headtcp},
 															{ title: '* kcp伪装类型 (type)', id:'ss_basic_v2ray_headtype_kcp', data:{show:'v2ray_on v_json_off v_net_kcp'}, type:'select', func:'v', hint:'37', options:option_headkcp},
 															{ title: '* quic伪装类型 (type)', id:'ss_basic_v2ray_headtype_quic', data:{show:'v2ray_on v_json_off v_net_quic'}, type:'select', options:option_headquic},
@@ -16849,20 +16718,21 @@ function toggleKeyMask(o, show){
 															{ title: 'v2ray json', id:'ss_basic_v2ray_json', data:{show:'v2ray_on v_json_on'}, type:'textarea', rows:'36', ph:ph_v2ray},
 															// xray
 															{ title: '用户id (id)', id:'ss_basic_xray_uuid', data:{show:'xray_on x_json_off'}, type:'password', hint:'49', maxlen:'300', style:'width:300px;', peekaboo:'1'},
-															{ title: '加密 (encryption)', id:'ss_basic_xray_encryption', data:{show:'xray_on x_json_off'}, type:'text', hint:'55', maxlen:'300'},
+															{ title: '加密 (encryption)', id:'ss_basic_xray_encryption', data:{show:'xray_on x_json_off'}, type:'text', hint:'55'},
 															{ title: 'flow (流控模式，没有请留空)', id:'ss_basic_xray_flow', data:{show:'xray_on x_json_off x_flow_on'}, type:'select', options:option_xflow},
-															{ title: '传输协议 (network)', id:'ss_basic_xray_network', data:{show:'xray_on x_json_off'}, type:'select', func:'v', hint:'35', options:["tcp", "kcp", "ws", "h2", "quic", "grpc", "httpupgrade", "xhttp"]},
+															{ title: '传输协议 (network)', id:'ss_basic_xray_network', data:{show:'xray_on x_json_off'}, type:'select', func:'v', hint:'35', options:["tcp", "kcp", "ws", "grpc", "httpupgrade", "xhttp", ["xdrive","XDRIVE"]], prefix:'<div class="xray-network-line">', suffix:XrayJson.extraButton('ss_basic') + '</div><span role="status" style="display:block;color:#ffb660" id="ss_basic_xray_migration"></span>'},
 															{ title: '* tcp伪装类型 (type)', id:'ss_basic_xray_headtype_tcp', data:{show:'xray_on x_json_off x_net_tcp'}, type:'select', func:'v', hint:'36', options:option_headtcp},
 															{ title: '* kcp伪装类型 (type)', id:'ss_basic_xray_headtype_kcp', data:{show:'xray_on x_json_off x_net_kcp'}, type:'select', func:'v', hint:'37', options:option_headkcp},
 															{ title: '* quic伪装类型 (type)', id:'ss_basic_xray_headtype_quic', data:{show:'xray_on x_json_off x_net_quic'}, type:'select', options:option_headquic},
 															{ title: '* grpc模式', id:'ss_basic_xray_grpc_mode', data:{show:'xray_on x_json_off x_net_grpc'}, type:'select', options:option_grpcmode},
 															{ title: '* authority', id:'ss_basic_xray_grpc_authority', data:{show:'xray_on x_json_off x_net_grpc'}, type:'text', maxlen:'300', ph:'没有请留空'},
 															{ title: '* xhttp模式', id:'ss_basic_xray_xhttp_mode', data:{show:'xray_on x_json_off x_xhttp_on'}, type:'select', options:option_xhttpmode, value: "auto"},
+															XrayJson.finalMaskField('ss_basic'),
 															{ title: '* 伪装域名 (host)', id:'ss_basic_xray_network_host', data:{show:'xray_on x_json_off x_host_on'}, type:'text', maxlen:'300', ph:'没有请留空'},
 															{ title: '* 路径 (path)', rid:'ss_basic_xray_network_path_tr', id:'ss_basic_xray_network_path', data:{show:'xray_on x_json_off x_path_on'}, type:'text', maxlen:'300', ph:'没有请留空'},
 															{ title: '* kcp seed', id:'ss_basic_xray_kcp_seed', data:{show:'xray_on x_json_off x_net_kcp'}, type:'text', maxlen:'300', ph:'没有请留空'},
-															{ title: '底层传输安全', id:'ss_basic_xray_network_security', data:{show:'xray_on x_json_off'}, type:'select', func:'v', options:[["none", "关闭"], ["tls", "tls"], ["reality", "reality"]]},
-															{ title: '* 跳过证书验证 (AllowInsecure)', id:'ss_basic_xray_network_security_ai', data:{show:'xray_on x_json_off x_tls_on'}, type:'checkbox', func:'v', hint:'56', suffix: render_allow_insecure_notice('xray_on x_json_off x_tls_on x_ai_on')},
+															{ title: '底层传输安全', id:'ss_basic_xray_network_security', data:{show:'xray_on x_json_off'}, type:'select', func:'v', options:[["none", "关闭"], ["tls", "tls"], ["reality", "reality"]], prefix:'<div class="xray-security-line">', suffix:xdriveSecuritySuffix},
+															{ title: '* 跳过证书验证 (AllowInsecure)', id:'ss_basic_xray_network_security_ai', data:{show:'xray_on x_json_off x_tls_on', showNot:'x_drive_on'}, type:'checkbox', func:'v', hint:'56', suffix: render_allow_insecure_notice('xray_on x_json_off x_tls_on x_ai_on')},
 															{ title: '* pinnedPeerCertSha256', id:'ss_basic_xray_pcs', data:{show:'xray_on x_json_off x_tls_on x_ai_off'}, type:'text', style:'width:440px', ph:'没有请留空'},
 															{ title: '* verifyPeerCertByName', id:'ss_basic_xray_vcn', data:{show:'xray_on x_json_off x_tls_on x_ai_off'}, type:'text', ph:'没有请留空'},
 															{ title: '* alpn', id:'ss_basic_xray_network_security_alpn', data:{show:'xray_on x_json_off x_tls_on'}, multi: [
@@ -16875,7 +16745,7 @@ function toggleKeyMask(o, show){
 															{ title: '* publickey', id:'ss_basic_xray_publickey', data:{show:'xray_on x_json_off x_real_on'}, type:'password', maxlen:'300', style:'width:320px;', ph:'填写公钥', peekaboo:'1'},
 															{ title: '* shortId', id:'ss_basic_xray_shortid', data:{show:'xray_on x_json_off x_real_on'}, type:'text', ph:'没有请留空'},
 															{ title: '* spiderX', id:'ss_basic_xray_spiderx', data:{show:'xray_on x_json_off x_real_on'}, type:'text', ph:'没有请留空'},
-															{ title: 'xray json', id:'ss_basic_xray_json', data:{show:'xray_on x_json_on'}, type:'textarea', rows:'36', ph:ph_xray},
+															{ title: 'xray json', id:'ss_basic_xray_json', data:{show:'xray_on x_json_on'}, type:'textarea', rows:'36', ph:ph_xray, prefix:'<div class="xray-json-inline">', suffix:'<button type="button" class="ss_btn xray-form-action" onclick="fill_xdrive_json(\'ss_basic_xray_json\')">插入 XDRIVE 示例</button></div>'},
 															{ title: '其它', rid:'xray_binary_update_tr', data:{show:'xray_on'}, prefix: '<a type="button" class="ss_btn" style="cursor:pointer" onclick="xray_binary_update(2)">更新xray程序</a>'},
 															//trojan
 															{ title: 'trojan 密码', id:'ss_basic_trojan_uuid', data:{show:'trojan_on'}, type:'password', maxlen:'300', style:'width:280px;', peekaboo:'1'},
@@ -16888,7 +16758,7 @@ function toggleKeyMask(o, show){
 															{ title: 'NaïveProxy 协议', id:'ss_basic_naive_prot', data:{show:'naive_on'}, type:'select', func:'v', options:option_naive_prot, maxlen:'300', value: "https"},								//fancyss-full
 															{ title: 'NaïveProxy 服务器', id:'ss_basic_naive_server', data:{show:'naive_on'}, type:'text', maxlen:'300'},																					//fancyss-full
 															{ title: 'NaïveProxy 端口', id:'ss_basic_naive_port', data:{show:'naive_on'}, type:'text', maxlen:'300', value: "443"},																			//fancyss-full
-															{ title: 'NaïveProxy 账户', id:'ss_basic_naive_user', data:{show:'naive_on'}, type:'text', maxlen:'300'},																						//fancyss-full
+															{ title: 'NaïveProxy 账户', id:'ss_basic_naive_user', data:{show:'naive_on'}, type:'text', maxlen:'300', ph:'原文填写，HTTP Basic 用户名不能含冒号'},																						//fancyss-full
 																{ title: 'NaïveProxy 密码', id:'ss_basic_naive_pass', data:{show:'naive_on'}, type:'text', maxlen:'300'},																						//fancyss-full
 																//tuic
 																{ title: 'tuic json', id:'ss_basic_tuic_json', data:{show:'tuic_on'}, type:'textarea', rows:'18', ph:ph_tuic},																					//fancyss-full
@@ -16901,6 +16771,7 @@ function toggleKeyMask(o, show){
 																//hysteria2
 															{ title: '服务器', id:'ss_basic_hy2_server', data:{show:'hy2_on'}, type:'text', maxlen:'300'},
 															{ title: '端口', id:'ss_basic_hy2_port', data:{show:'hy2_on'}, type:'text', maxlen:'300'},
+															{ title: '跳转间隔（秒）', data:{show:'hy2_on'}, id:'ss_basic_hy2_hop_interval', type:'text', ph:'默认 30，最小 5', maxlen:'10'},
 															{ title: '认证密码', id:'ss_basic_hy2_pass', data:{show:'hy2_on'}, type:'text', maxlen:'300'},
 															{ title: '最大上行（mbps）', id:'ss_basic_hy2_up', data:{show:'hy2_on'}, type:'text', maxlen:'300'},
 															{ title: '最大下行（mbps）', id:'ss_basic_hy2_dl', data:{show:'hy2_on'}, type:'text', maxlen:'300'},
@@ -17114,7 +16985,7 @@ function toggleKeyMask(o, show){
 															{ title: '&nbsp;&nbsp;*选择smartdns策略', hint:'154', class:'new_dns smrt', multi: [
 																{ id: 'ss_basic_smrt', type:'select', func:'u', options:option_smrt, style:'width:112px;', value:'1'},
 															]},
-															{ title: '&nbsp;&nbsp;*选择chn组DNS', class:'new_dns smrt', multi: [
+															{ title: '&nbsp;&nbsp;*选择chn组DNS', hint:'157', class:'new_dns smrt', multi: [
 																{ suffix: '<select id="smartdns_chn_selector" class="input_option smartdns-dns-select" style="width:320px;"></select>'},
 																{ suffix: '&nbsp;&nbsp;<a type="button" class="ss_btn smartdns-add-btn" style="cursor:pointer" title="添加chn组DNS" onclick="add_smartdns_dns_item(\'chn\')"><span class="smartdns-add-icon" aria-hidden="true"></span></a>'},
 															]},
@@ -17148,69 +17019,6 @@ function toggleKeyMask(o, show){
 															]);
 															// chinadns-ng preset DNS servers moved to /res/dns_servers.json.js
 
-														var isp_dns_raw='<% nvram_get("wan0_dns"); %>';
-														if(!isp_dns_raw){
-															var isp_dns_raw='<% nvram_get("wan0_dns_r"); %>';
-														}
-														if(!isp_dns_raw){
-															var isp_dns_raw='<% nvram_get("wan_dns"); %>';
-														}
-														if(!isp_dns_raw){
-															var isp_dns_raw='<% nvram_get("wan0_xdns"); %>';
-														}
-														if(!isp_dns_raw){
-															var isp_dns_raw="223.5.5.5 223.6.6.6";
-														}
-														var isp_dns_1=isp_dns_raw.split(" ")[0];
-														var isp_dns_2=isp_dns_raw.split(" ")[1];
-														validator.ipv4_addr(isp_dns_1);
-														if(isp_dns_1 && isp_dns_2){
-															var ispDNS = {
-																ipv4: [
-																	{ addr: isp_dns_1, description: "主用DNS" },
-																	{ addr: isp_dns_2, description: "备用DNS" }
-																]
-															};
-														}else if(isp_dns_1 && !isp_dns_2){
-															var ispDNS = {
-																ipv4: [
-																	{ addr: isp_dns_1, description: "主用DNS" }
-																]
-															};
-														}else{
-															var ispDNS = {
-																ipv4: [
-																	{ addr: "223.5.5.5", description: "备用DNS" }
-																]
-															};
-														}
-														const ispDnsSelectors = new Set([
-														  'ss_basic_chng_china_udp_1_opt',
-														  'ss_basic_chng_china_udp_2_opt',
-														  'ss_basic_chng_china_udp_3_opt'
-														]);
-														function addISPdns(select, netType) {
-															// 获取对应的IP版本
-															const version = netType === 'all' ? 'ipv4' : netType; // 根据实际情况调整
-															
-															// 创建optgroup容器
-															const group = document.createElement('optgroup');
-															group.label = '运营商DNS';
-															
-															// 填充选项
-															(ispDNS[version] || []).forEach(server => {
-																const option = document.createElement('option');
-																option.value = server.addr;
-																option.textContent = `${server.addr}${server.description ? ` (${server.description})` : ''}`;
-																group.appendChild(option);
-															});
-														
-															// 插入到现有内容最前部
-															if (group.children.length > 0) {
-																select.insertBefore(group, select.firstChild);
-															}
-														}
-														
 														// 协议筛选器（类型统一为数字）
 														const protocolFilters = {
 															udp: type => [1, 3].includes(type),
@@ -17269,21 +17077,17 @@ function toggleKeyMask(o, show){
 															const select = document.getElementById(selectorId);
 															select.innerHTML = '';
 															
-															// 1. 插入运营商DNS（最顶部）
-															if (ispDnsSelectors.has(selectorId)) {
-																addISPdns(select, netType);
-															}
-															
-															// 2. 添加动态DNS选项
 															const dynamicGroups = buildOptions(dnsdata, protocol, netType);
 															select.appendChild(dynamicGroups);
 															
-															// 3. 添加自定义DNS（最底部）
+															// 添加自定义DNS（最底部）
 															addCustomDNS(select);
 														}
 														function setSelectDefault(selectorId, defaultValue) {
 															const select = document.getElementById(selectorId);
 															
+															if (ispDnsSelectors.has(selectorId)) render_china_wan_dns(select, defaultValue);
+
 															// 方法1：直接设置value属性
 															select.value = defaultValue;
 															
@@ -17344,15 +17148,9 @@ function toggleKeyMask(o, show){
 														}
 
 														// set default - china
-														if(isp_dns_1){
-															setSelectDefault('ss_basic_chng_china_udp_1_opt', isp_dns_1);
-															setSelectDefault('ss_basic_chng_china_udp_2_opt', isp_dns_1);
-															setSelectDefault('ss_basic_chng_china_udp_3_opt', isp_dns_1);
-														}else{
-															setSelectDefault('ss_basic_chng_china_udp_1_opt', '223.5.5.5');
-															setSelectDefault('ss_basic_chng_china_udp_2_opt', '223.5.5.5');
-															setSelectDefault('ss_basic_chng_china_udp_3_opt', '223.5.5.5');
-														}
+														setSelectDefault('ss_basic_chng_china_udp_1_opt', 'isp_udp_1');
+														setSelectDefault('ss_basic_chng_china_udp_2_opt', '223.5.5.5');
+														setSelectDefault('ss_basic_chng_china_udp_3_opt', '223.5.5.5');
 														setSelectDefault('ss_basic_chng_china_tcp_1_opt', '119.28.28.28');
 														setSelectDefault('ss_basic_chng_china_tcp_2_opt', '119.28.28.28');
 														setSelectDefault('ss_basic_chng_china_tcp_3_opt', '119.28.28.28');
@@ -17427,19 +17225,19 @@ function toggleKeyMask(o, show){
 														var cdnn = addCommas('<% nvram_get("chnlist_numbers"); %>');
 														$('#table_rules').forms([
 															{ title: 'gfwlist 域名数量（被墙域名）', multi: [
-																{ suffix: '<em>'+ gfwl +'</em>&nbsp;条，版本：' },
-																{ suffix: '<a href="https://github.com/hq450/fancyss/blob/3.0/rules_ng/gfwlist.gz" target="_blank">' },
-																{ suffix: '<i><% nvram_get("update_gfwlist"); %></i></a>' },
+																{ suffix: '<em id="rule_count_gfwlist">'+ gfwl +'</em>&nbsp;条，版本：' },
+																{ suffix: '<a href="https://github.com/hq450/fancyss/blob/3.0/rules_ng2/site/gfw.txt" target="_blank">' },
+																{ suffix: '<i id="rule_date_gfwlist"><% nvram_get("update_gfwlist"); %></i></a>' },
 															]},
 															{ title: 'chnlist 域名数量（大陆域名）', multi: [
-																{ suffix: '<em>'+ cdnn +'</em>&nbsp;条，版本：' },
-																{ suffix: '<a href="https://github.com/hq450/fancyss/blob/3.0/rules_ng/chnlist.gz" target="_blank">' },
-																{ suffix: '<i><% nvram_get("update_chnlist"); %></i></a>' },
+																{ suffix: '<em id="rule_count_chnlist">'+ cdnn +'</em>&nbsp;条，版本：' },
+																{ suffix: '<a href="https://github.com/hq450/fancyss/blob/3.0/rules_ng2/site/cn.txt" target="_blank">' },
+																{ suffix: '<i id="rule_date_chnlist"><% nvram_get("update_chnlist"); %></i></a>' },
 															]},
 															{ title: 'chnroute 大陆白名单IP段数量', multi: [
-																{ suffix: '<em>'+ chnl +'</em>&nbsp;行，包含 <em>' + chnn + '</em>&nbsp;个ip地址，版本：' },
-																{ suffix: '<a href="https://github.com/hq450/fancyss/blob/3.0/rules_ng/chnroute.txt" target="_blank">' },
-																{ suffix: '<i><% nvram_get("update_chnroute"); %></i></a>' },
+																{ suffix: '<em id="rule_count_chnroute">'+ chnl +'</em>&nbsp;行，包含 <em id="rule_chnroute_ips">' + chnn + '</em>&nbsp;个ip地址，版本：' },
+																{ suffix: '<a href="https://github.com/hq450/fancyss/blob/3.0/rules_ng2/ip/cn.txt" target="_blank">' },
+																{ suffix: '<i id="rule_date_chnroute"><% nvram_get("update_chnroute"); %></i></a>' },
 															]},
 															{ title: '规则定时更新任务', hint:'44', multi: [
 																{ id:'ss_basic_rule_update', type:'select', func:'u', style:'width:auto', options:[["0", "禁用"], ["1", "开启"]], value:'0'},

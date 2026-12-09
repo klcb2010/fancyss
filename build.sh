@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 
+# The source tree can also be built outside a Git checkout.
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
+if ! [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]; then
+	echo "SOURCE_DATE_EPOCH must be a non-negative Unix timestamp" >&2
+	exit 1
+fi
+
 MODULE=shadowsocks
 VERSION=$(cat ./fancyss/ss/version|sed -n 1p)
 TITLE="科学上网"
@@ -7,39 +14,20 @@ DESCRIPTION="科学上网"
 HOME_URL=Module_shadowsocks.asp
 CURR_PATH="$( cd "$( dirname "$BASH_SOURCE[0]" )" && pwd )"
 
-cp_rules(){
-	local target=${CURR_PATH}/fancyss/ss/rules/
-	cp -rf ${CURR_PATH}/rules_ng/gfwlist.gz ${target}
-	cp -rf ${CURR_PATH}/rules_ng/chnlist.gz ${target}
-	cp -rf ${CURR_PATH}/rules_ng/adslist.gz ${target}
-	cp -rf ${CURR_PATH}/rules_ng/udplist.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/rotlist.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/white_list.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/black_list.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/block_list.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/apple_china.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/google_china.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/cdn_test.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/chnroute.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/chnroute6.txt ${target}
-	cp -rf ${CURR_PATH}/rules_ng/rules.json.js ${target}
-}
-
 cp_rules_ng2(){
 	local src=${CURR_PATH}/rules_ng2
 	local target=${CURR_PATH}/fancyss/ss/rules_ng2
 	rm -rf ${target}
 	if [ -d "${src}" ];then
-		mkdir -p ${CURR_PATH}/fancyss/ss
-		cp -rf ${src} ${target}
+		mkdir -p ${target}/dat ${target}/meta
+		cp -f ${src}/dat/geosite.dat ${src}/dat/geoip.dat ${target}/dat/
+		cp -f ${src}/meta/assets.json ${src}/meta/presets.json ${src}/meta/rule_counts.json ${target}/meta/
 	fi
 }
 
 prepare_geodata_assets(){
 	echo ">>> refresh rules_ng2 manifest and package mirror"
 	${CURR_PATH}/scripts/update_geodata_assets.sh --no-fetch
-	echo ">>> build geosite/geoip dat assets"
-	${CURR_PATH}/scripts/build_geodata_fancyss.sh
 }
 
 zig_tool_version(){
@@ -146,6 +134,14 @@ sync_binary(){
 	cp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-qca/node-tool
 	cp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-armv5te ${CURR_PATH}/fancyss/bin-arm/node-tool
 
+	local ANYTLS_ZIG_VER="v$(zig_tool_version anytls-zig)"
+	cp -rf ${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-mtk/anytls-zig
+	cp -rf ${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-hnd_v8/anytls-zig
+	cp -rf ${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-ipq64/anytls-zig
+	cp -rf ${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-ipq32/anytls-zig
+	cp -rf ${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-armv7hf ${CURR_PATH}/fancyss/bin-hnd/anytls-zig
+	cp -rf ${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-qca/anytls-zig
+	cp -rf ${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-armv5te ${CURR_PATH}/fancyss/bin-arm/anytls-zig
 
 	local WEBSOCKETD_VER="v$(zig_tool_version ws-tool)"
 	cp -rf ${CURR_PATH}/binaries/websocketd/websocketd-${WEBSOCKETD_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-mtk/websocketd
@@ -247,7 +243,7 @@ verify_zig_tool_binaries(){
 	verify_zig_copy "${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-armv7a" qca node-tool
 	verify_zig_copy "${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-armv5te" arm node-tool
 
-	local ANYTLS_ZIG_VER="v0.1.6"
+	local ANYTLS_ZIG_VER="v$(zig_tool_version anytls-zig)"
 	verify_zig_copy "${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-aarch64" mtk anytls-zig
 	verify_zig_copy "${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-aarch64" hnd_v8 anytls-zig
 	verify_zig_copy "${CURR_PATH}/binaries/anytls-zig/anytls-zig-${ANYTLS_ZIG_VER}-linux-aarch64" ipq64 anytls-zig
@@ -381,8 +377,7 @@ gen_folder(){
 		mv ./shadowsocks/bin-ipq32 ./shadowsocks/bin
 		rm -rf ./shadowsocks/bin/uredir
 		rm -rf ./shadowsocks/bin/README.md
-		# bd4 already include jq and curl with proxy support
-		rm -rf ./shadowsocks/bin/jq
+		# BD4 includes curl with proxy support.
 		rm -rf ./shadowsocks/bin/curl-fancyss
 		# bd4 jffs2 space to small, use xray run ss
 		echo ipq32 > ./shadowsocks/.valid
@@ -397,8 +392,7 @@ gen_folder(){
 		mv ./shadowsocks/bin-mtk ./shadowsocks/bin
 		rm -rf ./shadowsocks/bin/uredir
 		rm -rf ./shadowsocks/bin/README.md
-		# tuf-be6500 already include jq and curl with proxy support
-		rm -rf ./shadowsocks/bin/jq
+		# TUF-BE6500 includes curl with proxy support.
 		rm -rf ./shadowsocks/bin/curl-fancyss
 		echo ipq64 > ./shadowsocks/.valid
 	fi
@@ -517,30 +511,37 @@ gen_folder(){
 	else
 		mv -f ./shadowsocks/res/icon-shadowsocks_debug.png ./shadowsocks/res/icon-shadowsocks.png
 	fi
-
-	# 有些功能还没准备好，先去掉
-	# 1. 广告过滤规则
-	# rm -rf ./shadowsocks/bin/smartdns
-	rm -rf ./shadowsocks/ss/rules/adslist.gz
-	# rm -rf ./shadowsocks/ss/rules/smartdns_smrt*
-	# sed -i '/fancyss_todo/d' ./shadowsocks/webs/Module_shadowsocks.asp
 }
 
+write_archive() (
+	local archive="$1"
+	set -o pipefail
+	export LC_ALL=C TZ=UTC
+	unset TAR_OPTIONS GZIP POSIXLY_CORRECT
+	if tar --format=gnu --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
+		--owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
+		-cf - shadowsocks | gzip -n -6 >"$archive.tmp"; then
+		mv -f "$archive.tmp" "$archive"
+	else
+		rm -f "$archive.tmp"
+		return 1
+	fi
+)
+
 build_pkg() {
-	local platform=$1
-	local pkgtype=$2
-	local release_type=$3
-	# different platform
-	if [ ${release_type} == "release" ];then
-		echo "打包：fancyss_${platform}_${pkgtype}.tar.gz"
-		tar -zcf ${CURR_PATH}/packages/fancyss_${platform}_${pkgtype}.tar.gz shadowsocks >/dev/null
-		md5value=$(md5sum ${CURR_PATH}/packages/fancyss_${platform}_${pkgtype}.tar.gz|tr " " "\n"|sed -n 1p)
-		cat >>${CURR_PATH}/packages/version_tmp.json.js <<-EOF
+	local platform=$1 pkgtype=$2 release_type=$3 suffix="" archive sha256value
+	if [ "$release_type" = debug ]; then suffix=_debug; fi
+	archive="${CURR_PATH}/packages/fancyss_${platform}_${pkgtype}${suffix}.tar.gz"
+	echo "打包：${archive##*/}"
+	write_archive "$archive" || return 1
+	if [ "$release_type" = release ]; then
+		md5value=$(md5sum <"$archive") || return 1
+		md5value=${md5value%% *}
+		sha256value=$(sha256sum <"$archive") || return 1
+		cat >>"${CURR_PATH}/packages/version_tmp.json.js" <<-EOF
 			,"md5_${platform}_${pkgtype}":"${md5value}"
+			,"sha256_${platform}_${pkgtype}":"${sha256value%% *}"
 		EOF
-	elif [ ${release_type} == "debug" ];then
-		echo "打包：fancyss_${platform}_${pkgtype}_${release_type}.tar.gz"
-		tar -zcf ${CURR_PATH}/packages/fancyss_${platform}_${pkgtype}_${release_type}.tar.gz shadowsocks >/dev/null
 	fi
 }
 
@@ -559,9 +560,8 @@ do_backup(){
 			
 			echo "备份：fancyss_${platform}_${pkgtype}_${backup_version}.tar.gz"
 			cp ${CURR_PATH}/packages/fancyss_${platform}_${pkgtype}.tar.gz ${HISTORY_DIR}/fancyss_${platform}_${pkgtype}_${backup_version}.tar.gz
-			sed -i "/fancyss_${platform}_${pkgtype}_${backup_version}/d" ${HISTORY_DIR}/md5sum.txt
-			if [ ! -f ${HISTORY_DIR}/md5sum.txt ];then
-				touch ${HISTORY_DIR}/md5sum.txt
+			if [ -f "${HISTORY_DIR}/md5sum.txt" ];then
+				sed -i "/fancyss_${platform}_${pkgtype}_${backup_version}/d" "${HISTORY_DIR}/md5sum.txt"
 			fi
 			echo ${backup_tar_md5} fancyss_${platform}_${pkgtype}_${backup_version}.tar.gz >> ${HISTORY_DIR}/md5sum.txt
 		fi
@@ -569,12 +569,11 @@ do_backup(){
 }
 
 papare(){
-	rm -f ${CURR_PATH}/packages/*
-	cp_rules
-	prepare_geodata_assets
+	prepare_geodata_assets || exit 1
 	cp_rules_ng2
 	sync_binary
 	verify_zig_tool_binaries || exit 1
+	rm -f ${CURR_PATH}/packages/*
 	cat >${CURR_PATH}/packages/version_tmp.json.js <<-EOF
 	{
 	"name":"fancyss"
@@ -591,7 +590,7 @@ finish(){
 
 pack(){
 	gen_folder $1 $2 $3
-	build_pkg $1 $2 $3
+	build_pkg "$1" "$2" "$3" || exit 1
 	if [ "$3" == "release" ];then
 		do_backup  $1 $2 $3
 	fi
@@ -605,7 +604,6 @@ make(){
 	pack hnd lite release
 	pack hnd_v8 full release
 	pack hnd_v8 lite release
-	pack hnd lite release
 	pack qca full release
 	pack qca lite release
 	pack arm full release
@@ -616,14 +614,16 @@ make(){
 	pack ipq32 lite release
 	pack ipq64 full release
 	pack ipq64 lite release
-	# --- for debug ---
-	pack hnd full debug
-	pack hnd_v8 full debug
-	pack qca full debug
-	pack arm full debug
-	pack mtk full debug
-	pack ipq32 full debug
-	pack ipq64 full debug
+	# --- for debug (disabled by default; set BUILD_DEBUG=1 to enable) ---
+	if [ "${BUILD_DEBUG:-0}" = "1" ]; then
+		pack hnd full debug
+		pack hnd_v8 full debug
+		pack qca full debug
+		pack arm full debug
+		pack mtk full debug
+		pack ipq32 full debug
+		pack ipq64 full debug
+	fi
 	finish
 }
 

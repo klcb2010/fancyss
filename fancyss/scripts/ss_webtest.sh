@@ -2,6 +2,17 @@
 
 # fancyss script for asuswrt/merlin based router with software center
 
+. /koolshare/scripts/ss_admin_policy.sh
+if fss_admin_uint "$1"; then
+	case "$#:$2" in
+	1:) case "${FSS_ADMIN_RPC:-0}:$1" in 0:0|0:1|0:2|0:3) ;; *) fss_admin_reject_rpc "$1"; exit 1 ;; esac ;;
+	2:0|2:1|2:2|2:3|2:web_webtest|2:manual_webtest|2:close_latency_test|2:stop_webtest|2:clear_webtest|2:schedule_warm|2:schedule_node_direct_refresh) ;;
+	3:single_test) fss_admin_known_node "$3" || { fss_admin_reject_rpc "$1"; exit 1; } ;;
+	*) fss_admin_reject_rpc "$1"; exit 1 ;;
+	esac
+fi
+unset FSS_ADMIN_RPC
+
 source /koolshare/scripts/ss_base.sh
 source /koolshare/scripts/ss_webtest_gen.sh
 LOGTIME1=⌚$(TZ=UTC-8 date -R "+%H:%M:%S")
@@ -27,7 +38,7 @@ WT_BATCH_ACTIVE=0
 WT_BATCH_FINALIZED=0
 WT_BATCH_ABORT_REASON=""
 WT_WEBTEST_CACHE_REV="1"
-WT_WEBTEST_CACHE_GEN_REV="20260601_1"
+WT_WEBTEST_CACHE_GEN_REV="$FSS_WEBTEST_CACHE_GEN_REV"
 WT_WEBTEST_CACHE_LOCK="/tmp/fss_webtest_cache.lock"
 WT_WEBTEST_CACHE_STATE_DIR="/tmp/fancyss_cache_state"
 WT_WEBTEST_CACHE_STATE_FILE="${WT_WEBTEST_CACHE_STATE_DIR}/webtest.state"
@@ -45,18 +56,6 @@ wt_http_response() {
 wt_cache_log() {
 	[ "${WT_CACHE_LOGGING}" = "1" ] || return 0
 	echo_date "$@"
-}
-
-wt_log_test_method() {
-	local method="$1"
-	local nodes_file="$2"
-	local count="0"
-
-	[ -s "${nodes_file}" ] || return 0
-	count=$(wc -l < "${nodes_file}" | tr -d ' ')
-	[ -n "${count}" ] || count=0
-	[ "${count}" -gt 0 ] || return 0
-	echo_date "ℹ️测速方式：${method}，目标 ${count} 个节点。"
 }
 
 wt_cache_state_count_ids() {
@@ -190,7 +189,7 @@ wt_prune_xray_group_non_xray_like() {
 	[ -f "${TMP2}/nodes_index.txt" ] || return 0
 	awk -F '|' '
 		NR == FNR {
-			if ($2 == "00" || $2 == "03" || $2 == "04" || $2 == "05" || $2 == "08") {
+			if ($5 != "retired" && ($2 == "00" || $2 == "03" || $2 == "04" || $2 == "05" || $2 == "08")) {
 				keep[$1] = 1
 			}
 			next
@@ -1413,6 +1412,7 @@ wt_runtime_cleanup() {
 	killall wt-xray >/dev/null 2>&1
 	killall wt-trojan >/dev/null 2>&1
 	killall wt-naive >/dev/null 2>&1
+	rm -f "${TMP2}/hooks_nv/"*.json
 	killall wt-tuic >/dev/null 2>&1
 	killall wt-hy2 >/dev/null 2>&1
 	killall webtest-tool >/dev/null 2>&1
@@ -1935,6 +1935,13 @@ wt_list_group_files() {
 	find ${TMP2} -name "wt_*.txt" 2>/dev/null | sed 's#^.*/##' | grep -v '^wt_xray_group\.txt$' | sort -t '_' -k2,2n -k3,3n
 }
 
+wt_retired_form(){
+	local n="$1" p=xray
+	[ "$2" != 3 ] || p=v2ray
+	[ "$(wt_node_get_plain "${p}_use_json" "$n")" != 1 ] || return 1
+	fss_xray_form_transport_issue "$(wt_node_get_plain "${p}_network" "$n")" "$(wt_node_get_plain "${p}_headtype_kcp" "$n")" "$(wt_node_get_plain "${p}_kcp_seed" "$n")" "$(wt_node_get_plain "${p}_flow" "$n")" "$(wt_node_get_plain "${p}_network_security" "$n")" >/dev/null
+}
+
 wt_build_nodes_index() {
 	local jq_bin=""
 	local json_files=""
@@ -1953,7 +1960,7 @@ wt_build_nodes_index() {
 		jq_bin=$(fss_pick_jq_bin)
 		if [ -n "${jq_bin}" ];then
 			json_files=$(find "${WT_NODE_CACHE_DIR}" -name "*.json" | sort -t "/" -nk5)
-			[ -n "${json_files}" ] && "${jq_bin}" -r '
+			[ -n "${json_files}" ] && "${jq_bin}" -r "${FSS_XRAY_RETIRED_JQ}"'
 				[
 					(input_filename | split("/")[-1] | rtrimstr(".json")),
 					(
@@ -1962,7 +1969,7 @@ wt_build_nodes_index() {
 					),
 					((.ss_obfs // "") | tostring),
 					((.method // "") | tostring)
-				] | join("|")
+				] + (if retired_transport then ["retired"] else [] end) | join("|")
 			' ${json_files} 2>/dev/null > ${TMP2}/nodes_index.txt && {
 				sort -t "|" -nk1 ${TMP2}/nodes_index.txt -o ${TMP2}/nodes_index.txt
 				return 0
@@ -1974,11 +1981,13 @@ wt_build_nodes_index() {
 	fss_list_node_ids | while read node_id
 	do
 		[ -z "${node_id}" ] && continue
-		printf "%s|%02d|%s|%s\n" \
+		local type="$(wt_node_get type "${node_id}")" retired=""
+		case "$type" in 3|4) wt_retired_form "$node_id" "$type" && retired="|retired" ;; esac
+		printf "%s|%02d|%s|%s%s\n" \
 			"${node_id}" \
-			"$(wt_node_get type ${node_id})" \
+			"$type" \
 			"$(wt_node_get ss_obfs ${node_id})" \
-			"$(wt_node_get method ${node_id})" \
+			"$(wt_node_get method ${node_id})" "$retired" \
 			>>${TMP2}/nodes_index.txt
 	done
 	sort -t "|" -nk1 ${TMP2}/nodes_index.txt -o ${TMP2}/nodes_index.txt
@@ -1999,6 +2008,7 @@ wt_get_node_group_tag() {
 			return obfs_enable ? "00_02" : "00_01"
 		}
 		$1 == node_id {
+			if ($5 == "retired") { print "retired"; exit }
 			if ($2 == "00") {
 				print ss_tag($3, $4)
 			} else {
@@ -2225,7 +2235,7 @@ wt_collect_xray_like_ids_file() {
 
 	[ -n "${out_file}" ] || return 1
 	awk -F '|' '
-		$1 != "" && ($2 == "00" || $2 == "03" || $2 == "04" || $2 == "05" || $2 == "08") {
+		$1 != "" && $5 != "retired" && ($2 == "00" || $2 == "03" || $2 == "04" || $2 == "05" || $2 == "08") {
 			print $1
 		}
 	' "${TMP2}/nodes_index.txt" > "${out_file}"
@@ -2245,7 +2255,7 @@ wt_filter_supported_ids_file() {
 			}
 			next
 		}
-		want[$1] && ($2 == "00" || $2 == "03" || $2 == "04" || $2 == "05" || $2 == "08") {
+		want[$1] && $5 != "retired" && ($2 == "00" || $2 == "03" || $2 == "04" || $2 == "05" || $2 == "08") {
 			print $1
 		}
 	' "${src_file}" "${TMP2}/nodes_index.txt" | sort -u > "${out_file}"
@@ -2862,6 +2872,10 @@ wt_prepare_xray_group_runtime() {
 		wt_mark_failed_from_nodes_file "${valid_nodes_file}"
 		return 1
 	fi
+	if ! fss_xray_update_runtime_config "${json_dir}/01_outbounds.json"; then
+		wt_mark_failed_from_nodes_file "${valid_nodes_file}"
+		return 1
+	fi
 
 	printf '%s|%s|%s|%s\n' "${json_dir}" "${logs_dir}" "${valid_nodes_file}" "${valid_pairs_file}"
 	return 0
@@ -3111,7 +3125,7 @@ sort_nodes(){
 			return (tag == "00_01" || tag == "00_02" || tag == "00_04" || tag == "00_05" || tag == "03" || tag == "04" || tag == "05" || tag == "08")
 		}
 		$1 != "" && $2 != "" {
-			tag = resolve_tag($2, $3, $4)
+			tag = ($5 == "retired" ? "retired" : resolve_tag($2, $3, $4))
 			if (!(tag in group_path)) {
 				group_path[tag] = sprintf("%s/wt_%d_%s.txt", tmp2, ++group_count, tag)
 				group_order[group_count] = tag
@@ -3179,6 +3193,7 @@ test_nodes(){
 		local node_type=${node_type%%.*}
 
 		case $node_type in
+		retired) wt_mark_failed_from_nodes_file "$test_file" ;;
 		00_01|00_02|00_04|00_05|03|04|05|08)
 			if [ "${xray_group_done}" != "1" -a -s "${XRAY_GROUP_FILE}" ];then
 				test_xray_group ${XRAY_GROUP_NAME} xg
@@ -3257,8 +3272,8 @@ test_xray_group(){
 	xray_pid=$!
 
 	# make sure xray is runing, otherwise output error
-	wait_local_port "${first_port}" 30 100000 || wait_program2 wt-xray "${logs_dir}/log.txt" started
-	if ! pidof wt-xray >/dev/null 2>&1;then
+	# Preserve the startup budget for a large group; verify the actual listener throughout.
+	if ! wait_local_port "${first_port}" 70 100000; then
 		wt_mark_failed_from_nodes_file "${valid_nodes_file}"
 		wt_cleanup_xray_group_runtime "${xray_pid}"
 		return 0
@@ -3268,7 +3283,6 @@ test_xray_group(){
 		wt_set_batch_state_from_file "${valid_nodes_file}" "queued..." ""
 	fi
 
-	wt_log_test_method "Xray 多节点共用实例 + webtest-tool HTTP 探测" "${valid_nodes_file}"
 	if wt_try_webtest_tool_batch "${valid_pairs_file}" "${mark}"; then
 		wt_cleanup_xray_group_runtime "${xray_pid}"
 		return 0
@@ -3351,7 +3365,6 @@ test_07_sr(){
 	done < "${file_path}"
 	[ -s "${targets_file}" ] || return 0
 	wt_set_batch_state_from_file "${valid_nodes_file}" "booting..." ""
-	wt_log_test_method "SSR 独立代理进程 + webtest-tool HTTP 探测" "${valid_nodes_file}"
 	if wt_try_webtest_tool_targets_batch "${targets_file}" "${mark}" "${max_threads}"; then
 		killall wt-rss-local >/dev/null 2>&1
 		rm -rf "${hooks_dir}" ${TMP2}/wt-rss-local
@@ -3373,7 +3386,7 @@ test_11_nv(){
 	local start_script=""
 	local stop_script=""
 	local socks5_port=""
-	local proxy_uri=""
+	local config_file=""
 	local valid_nodes_file="${TMP2}/targets_nv.nodes"
 
 	case "${file}" in
@@ -3393,7 +3406,7 @@ test_11_nv(){
 	# alisa binary
 	ln -sf /koolshare/bin/naive ${TMP2}/wt-naive
 	killall wt-naive >/dev/null 2>&1
-	wt_prepare_protocol_targets_workspace "${targets_file}" "${valid_nodes_file}" "${hooks_dir}" || return 1
+	(umask 077; wt_prepare_protocol_targets_workspace "${targets_file}" "${valid_nodes_file}" "${hooks_dir}") || return 1
 
 	while read -r nu
 	do
@@ -3407,13 +3420,20 @@ test_11_nv(){
 		pid_file="${TMP2}/pids/naive_${nu}.pid"
 		start_script="${hooks_dir}/${nu}.start.sh"
 		stop_script="${hooks_dir}/${nu}.stop.sh"
-		proxy_uri="$(wt_node_get naive_prot ${nu})://$(wt_node_get naive_user ${nu}):$(wt_node_get naive_pass ${nu} | base64_decode)@$(wt_node_get naive_server ${nu}):$(wt_node_get naive_port ${nu})"
-		wt_write_pid_hook_scripts "${start_script}" "${stop_script}" "${pid_file}" "\"${TMP2}/wt-naive\" --listen=socks://127.0.0.1:${socks5_port} --proxy='${proxy_uri}'" || continue
+		config_file="${hooks_dir}/${nu}.json"
+		if ! (umask 077; fss_naive_client_config "$(wt_node_get_plain naive_prot "$nu")" "$(wt_node_get_plain naive_server "$nu")" \
+			"$(wt_node_get_plain naive_port "$nu")" "$(wt_node_get_plain naive_user "$nu")" "$(wt_node_get_plain naive_pass "$nu")" \
+			"socks://127.0.0.1:${socks5_port}" > "$config_file"); then
+			rm -f "$config_file"
+			echo "Naïve 节点 ${nu} 配置无效，请检查服务器、端口及凭据；HTTP Basic 用户名不能含冒号。" >> "${TMP2}/webtest_log.txt"
+			wt_mark_failed_result "$nu"
+			continue
+		fi
+		wt_write_pid_hook_scripts "${start_script}" "${stop_script}" "${pid_file}" "\"${TMP2}/wt-naive\" \"${config_file}\"" || continue
 		wt_append_protocol_target_row "${targets_file}" "${valid_nodes_file}" "${nu}" "${socks5_port}" "${start_script}" "${stop_script}" "${socks5_port}" "5000" || continue
 	done < "${file_path}"
 	[ -s "${targets_file}" ] || return 0
 	wt_set_batch_state_from_file "${valid_nodes_file}" "booting..." ""
-	wt_log_test_method "NaiveProxy 独立代理进程 + webtest-tool HTTP 探测" "${valid_nodes_file}"
 	if wt_try_webtest_tool_targets_batch "${targets_file}" "nv" "${max_threads}"; then
 		killall wt-naive >/dev/null 2>&1
 		rm -rf ${TMP2}/wt-naive "${hooks_dir}"
@@ -3437,7 +3457,9 @@ test_12_tc(){
 	local socks5_port=""
 	local new_addr=""
 	local tuic_json_file=""
+	local config_mode="modern"
 	local valid_nodes_file="${TMP2}/targets_tc.nodes"
+	local launch_cmd ca_file
 
 	case "${file}" in
 	/*)
@@ -3455,6 +3477,7 @@ test_12_tc(){
 
 	# alisa binary
 	ln -sf /koolshare/bin/tuic-client ${TMP2}/wt-tuic
+	fss_tuic_client_uses_legacy_config && config_mode="legacy"
 	killall wt-tuic >/dev/null 2>&1
 	wt_prepare_protocol_targets_workspace "${targets_file}" "${valid_nodes_file}" "${hooks_dir}" || return 1
 
@@ -3469,7 +3492,7 @@ test_12_tc(){
 		}
 		new_addr="127.0.0.1:${socks5_port}"
 		tuic_json_file="${TMP2}/conf/tuic-${socks5_port}.json"
-		wt_build_tuic_runtime_json "${nu}" "${new_addr}" "${tuic_json_file}" || {
+		wt_build_tuic_runtime_json "${nu}" "${new_addr}" "${tuic_json_file}" "${config_mode}" || {
 			echo -en "${nu}>failed\n" >>${TMP2}/results/${nu}.txt
 			wt_append_webtest_file "${TMP2}/results/${nu}.txt"
 			continue
@@ -3477,12 +3500,15 @@ test_12_tc(){
 		pid_file="${TMP2}/pids/tuic_${nu}.pid"
 		start_script="${hooks_dir}/${nu}.start.sh"
 		stop_script="${hooks_dir}/${nu}.stop.sh"
-		wt_write_pid_hook_scripts "${start_script}" "${stop_script}" "${pid_file}" "\"${TMP2}/wt-tuic\" -c \"${tuic_json_file}\"" || continue
+		launch_cmd="\"${TMP2}/wt-tuic\" -c \"${tuic_json_file}\""
+		if ca_file=$(fss_tuic_quiche_ca_file "${tuic_json_file}"); then
+			launch_cmd="env SSL_CERT_FILE=\"${ca_file}\" ${launch_cmd}"
+		fi
+		wt_write_pid_hook_scripts "${start_script}" "${stop_script}" "${pid_file}" "${launch_cmd}" || continue
 		wt_append_protocol_target_row "${targets_file}" "${valid_nodes_file}" "${nu}" "${socks5_port}" "${start_script}" "${stop_script}" "${socks5_port}" "5000" || continue
 	done < "${file_path}"
 	[ -s "${targets_file}" ] || return 0
 	wt_set_batch_state_from_file "${valid_nodes_file}" "booting..." ""
-	wt_log_test_method "TUIC 独立代理进程 + webtest-tool HTTP 探测" "${valid_nodes_file}"
 	if wt_try_webtest_tool_targets_batch "${targets_file}" "tc" "${max_threads}"; then
 		killall wt-tuic >/dev/null 2>&1
 		rm -rf ${TMP2}/wt-tuic "${hooks_dir}"
@@ -3511,12 +3537,10 @@ test_13_at(){
 	local anytls_port=""
 	local anytls_pass=""
 	local anytls_sni=""
-	local anytls_ai=""
+	local anytls_ai="" extra_args=""
 	local sni_arg=""
-	local zig_sni_arg=""
+	local verify_arg=""
 	local pass_file=""
-	local verify_arg="--verify"
-	local anytls_go_help=""
 
 	case "${file}" in
 	/*)
@@ -3539,6 +3563,7 @@ test_13_at(){
 		anytls_port=$(wt_node_get_plain anytls_port "${nu}")
 		anytls_pass=$(wt_node_get_plain anytls_pass "${nu}")
 		anytls_sni=$(wt_node_get_plain anytls_sni "${nu}")
+		extra_args=$(wt_anytls_extra_args "${nu}") || { wt_mark_failed_result "${nu}"; continue; }
 		anytls_ai=$(wt_node_get_plain anytls_ai "${nu}")
 		[ -n "${anytls_server}" -a -n "${anytls_pass}" ] || {
 			wt_mark_failed_result "${nu}"
@@ -3551,35 +3576,23 @@ test_13_at(){
 			continue
 		}
 		server_addr="$(wt_anytls_hostport "${anytls_server}" "${anytls_port}")"
-		pass_file="${TMP2}/anytls_${nu}.pass"
+		pass_file="${TMP2}/conf/${nu}_anytls.pass"
 		printf '%s' "${anytls_pass}" > "${pass_file}"
-		chmod 600 "${pass_file}"
-		verify_arg="--verify"
-		[ "${anytls_ai}" = "1" ] && verify_arg="--insecure"
 		sni_arg=""
 		[ -n "${anytls_sni}" ] && sni_arg=" -sni $(wt_shell_quote "${anytls_sni}")"
+		if [ "${anytls_ai}" = "1" ]; then
+			verify_arg=" --insecure"
+		else
+			verify_arg=" --verify"
+		fi
 		pid_file="${TMP2}/pids/anytls_${nu}.pid"
 		start_script="${hooks_dir}/${nu}.start.sh"
 		stop_script="${hooks_dir}/${nu}.stop.sh"
-		if [ -s "/koolshare/bin/anytls-zig" ]; then
-			anytls_go_help="$(/koolshare/bin/anytls-zig --help 2>&1)"
-		fi
-		if printf '%s' "${anytls_go_help}" | grep -q "Server address or anytls:// link"; then
-			wt_write_pid_hook_scripts "${start_script}" "${stop_script}" "${pid_file}" "\"/koolshare/bin/anytls-zig\" -server $(wt_shell_quote "${server_addr}") --password-file $(wt_shell_quote "${pass_file}") -l $(wt_shell_quote "127.0.0.1:${socks5_port}")${sni_arg} ${verify_arg}" || continue
-		else
-			if [ ! -s "/koolshare/bin/anytls-zig.bak" ]; then
-				wt_mark_failed_result "${nu}"
-				continue
-			fi
-			zig_sni_arg=""
-			[ -n "${anytls_sni}" ] && zig_sni_arg=" -sni $(wt_shell_quote "${anytls_sni}")"
-			wt_write_pid_hook_scripts "${start_script}" "${stop_script}" "${pid_file}" "\"/koolshare/bin/anytls-zig.bak\" -server $(wt_shell_quote "${server_addr}") --password-file $(wt_shell_quote "${pass_file}") -l $(wt_shell_quote "127.0.0.1:${socks5_port}")${zig_sni_arg} ${verify_arg}" || continue
-		fi
+		wt_write_pid_hook_scripts "${start_script}" "${stop_script}" "${pid_file}" "\"/koolshare/bin/anytls-zig\" -server $(wt_shell_quote "${server_addr}") --password-file $(wt_shell_quote "${pass_file}") -l $(wt_shell_quote "127.0.0.1:${socks5_port}")${sni_arg}${verify_arg}${extra_args}" || continue
 		wt_append_protocol_target_row "${targets_file}" "${valid_nodes_file}" "${nu}" "${socks5_port}" "${start_script}" "${stop_script}" "${socks5_port}" "5000" || continue
 	done < "${file_path}"
 	[ -s "${targets_file}" ] || return 0
 	wt_set_batch_state_from_file "${valid_nodes_file}" "booting..." ""
-	wt_log_test_method "AnyTLS 独立代理进程 + webtest-tool HTTP 探测" "${valid_nodes_file}"
 	if wt_try_webtest_tool_targets_batch "${targets_file}" "${mark}" "${max_threads}"; then
 		rm -rf "${hooks_dir}"
 		return 0
@@ -3729,12 +3742,15 @@ creat_hy2_yaml(){
 		EOF
 	fi
 
+	local interval
+	interval=$(wt_node_get hy2_hop_interval "${nu}")
+	interval=$(fss_hy2_hop_seconds "${interval:-30}") || return 1
 	local socks5_port=$(wt_get_reserved_port)
 	echo "export socks5_port_${nu}=${socks5_port}" >> ${TMP2}/socsk5_ports.txt
 	cat >> ${TMP2}/conf_${mark}/${nu}.yaml <<-EOF
 		transport:
 		  udp:
-		    hopInterval: 30s
+		    hopInterval: ${interval}s
 		
 		socks5:
 		  listen: 127.0.0.1:${socks5_port}
@@ -3779,6 +3795,7 @@ single_test_node(){
 	local single_file="wt_single_${test_node}.txt"
 	echo "${test_node}" > ${TMP2}/${single_file}
 	local node_type=$(wt_node_get type ${test_node})
+	case "$node_type" in 3|4) wt_retired_form "$test_node" "$node_type" && node_type=retired ;; esac
 	case ${node_type} in
 	0|3|4|5|8)
 		test_xray_group ${single_file} xg
@@ -3872,7 +3889,7 @@ warm_webtest_cache() {
 	end_ts=$(date +%s)
 	duration=$((end_ts - start_ts))
 	if [ "${scanned}" = "0" ]; then
-		wt_cache_log "ℹ️Xray 节点配置缓存预热：当前没有 Xray 类节点，本步骤跳过；其他协议仍按各自测速流程执行。"
+		wt_cache_log "ℹ️测速配置缓存预热：未发现可由 xray 批量测速的节点，跳过。"
 	elif [ "${ret}" != "0" ]; then
 		wt_cache_log "⚠️测速配置缓存预热失败：目标 ${scanned} 个 xray 类节点，耗时 ${duration}s。"
 	elif wt_webtest_cache_is_globally_fresh "${ids_file}"; then
@@ -3932,20 +3949,15 @@ _get_server_ip() {
 	return 1
 }
 
-wt_json_escape_simple() {
-	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-}
-
 wt_build_tuic_runtime_json() {
 	local node_id="$1"
 	local local_addr="$2"
 	local out_file="$3"
+	local config_mode="$4"
 	local raw_json=""
 	local relay_server_raw=""
 	local relay_host=""
 	local relay_ip=""
-	local escaped_local_addr=""
-	local escaped_relay_ip=""
 
 	[ -n "${node_id}" ] || return 1
 	[ -n "${local_addr}" ] || return 1
@@ -3953,10 +3965,7 @@ wt_build_tuic_runtime_json() {
 
 	raw_json=$(wt_node_get tuic_json "${node_id}" | base64_decode 2>/dev/null)
 	[ -n "${raw_json}" ] || return 1
-	raw_json=$(printf '%s' "${raw_json}" | tr -d '\r\n')
-	[ -n "${raw_json}" ] || return 1
-
-	relay_server_raw=$(printf '%s' "${raw_json}" | sed -n 's/.*"relay"[[:space:]]*:[[:space:]]*{[^}]*"server"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+	relay_server_raw=$(printf '%s' "${raw_json}" | run jq -er '.server // .relay.server') || return 1
 	{
 		read -r relay_host
 		read -r _
@@ -3965,19 +3974,7 @@ wt_build_tuic_runtime_json() {
 	EOF
 	relay_ip=$(_get_server_ip "${relay_host}")
 
-	raw_json=$(printf '%s' "${raw_json}" | sed 's/,"local"[[:space:]]*:[[:space:]]*{[^}]*}//; s/"local"[[:space:]]*:[[:space:]]*{[^}]*},//')
-	raw_json=$(printf '%s' "${raw_json}" | sed 's/,"ip"[[:space:]]*:[[:space:]]*"[^"]*"//; s/"ip"[[:space:]]*:[[:space:]]*"[^"]*",//')
-	raw_json=$(printf '%s' "${raw_json}" | sed 's/,"startup_mode"[[:space:]]*:[[:space:]]*"[^"]*"//; s/"startup_mode"[[:space:]]*:[[:space:]]*"[^"]*",//')
-
-	if [ -n "${relay_ip}" ]; then
-		escaped_relay_ip=$(wt_json_escape_simple "${relay_ip}")
-		raw_json=$(printf '%s' "${raw_json}" | sed '0,/"server"[[:space:]]*:[[:space:]]*"[^"]*"/s//&,"ip":"'"${escaped_relay_ip}"'"/')
-	fi
-
-	escaped_local_addr=$(wt_json_escape_simple "${local_addr}")
-	raw_json=$(printf '%s' "${raw_json}" | sed '0,/"relay"[[:space:]]*:[[:space:]]*{/s//&"startup_mode":"eager",/')
-	raw_json=$(printf '%s' "${raw_json}" | sed 's/}[[:space:]]*$/,"local":{"server":"'"${escaped_local_addr}"'"}}/')
-	printf '%s' "${raw_json}" > "${out_file}"
+	(umask 077; printf '%s' "${raw_json}" | fss_build_tuic_runtime_json "${local_addr}" "${relay_ip}" "${config_mode}" "" >"${out_file}")
 }
 
 wait_program(){
@@ -3995,49 +3992,15 @@ wait_program(){
 	usleep 500000
 }
 
-wait_program2(){
-	local BINNAME=$1
-	local LOGFILE=$2
-	local CONTENT=$3
-	local MATCH
-	local PID1
-	# wait for 4s
-	local i=16
-	# until [ -n "${PID1}" ]; do
-	# 	usleep 250000
-	# 	i=$(($i - 1))
-	# 	PID1=$(pidof ${BINNAME})
-	# 	if [ "$i" -lt 1 ]; then
-	# 		return 1
-	# 	fi
-	# done
-	
-	until [ -n "${MATCH}" ]; do
-		usleep 250000
-		i=$(($i - 1))
-		local MATCH=$(cat $LOGFILE 2>/dev/null | grep -w $CONTENT)
-		if [ "$i" -lt 1 ]; then
-			return 1
-		fi
-	done
-	return 0
-}
-
 wait_local_port(){
-	local PORT="$1"
-	local RETRIES="${2:-20}"
-	local INTERVAL_US="${3:-100000}"
-	local MATCH=""
-
-	[ -n "${PORT}" ] || return 1
-	until [ -n "${MATCH}" ]; do
-		MATCH=$(netstat -nl 2>/dev/null | awk '{print $4}' | grep -E "[:\\.]${PORT}\$" | head -n1)
-		[ -n "${MATCH}" ] && return 0
-		RETRIES=$((RETRIES - 1))
-		[ "${RETRIES}" -lt 1 ] && return 1
-		usleep "${INTERVAL_US}"
+	local port="$1" retries="${2:-20}" interval="${3:-100000}"
+	[ -n "$port" ] || return 1
+	while [ "$retries" -gt 0 ]; do
+		fss_named_listener tcp "$port" wt-xray >/dev/null && return 0
+		retries=$((retries-1))
+		usleep "$interval"
 	done
-	return 0
+	return 1
 }
 
 get_path_empty() {
@@ -4332,16 +4295,16 @@ else
 	WEBTEST_ACTION_ARG="$2"
 fi
 
-case $1 in
-2)
+case "$#:$1" in
+1:2)
 	# start webtest by cron
 	clean_webtest
 	start_webtest
 	;;
-3)
+1:3)
 	set_latency_job
 	;;
-schedule_warm)
+1:schedule_warm)
 	mkdir -p /tmp/upload >/dev/null 2>&1
 	if wt_has_active_test_runner "$$"; then
 		wt_http_response "ok"
@@ -4353,7 +4316,7 @@ schedule_warm)
 	wt_http_response "ok"
 	exit 0
 	;;
-schedule_node_direct_refresh)
+1:schedule_node_direct_refresh)
 	mkdir -p /tmp/upload >/dev/null 2>&1
 	if wt_has_active_test_runner "$$"; then
 		wt_http_response "ok"
@@ -4364,26 +4327,6 @@ schedule_node_direct_refresh)
 	fi
 	wt_http_response "ok"
 	exit 0
-	;;
-warm_cache)
-	warm_webtest_cache
-	exit $?
-	;;
-ensure_cache_ids_file)
-	shift
-	ensure_webtest_cache_nodes_file="$1"
-	[ -n "${ensure_webtest_cache_nodes_file}" ] || exit 1
-	WT_CACHE_LOGGING=0
-	LINUX_VER=$(uname -r|awk -F"." '{print $1$2}')
-	TMP2=/tmp/fancyss_webtest_cachework
-	mkdir -p "${TMP2}"
-	rm -rf "${TMP2}/node_cache" "${TMP2}/node_env" "${TMP2}/nodes_index.txt"
-	wt_ensure_webtest_cache_nodes_file "${ensure_webtest_cache_nodes_file}"
-	exit $?
-	;;
-node_direct_refresh)
-	refresh_node_direct_after_schema2_change
-	exit $?
 	;;
 esac
 

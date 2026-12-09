@@ -9,6 +9,8 @@
 
 export KSROOT=/koolshare
 source $KSROOT/scripts/base.sh
+. "$KSROOT/scripts/ss_listeners.sh"
+. "$KSROOT/scripts/ss_wan.sh"
 source $KSROOT/scripts/ss_node_common.sh
 FSS_SHUNT_LIB_LOADED=0
 fss_require_shunt_lib() {
@@ -60,7 +62,7 @@ unset MINOR
 unset SHLVL
 unset TERM
 
-alias echo_date='echo 【$(TZ=UTC-8 date -R +%Y%m%d\ %X)】:'
+. "$KSROOT/scripts/ss_log.sh"
 
 get_runtime_proxy_mode() {
 	local mode="${ss_basic_mode}"
@@ -83,43 +85,7 @@ get_fancyss_default_curl() {
 	echo "http://connectivitycheck.platform.hicloud.com/generate_204"
 }
 
-get_pkg_meta_from_file() {
-	local file_path="$1"
-	local field="$2"
-	[ -f "${file_path}" ] || return 1
-	tr -d '\r' < "${file_path}" | grep -Eo "PKG_${field}=.+" | awk -F "=" '{print $2}' | sed 's/"//g' | sed -n '1p'
-}
-
-get_pkg_meta() {
-	local field="$1"
-	local dbus_key="ss_basic_pkg_$(echo "${field}" | tr 'A-Z' 'a-z')"
-	local value=""
-	value="$(dbus get "${dbus_key}")"
-	if [ -z "${value}" ];then
-		value="$(get_pkg_meta_from_file /koolshare/webs/Module_shadowsocks.asp "${field}")"
-	fi
-	echo "${value}"
-}
-
-get_pkg_name() {
-	get_pkg_meta "NAME"
-}
-
-get_pkg_arch() {
-	get_pkg_meta "ARCH"
-}
-
-get_pkg_type() {
-	get_pkg_meta "TYPE"
-}
-
-get_pkg_exta() {
-	get_pkg_meta "EXTA"
-}
-
-get_pkg_full_name() {
-	echo "$(get_pkg_name)_$(get_pkg_arch)_$(get_pkg_type)$(get_pkg_exta)"
-}
+. "$KSROOT/scripts/ss_pkg_meta.sh"
 
 FSS_BASE_DNS_LIB_LOADED=0
 fss_require_base_dns() {
@@ -148,8 +114,8 @@ fss_base_load_current_node_env() {
 	else
 		cur_node=$(fss_get_current_node_id)
 	fi
-	base_1="name type mode server port method password ss_obfs ss_obfs_host rss_protocol rss_protocol_param rss_obfs rss_obfs_param v2ray_uuid v2ray_alterid v2ray_security v2ray_network v2ray_headtype_tcp v2ray_headtype_kcp v2ray_headtype_quic v2ray_grpc_mode v2ray_grpc_authority v2ray_network_path v2ray_network_host v2ray_kcp_seed v2ray_network_security v2ray_network_security_ai v2ray_network_security_sni v2ray_mux_concurrency v2ray_json xray_uuid xray_encryption xray_flow xray_network xray_headtype_tcp xray_headtype_kcp xray_headtype_quic xray_grpc_mode xray_grpc_authority xray_xhttp_mode xray_network_path xray_network_host xray_kcp_seed xray_network_security xray_network_security_ai xray_network_security_sni xray_pcs xray_vcn xray_svn xray_fingerprint xray_show xray_publickey xray_shortid xray_spiderx xray_prot xray_alterid xray_json tuic_json"
-	base_2="v2ray_use_json v2ray_mux_enable v2ray_network_security_alpn_h2 v2ray_network_security_alpn_http xray_use_json xray_network_security_alpn_h2 xray_network_security_alpn_http trojan_ai trojan_uuid trojan_sni trojan_pcs trojan_vcn trojan_tfo trojan_plugin trojan_obfs trojan_obfshost trojan_obfsuri naive_prot naive_server naive_port naive_user naive_pass hy2_server hy2_port hy2_pass hy2_up hy2_dl hy2_obfs hy2_obfs_pass hy2_sni hy2_pcs hy2_vcn hy2_svn hy2_ai hy2_tfo hy2_cg anytls_server anytls_port anytls_pass anytls_sni anytls_ai"
+	base_1="name type mode server port method password ss_obfs ss_obfs_host rss_protocol rss_protocol_param rss_obfs rss_obfs_param v2ray_uuid v2ray_alterid v2ray_security v2ray_network v2ray_headtype_tcp v2ray_headtype_kcp v2ray_headtype_quic v2ray_grpc_mode v2ray_grpc_authority v2ray_network_path v2ray_network_host v2ray_kcp_seed v2ray_network_security v2ray_network_security_ai v2ray_network_security_sni v2ray_mux_concurrency v2ray_json xray_uuid xray_encryption xray_flow xray_network xray_headtype_tcp xray_headtype_kcp xray_headtype_quic xray_grpc_mode xray_grpc_authority xray_xhttp_mode xray_xhttp_extra xray_fm xray_network_path xray_network_host xray_kcp_seed xray_network_security xray_network_security_ai xray_network_security_sni xray_pcs xray_vcn xray_svn xray_fingerprint xray_show xray_publickey xray_shortid xray_spiderx xray_prot xray_alterid xray_json tuic_json"
+	base_2="v2ray_use_json v2ray_mux_enable v2ray_network_security_alpn_h2 v2ray_network_security_alpn_http xray_use_json xray_network_security_alpn_h2 xray_network_security_alpn_http trojan_ai trojan_uuid trojan_sni trojan_pcs trojan_vcn trojan_tfo trojan_plugin trojan_obfs trojan_obfshost trojan_obfsuri naive_prot naive_server naive_port naive_user naive_pass hy2_server hy2_port hy2_hop_interval hy2_pass hy2_up hy2_dl hy2_obfs hy2_obfs_pass hy2_sni hy2_pcs hy2_vcn hy2_svn hy2_ai hy2_tfo hy2_cg anytls_server anytls_port anytls_pass anytls_sni anytls_ai anytls_no_reuse anytls_dial_timeout anytls_idle_check anytls_idle_timeout anytls_min_idle"
 	fss_export_current_node_env "${cur_node}" ${base_1} ${base_2}
 	ssconf_basic_node=${cur_node}
 	export ss_basic_mode="${FSS_GLOBAL_BASIC_MODE}"
@@ -238,7 +204,7 @@ resolve_acl_default_ports_raw() {
 	if is_legacy_acl_default_follow_profile;then
 		echo "22,80,443,8080,8443"
 	else
-		echo "${ss_acl_default_ports}"
+		echo "${ss_acl_default_ports:-${ss_acl_default_port}}"
 	fi
 }
 
@@ -265,14 +231,27 @@ resolve_acl_ports() {
 	fi
 }
 
-cleanup_acl_rule() {
-	local acl="$1"
-	local field=""
-	for field in ip mac name mode port udp quic
-	do
-		dbus remove ss_acl_${field}_${acl}
-		unset ss_acl_${field}_${acl}
+clear_acl_fields() {
+	local suffix="$1" field key present
+	for field in ip mac name port udp quic mode; do
+		key=ss_acl_${field}${suffix}
+		eval "present=\${$key+x}"
+		[ "$present" = x ] || continue
+		dbus remove "$key" || return 1
+		unset "$key"
 	done
+	return 0
+}
+
+cleanup_acl_rule() {
+	local acl="$1" field key value
+	# A row may have been completed since the settings were loaded.
+	for field in ip mode port; do
+		key=ss_acl_${field}_${acl}
+		eval "value=\${$key}"
+		[ "$(dbus get "$key")" = "$value" ] || return 0
+	done
+	clear_acl_fields "_$acl"
 }
 
 get_acl_host_ip() {
@@ -299,7 +278,7 @@ acl_is_cidr_rule() {
 }
 
 is_valid_acl_mac() {
-	echo "$1" | grep -Eiq '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
+	[ "$1" != 00:00:00:00:00:00 ] && echo "$1" | grep -Eiq '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
 }
 
 normalize_acl_mac() {
@@ -310,41 +289,43 @@ normalize_acl_mac() {
 }
 
 get_arp_mac_by_ip() {
-	local host_ip="$(get_acl_host_ip "$1")"
-	local acl_mac=""
-	acl_mac=$(arp -n 2>/dev/null | awk -v target="(${host_ip})" '$2 == target {print $4; exit}')
-	if [ -z "${acl_mac}" ]; then
-		acl_mac=$(ip neigh show 2>/dev/null | awk -v target="${host_ip}" '$1 == target {for (i = 1; i <= NF; i++) if ($i == "lladdr") {print $(i + 1); exit}}')
+	local host_ip="$(get_acl_host_ip "$1")" acl_mac
+	acl_mac=$(arp -n 2>/dev/null | awk -v target="($host_ip)" '$2 == target {print $4; exit}')
+	acl_mac=$(normalize_acl_mac "$acl_mac")
+	if [ -z "$acl_mac" ]; then
+		acl_mac=$(ip neigh show 2>/dev/null | awk -v target="$host_ip" '$1==target && $NF!="FAILED" && $NF!="INCOMPLETE" {for (i=1;i<NF;i++) if ($i=="lladdr") {print $(i+1); exit}}')
+		acl_mac=$(normalize_acl_mac "$acl_mac")
 	fi
-	normalize_acl_mac "${acl_mac}"
+	[ -n "$acl_mac" ] && printf '%s\n' "$acl_mac"
 }
 
 resolve_acl_mac() {
-	local acl="$1"
-	local acl_ip=""
-	local acl_mac=""
+	local acl="$1" acl_ip acl_mac saved
+	case "$acl" in ''|*[!0-9]*) return 1 ;; esac
 	eval acl_ip=\$ss_acl_ip_${acl}
+	[ -n "$acl_ip" ] && ! acl_is_cidr_rule "$acl_ip" || return 1
 	eval acl_mac=\$ss_acl_mac_${acl}
+	saved=$(normalize_acl_mac "$acl_mac")
+	if [ -n "$saved" ]; then printf '%s\n' "$saved"; return 0; fi
 
-	acl_mac=$(normalize_acl_mac "${acl_mac}")
-	if acl_is_cidr_rule "${acl_ip}"; then
-		[ -n "${acl_mac}" ] && dbus remove ss_acl_mac_${acl}
-		return 1
-	fi
-
-	if [ -z "${acl_mac}" ]; then
-		acl_mac=$(get_arp_mac_by_ip "${acl_ip}")
-	fi
-
-	if [ -n "${acl_mac}" ]; then
-		dbus set ss_acl_mac_${acl}=${acl_mac}
-		eval ss_acl_mac_${acl}="${acl_mac}"
-		echo "${acl_mac}"
-		return 0
-	fi
-
-	dbus remove ss_acl_mac_${acl}
-	return 1
+	# Subshell callers may still hold a snapshot from before the first learn.
+	[ "$(dbus get "ss_acl_ip_$acl")" = "$acl_ip" ] || return 1
+	saved=$(normalize_acl_mac "$(dbus get "ss_acl_mac_$acl")")
+	if [ -n "$saved" ]; then printf '%s\n' "$saved"; return 0; fi
+	acl_mac=$(get_arp_mac_by_ip "$acl_ip") || return 1
+	[ -n "$acl_mac" ] || return 1
+	(
+		umask 077
+		exec 9>/var/lock/fancyss-acl-mac.lock
+		flock -x 9 || exit 1
+		[ "$(dbus get "ss_acl_ip_$acl")" = "$acl_ip" ] || exit 1
+		saved=$(normalize_acl_mac "$(dbus get "ss_acl_mac_$acl")")
+		if [ -z "$saved" ]; then
+			dbus set "ss_acl_mac_$acl=$acl_mac" || exit 1
+			saved=$acl_mac
+		fi
+		printf '%s\n' "$saved"
+	)
 }
 
 is_valid_acl_source() {
@@ -432,22 +413,39 @@ is_acl_rule_complete() {
 	return 0
 }
 
-get_acl_rule_indexes() {
-	local all_acl_nu=$(dbus list ss_acl_mode_ | cut -d "=" -f 1 | cut -d "_" -f 4 | sort -n)
-	local valid_acl_nu=""
-	local acl=""
-	for acl in ${all_acl_nu}
-	do
-		if is_acl_rule_complete "${acl}";then
-			resolve_acl_mac "${acl}" >/dev/null 2>&1
-			valid_acl_nu="${valid_acl_nu} ${acl}"
-		else
-			cleanup_acl_rule "${acl}"
-		fi
-	done
-	echo ${valid_acl_nu}
+list_acl_rule_indexes() {
+	dbus list ss_acl_mode_ | awk -F= '$1 ~ /^ss_acl_mode_[0-9]+$/ {sub(/^ss_acl_mode_/,"",$1); print $1}' | sort -n
 }
 
+get_acl_rule_indexes() {
+	local acl valid=""
+	for acl in $(list_acl_rule_indexes); do
+		is_acl_rule_complete "$acl" && valid="${valid} ${acl}"
+	done
+	echo ${valid}
+}
+
+# Run only when applying the rules. Loading a status or diagnostic script
+# must not delete incomplete rows or migrate stored settings.
+prepare_acl_rules() {
+	local acl acl_ip stored
+	clear_acl_fields "" || return 1
+	fss_cleanup_acl_default_port_keys >/dev/null 2>&1 || :
+	for acl in $(list_acl_rule_indexes); do
+		if ! is_acl_rule_complete "$acl"; then
+			cleanup_acl_rule "$acl" || return 1
+			continue
+		fi
+		resolve_acl_mac "$acl" >/dev/null && continue
+		eval acl_ip=\$ss_acl_ip_${acl}
+		stored=$(dbus get "ss_acl_mac_$acl")
+		[ -n "$stored" ] && [ "$(dbus get "ss_acl_ip_$acl")" = "$acl_ip" ] || continue
+		if acl_is_cidr_rule "$acl_ip" || ! is_valid_acl_mac "$stored"; then dbus remove "ss_acl_mac_$acl"; fi
+	done
+	return 0
+}
+
+if [ "${FSS_BASE_SKIP_ACL_INIT:-0}" != "1" ]; then
 acl_nu=$(get_acl_rule_indexes)
 if [ -n "${acl_nu}" ];then
 	default_mode=$(resolve_acl_default_mode 1)
@@ -479,7 +477,7 @@ if [ "${ss_basic_type}" == "6" ];then
 	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ]; then
 		ss_basic_password="${ss_basic_naive_pass}"
 	else
-		ss_basic_password=$(echo ${ss_basic_naive_pass} | base64_decode)
+		ss_basic_password=$(printf '%s' "${ss_basic_naive_pass}" | base64_decode)
 	fi
 	ss_basic_server=${ss_basic_naive_server}
 elif [ "${ss_basic_type}" == "8" ];then
@@ -499,6 +497,7 @@ ss_basic_server_orig=${ss_basic_server}
 
 [ -z "$(dbus get ss_basic_furl)" ] && ss_basic_furl="$(get_fancyss_default_furl)"
 [ -z "$(dbus get ss_basic_curl)" ] && ss_basic_curl="$(get_fancyss_default_curl)"
+fi
 
 #----------------------------
 number_test(){
@@ -519,6 +518,127 @@ cmd() {
 
 run(){
 	env -i PATH=${PATH} "$@"
+}
+
+fss_xray_form_transport_issue(){
+	if [ "${5:-}" = xtls ]; then echo "旧 XTLS 已移除，请确认服务端的 TLS/REALITY 配置。"; return 0; fi
+	case "${4:-}" in ""|xtls-rprx-vision|xtls-rprx-vision-udp443) ;; *) echo "旧 VLESS 流控已移除，请确认服务端的 Vision 配置。"; return 0 ;; esac
+	case "$1" in
+	h2|h3|http) echo "Xray 已移除旧 HTTP 传输 $1，请向服务商确认 XHTTP stream-one 的路径和 TLS 设置。";;
+	quic) echo "Xray 已移除旧 QUIC 传输，请向服务商确认 XHTTP stream-one 和 HTTP/3 配置。";;
+	kcp) [ -n "$3" ] || [ "${2:-none}" != none ] || return 1
+		echo "新版 mKCP 忽略旧 seed/header，请与服务端对齐 FinalMask。";;
+	*) return 1 ;;
+	esac
+}
+
+# Add opaque provider objects after the generated defaults have been stripped of nulls.
+fss_xray_apply_form_objects(){
+	local file="$1" extra="$2" fm="$3" tmp="${1}.form.$$"
+	[ -n "$extra$fm" ] || return 0
+	if (umask 077; run jq -e --arg extra "$extra" --arg fm "$fm" '
+		def obj: fromjson | if type == "object" then . else error("expected JSON object") end;
+		def apply_options:
+			if .streamSettings.network == "xhttp" and $extra != "" then .streamSettings.xhttpSettings.extra = ($extra | obj) else . end
+			| if $fm != "" then .streamSettings.finalmask = ($fm | obj) else . end;
+		if has("outbounds") then .outbounds[0] |= apply_options else apply_options end
+	' "$file" > "$tmp") && mv -f "$tmp" "$file"; then return 0; fi
+	rm -f "$tmp"; return 1
+}
+
+fss_xray_update_runtime_config(){
+	local config_file="$1"
+	local temp_file="${config_file}.xray-compat.$$"
+	if (umask 077; run jq '
+		def update_hysteria:
+			.streamSettings.finalmask.quicParams.udpHop? as $hop
+			| if $hop == null then . else del(.streamSettings.finalmask.quicParams.udpHop) end
+			| ($hop.ports // "" | tostring) as $ports
+			| if $ports == "" then . else
+				if (.settings.port // 0) == 0 then
+					.settings.port = ($ports | split(",")[0] | split("-")[0] | tonumber)
+				else . end
+				| if (.streamSettings.finalmask.udp // [] | any(.type == "udphop")) then . else
+					.streamSettings.finalmask.udp = ([{
+						type: "udphop",
+						settings: {mode: "intervalLocal,intervalRemote", remotePorts: $ports, interval: ($hop.interval // 30)}
+					}] + (.streamSettings.finalmask.udp // []))
+				  end
+			  end;
+		.outbounds |= map(
+			if .protocol == "shadowsocks" then
+				del(.settings.uot, .settings.uotVersion, .settings.servers[]?.uot, .settings.servers[]?.uotVersion)
+			elif .protocol == "hysteria" then update_hysteria
+			else . end
+		)
+	' "${config_file}" >"${temp_file}") && mv -f "${temp_file}" "${config_file}"; then
+		return 0
+	fi
+	rm -f "${temp_file}"
+	return 1
+}
+
+# Build Naïve's client JSON from decoded credentials. Keep secrets out of command-line arguments.
+fss_naive_client_config(){
+	local scheme="$1" host="$2" port="${3:-443}" user="$4" password="$5" listen="$6"
+	case "$scheme" in https|quic) ;; *) return 1 ;; esac
+	case "$port" in ""|*[!0-9]*) return 1 ;; esac
+	[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || return 1
+	case "$host" in ""|*[@/?#]*|*[[:space:]]*) return 1 ;; \[*\]) ;; *:*) host="[$host]" ;; esac
+	# RFC 7617 reserves the first colon for the user/password boundary.
+	case "$user" in *:*|*[[:cntrl:]]*) return 1 ;; esac
+	case "$password" in *[[:cntrl:]]*) return 1 ;; esac
+	printf '%s\000%s' "$user" "$password" | run jq -Rsc \
+		--arg scheme "$scheme" --arg server "$host:$port" --arg listen "$listen" '
+		split("\u0000") as $auth
+		| {listen:$listen, proxy:($scheme + "://" + ($auth[0]|@uri) + ":" + ($auth[1]|@uri) + "@" + $server)}
+	'
+}
+
+fss_tuic_client_uses_legacy_config(){
+	case "$(run /koolshare/bin/tuic-client --version 2>/dev/null)" in
+	"tuic-client 1."*) return 0 ;;
+	esac
+	return 1
+}
+
+# BoringSSL on the router needs the firmware CA bundle when using Quiche.
+fss_tuic_quiche_ca_file(){
+	local bundle=/etc/ssl/certs/ca-certificates.crt
+	[ -s "$bundle" ] && [ -r "$bundle" ] || return 1
+	run jq -e '.backend.mode == "quiche"' "$1" >/dev/null 2>&1 || return 1
+	printf '%s' "$bundle"
+}
+
+fss_build_tuic_runtime_json(){
+	run jq -ce --arg listen "$1" --arg ip "$2" --arg config_mode "$3" --arg log_level "$4" '
+		select(type == "object" and ((.server // .relay.server) | type == "string" and length > 0))
+		| if $config_mode == "legacy" then
+			if .relay == null or has("server") or has("backend") or has("tls") then
+				error("TUIC native JSON, backend and tls sections require tuic-client 2.x")
+			else {relay,log_level} | with_entries(select(.value != null)) end
+		  elif has("relay") then
+			# Legacy nodes may include unrelated top-level metadata. Keep the 2.x
+			# connection overrides when both formats are present.
+			with_entries(select(.key as $key |
+				["relay","server","uuid","password","ip","ipstack_prefer","udp_relay_mode","zero_rtt_handshake",
+				 "timeout","heartbeat","gc_interval","gc_lifetime","proxy","reconnect","reconnect_initial_backoff",
+				 "reconnect_max_backoff","tls","backend","log_level"] | index($key) != null))
+		  else . end
+		| if has("relay") then
+			.relay |= del(.startup_mode,.lazy)
+			| if .relay.skip_cert_verify == "true" then .relay.skip_cert_verify = true
+			  elif .relay.skip_cert_verify == "false" then .relay.skip_cert_verify = false else . end
+		  else . end
+		| if .relay.ip? == "" then del(.relay.ip) else . end
+		| if .ip? == "" then del(.ip) else . end
+		| if (.ip // .relay.ip // "") == "" and $ip != "" then
+			if has("server") then .ip = $ip else .relay.ip = $ip end
+		  else . end
+		| .local = {server:$listen}
+		| if $log_level != "" then .log_level = $log_level else . end
+		| if $config_mode == "legacy" then .relay.startup_mode = "eager" else .lazy = false end
+	'
 }
 
 run_loud(){
@@ -702,6 +822,7 @@ close_in_five() {
 	# 在某些条件无法达成时使用5s关闭功能，比如系统配置为中继模式，jffs2_scripts未开启
 	# 节点挂掉等其它情况，不建议使用，不然影响故障转移功能
 	local flag=$1
+	[ "$ACTION" != failover ] || flag=flag
 	echo_date "插件将在5秒后自动关闭！！"
 	local i=5
 	while [ $i -ge 0 ]; do
@@ -732,7 +853,7 @@ close_in_five() {
 	fi
 	echo_date "======================= 梅林固件 - 【科学上网】 ========================"
 	unset_lock
-	exit
+	exit "${2:-0}"
 }
 
 detect_running_status(){
@@ -798,33 +919,23 @@ detect_running_status2(){
 }
 
 detect_running_status3(){
-	# detect process by netstat
-	local BINNAME=$1
-	local PORT=$2
-	local VERBOSE=$3
-	local FORCE=$4
-	[ "${ss_basic_noruncheck}" == "1" -a -z "${FORCE}" ] && return
-	local i=50
-	local RET
- 	until [ -n "${RET}" ]; do
- 		# wait for 0.1s
+	local bin="$1" ports="$2" verbose="$3" force="$4" protocol="${5:-any}" pid port name i=50
+	[ "${ss_basic_noruncheck}" != 1 ] || [ -n "$force" ] || return 0
+	while [ "$i" -gt 0 ]; do
+		pid=$(fss_named_listener "$protocol" "$ports" "$bin") && {
+			[ "$verbose" != 1 ] || echo_date "${bin}启动成功，pid：$pid"
+			return 0
+		}
 		usleep 100000
-		i=$(($i - 1))
-		RET=$(netstat -nlp 2>/dev/null|grep -Ew "${PORT}"|grep -Eo "${BINNAME}"|head -n1)
-		if [ "$i" -lt 1 ]; then
-			echo_date "$1进程启动失败，请检查你的配置！"
-			#return 1
-			close_in_five flag
-		fi
+		i=$((i-1))
 	done
-	if [ "${VERBOSE}" == "1" ];then
-		local _pid=$(pidof ${BINNAME})
-		if [ -n "${_pid}" ];then
-			echo_date "$1启动成功，pid：${_pid}"
-		else
-			echo_date "$1启动成功"
-		fi
-	fi
+	echo_date "$bin 未监听预期端口 $ports，请检查配置及端口占用。"
+	fss_listener_owners "$protocol" "$ports" all | while read -r port pid; do
+		IFS= read -r name 2>/dev/null <"/proc/$pid/comm" || continue
+		echo_date "端口 $port 的监听者：$name（pid $pid）。"
+	done
+	close_in_five flag
+	return 1
 }
 
 get_rand_port(){
@@ -919,26 +1030,29 @@ kill_used_port(){
 		ports="${ports} ${relay_port}"
 		relay_port=$((relay_port + 1))
 	done
-	# get all used port in system
-	local LISTENS=$(netstat -nlp 2>/dev/null | grep -E "^tcp|^udp|^raw" | awk '{print $4}'|awk -F ":" '{print $NF}'|sort -un)
-	# get target ports that have been used
-	local used_ports=$(echo ${ports} ${LISTENS} | sed 's/[[:space:]]/\n/g' | sort -n | uniq -d | tr '\n' ' ' | sed 's/[[:space:]]$//g')
-	# kill ports taken program
-	if [ -n "${used_ports}" ];then
-		echo_date "检测到冲突端口：${used_ports}，尝试关闭占用端口的程序..."
-		for used_port in ${used_ports}
-		do
-			local _ret=$(netstat -nlp 2>/dev/null | grep -E "^tcp|^udp|^raw" | grep -w "${used_port}" | awk '{print $NF}')
-			local _conflic_prg=$(echo "${_ret}" | awk -F "/" '{print $2}' | sort -u | tr '\n' ' ' | sed 's/[[:space:]]$//g' )
-			local _conflic_pid=$(echo "${_ret}" | awk -F "/" '{print $1}' | sort -u | tr '\n' ' ' | sed 's/[[:space:]]$//g' )
-			if [ "${FSS_SKIP_XRAY_PORT_CLEANUP}" = "1" ] && echo " ${_conflic_prg} " | grep -q " xray "; then
-				echo_date "[hot-reload] 冲突端口 ${used_port} 当前由 xray 占用，保留现有进程。"
-				continue
-			fi
-			echo_date "关闭冲突端口 ${used_port} 占用程序：${_conflic_prg}，pid：${_conflic_pid}"
-			kill -9 "${_conflic_pid}" >/dev/null 2>&1
-		done
-	fi
+	fss_cleanup_listener_ports "$ports"
+}
+
+fss_cleanup_listener_ports() {
+	local owners port pid name
+	owners=$(fss_listener_owners any "$1" all) || return 0
+	while read -r port pid; do
+		IFS= read -r name <"/proc/$pid/comm" || continue
+		if [ "${FSS_SKIP_XRAY_PORT_CLEANUP}" = 1 ] && [ "$name" = xray ]; then
+			echo_date "[hot-reload] 端口 $port 由 xray 占用，保留进程 $pid。"
+			continue
+		fi
+		# Recheck ownership immediately before acting on the saved PID.
+		fss_listener_owners any "$port" "$pid" >/dev/null || continue
+		if ! fss_plugin_listener_process "$pid" "$name"; then
+			echo_date "端口 $port 由 $name（pid $pid）占用，保留该进程。"
+			continue
+		fi
+		echo_date "关闭残留的 fancyss 进程 $name（pid $pid），释放端口 $port。"
+		kill -9 "$pid" 2>/dev/null || :
+	done <<-OWNERS
+	$owners
+	OWNERS
 }
 
 set_default() {
@@ -952,5 +1066,41 @@ set_default() {
 	if [ -z "$current_value" ]; then
 		eval "$var_name=\$default_value"
 		dbus set "$var_name=$default_value"
+	fi
+}
+
+# Static entries share black_list with the resolver's learned addresses.
+fss_blacklist_ipv4_entries() {
+	if [ "${ss_basic_mode}" != "6" ]; then
+		printf '%s\n' 149.154.0.0/16 91.108.4.0/22 91.108.56.0/24 109.239.140.0/24 67.198.55.0/24
+	fi
+	if [ -n "${ss_wan_black_ip}" ]; then
+		fss_b64_decode "${ss_wan_black_ip}" | sed '/#/d'
+	fi
+}
+
+fss_write_black_domains() {
+	local shunt_proxy_file="$1"
+	printf '%s\n' ip.sb api.skk.moe ip.skk.moe ipinfo.io ip-api.com us.ip111.cn || return 1
+	if [ "${ss_basic_proxy_newb}" = "1" ]; then
+		printf '%s\n' bing.com || return 1
+	fi
+	if [ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ]; then
+		cat "${shunt_proxy_file}" || return 1
+	fi
+	if [ -n "${ss_wan_black_domain}" ]; then
+		fss_b64_decode "${ss_wan_black_domain}" | awk '
+			{
+				gsub(/\r/, "")
+				sub(/#.*/, "")
+				for (i = 1; i <= NF; i++) {
+					domain = tolower($i)
+					gsub(/^[*.]+/, "", domain)
+					if (domain ~ /^[a-z0-9._-]+(\.[a-z0-9._-]+)+$/ && !seen[domain]++) {
+						print domain
+					}
+				}
+			}
+		'
 	fi
 }

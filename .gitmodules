@@ -1,29 +1,36 @@
 [submodule "tool/geotool"]
 	path = tool/geotool
-	url = git@github1.com:hq450/geotool.git
+	url = https://github.com/hq450/geotool.git
+	branch = main
 [submodule "tool/xapi-tool"]
 	path = tool/xapi-tool
-	url = git@github1.com:hq450/xapi-tool.git
+	url = https://github.com/hq450/xapi-tool.git
+	branch = main
 [submodule "tool/node-tool"]
 	path = tool/node-tool
-	url = git@github1.com:hq450/node-tool.git
+	url = https://github.com/hq450/node-tool.git
+	branch = main
 [submodule "tool/sub-tool"]
 	path = tool/sub-tool
-	url = git@github1.com:hq450/sub-tool.git
+	url = https://github.com/hq450/sub-tool.git
+	branch = main
 [submodule "tool/ws-tool"]
 	path = tool/ws-tool
-	url = git@github1.com:hq450/ws-tool.git
+	url = https://github.com/hq450/ws-tool.git
+	branch = main
 [submodule "tool/status-tool"]
 	path = tool/status-tool
-	url = git@github1.com:hq450/status-tool.git
+	url = https://github.com/hq450/status-tool.git
+	branch = main
 [submodule "tool/sub-get"]
 	path = tool/sub-get
-	url = git@github1.com:hq450/sub-get.git
-[submodule "tool/anytls-go"]
-	path = tool/anytls-go
-	url = git@github1.com:hq450/anytls-go.git
+	url = https://github.com/hq450/sub-get.git
+	branch = main
+[submodule "tool/anytls-zig"]
+	path = tool/anytls-zig
+	url = https://github.com/hq450/anytls-zig.git
 	branch = main
 [submodule "tool/webtest-tool"]
 	path = tool/webtest-tool
-	url = git@github1.com:hq450/webtest-tool.git
+	url = https://github.com/hq450/webtest-tool.git
 	branch = main

@@ -8,12 +8,12 @@ export PATH=${NEW_PATH}
 MODEL=
 FW_TYPE_NAME=
 DIR=$(cd $(dirname $0); pwd)
+FSS_INSTALL_SCRIPTS="$DIR/scripts"
+. "$DIR/scripts/ss_jq.sh"
 [ -f "${DIR}/scripts/ss_node_common.sh" ] && source "${DIR}/scripts/ss_node_common.sh"
 [ -f "${DIR}/scripts/ss_subscribe_profile_lib.sh" ] && source "${DIR}/scripts/ss_subscribe_profile_lib.sh"
-unalias echo_date >/dev/null 2>&1
-echo_date(){
-	echo "【$(TZ=UTC-8 date -R "+%Y%m%d %X")】: $*"
-}
+. "$DIR/scripts/ss_log.sh"
+unset FSS_INSTALL_SCRIPTS
 module=${DIR##*/}
 LINUX_VER=$(uname -r|awk -F"." '{print $1$2}')
 
@@ -41,6 +41,7 @@ version_ge() {
 }
 
 invalidate_runtime_caches_after_install() {
+	rm -f /koolshare/configs/fancyss/node_direct_domains.meta >/dev/null 2>&1
 	rm -rf /koolshare/configs/fancyss/node_json_cache >/dev/null 2>&1
 	rm -f /koolshare/configs/fancyss/node_json_cache.meta >/dev/null 2>&1
 	fss_clear_node_env_cache_artifacts >/dev/null 2>&1 || true
@@ -322,10 +323,12 @@ restart_status_runtime_async() {
 	local helper="/tmp/fancyss_restart_status_runtime.sh"
 	cat > "${helper}" <<-'EOF'
 		#!/bin/sh
+		. /koolshare/scripts/ss_listeners.sh
+		. /koolshare/scripts/ss_log.sh
 		LOG_FILE="/tmp/upload/status-runtime-helper.log"
 		log_status_runtime() {
 			mkdir -p /tmp/upload
-			printf '【%s】: %s\n' "$(TZ=UTC-8 date -R "+%Y%m%d %X")" "$*" >> "${LOG_FILE}" 2>/dev/null
+			echo_date "$@" >> "${LOG_FILE}" 2>/dev/null
 		}
 		start_status_serve_direct() {
 			[ -x "/koolshare/bin/status-tool" ] || return 1
@@ -373,7 +376,7 @@ restart_status_runtime_async() {
 				waited=$((waited + 1))
 			done
 			waited=0
-			while ! netstat -nlp 2>/dev/null | grep -w "23456" | grep -Eq "xray|v2ray|naive|tuic|anytls-go|rss-local"
+			while ! fss_socks_listener >/dev/null
 			do
 				[ "${waited}" -ge 15 ] && break
 				sleep 1
@@ -407,6 +410,9 @@ get_model(){
 	else
 		MODEL="${PRODUCTID}"
 	fi
+	case "${MODEL}" in
+		TUF-BE6500|TUF_BE6500) MODEL="TUF_6500" ;;
+	esac
 }
 
 get_fw_type() {
@@ -1121,6 +1127,11 @@ exit_install(){
 	cleanup_install_tmp
 	case $state in
 		1)
+			if [ -d /tmp/ss_backup ] && [ -n "$(ls /tmp/ss_backup/P*.sh 2>/dev/null)" ];then
+				mkdir -p /koolshare/ss/postscripts >/dev/null 2>&1 || true
+				find /tmp/ss_backup -name "P*.sh" | xargs -i mv {} -f /koolshare/ss/postscripts/ >/dev/null 2>&1 || true
+				rmdir /tmp/ss_backup >/dev/null 2>&1 || true
+			fi
 			if is_fancyss_self_update_install; then
 				rm -f /tmp/fancyss_self_update_installing /tmp/fancyss_pending_websocketd_restart >/dev/null 2>&1 || true
 				rm -rf /tmp/fancyss_deferred_websocketd >/dev/null 2>&1 || true
@@ -1494,6 +1505,127 @@ check_device(){
 	fi
 }
 
+mount_available_kb() {
+	# BusyBox df can wrap a long device name. Available is three fields from the end.
+	df -k | awk -v target="$1" '$NF == target {print $(NF - 2); exit}'
+}
+
+measure_paths_kb() {
+	local fs_type="$1"
+	shift
+	local kb="" bytes=""
+	[ "$#" -gt 0 ] || { printf '0\n'; return 0; }
+	case "${fs_type}" in
+		ext2|ext3|ext4)
+			kb=$(du -sk "$@" 2>/dev/null | awk '{sum += $1} END {print sum + 0}')
+			;;
+		*)
+			bytes=$(tar -czf - "$@" 2>/dev/null | wc -c | awk '{print $1 + 0}')
+			[ -n "${bytes}" ] || bytes=0
+			kb=$(((bytes + 1023) / 1024))
+			;;
+	esac
+	printf '%s\n' "${kb:-0}"
+}
+
+estimate_reclaimable_jffs_kb() {
+	local fs_type="$1"
+	local path="" name=""
+	set --
+	[ -d /koolshare/ss ] && [ ! -L /koolshare/ss ] && set -- "$@" /koolshare/ss
+	for path in /koolshare/scripts/ss_* /koolshare/webs/Module_shadowsocks*; do
+		[ -e "${path}" ] && [ ! -L "${path}" ] || continue
+		set -- "$@" "${path}"
+	done
+	for name in \
+		rss-redir rss-tunnel rss-local obfs-local dns2socks kcptun \
+		chinadns-ng xray curl-fancyss hysteria2 haveged naive anytls-zig \
+		ipt2socks dnsclient smartdns dig speederv1 speederv2 udp2raw \
+		tuic-client v2ray uredir dns-ecs-forcer dns2tcp sslocal httping \
+		v2ray-plugin trojan haproxy dohclient dohclient-cache v2ctl \
+		dnsmasq Pcap_DNSProxy cdns chinadns chinadns1 https_dns_proxy \
+		pdu koolgame dnscrypt-proxy resolveip ss-redir ss-tunnel ss-local \
+		geotool xapi-tool sub-tool node-tool status-tool statusctl \
+		webtest-tool webtestctl websocketd jq
+	do
+		path="/koolshare/bin/${name}"
+		[ -e "${path}" ] && [ ! -L "${path}" ] && set -- "$@" "${path}"
+	done
+	for name in \
+		icon-shadowsocks.png arrow-down.gif arrow-up.gif arrow-top.gif \
+		ss-menu.js ss-admin.js ss-xdrive.js qrcode.js tablednd.js \
+		shadowsocks.css fancyss.css all.png gfw.png chn.png game.png \
+		accountadd.png accountdelete.png accountedit.png edit.png \
+		qrcode.png speed.png speed_blue.png dns_servers.json.js \
+		shunt_manifest.json.js
+	do
+		path="/koolshare/res/${name}"
+		[ -e "${path}" ] && [ ! -L "${path}" ] && set -- "$@" "${path}"
+	done
+	measure_paths_kb "${fs_type}" "$@"
+}
+
+estimate_reclaimable_data_kb() {
+	local fs_type="$1"
+	local path="" name=""
+	[ -d /data ] || { printf '0\n'; return 0; }
+	set --
+	for name in \
+		xray v2ray hysteria2 naive anytls-zig sslocal \
+		rss-local rss-tunnel rss-redir ss-local ss-redir ss-tunnel
+	do
+		path="/data/${name}"
+		[ -e "${path}" ] && [ ! -L "${path}" ] && set -- "$@" "${path}"
+	done
+	measure_paths_kb "${fs_type}" "$@"
+}
+
+estimate_candidate_jffs_need_kb() {
+	local fs_type="$1"
+	local pkg_dir="$2"
+	local jq_source="$3"
+	local has_curl_proxy="$4"
+	local data_avail="$5"
+	local entry="" bin_name="" bin_size="" keep=1 moved_to_data=" "
+	local need_kb=0 margin_kb=0
+	set --
+	for entry in "${pkg_dir}"/* "${pkg_dir}/.valid"; do
+		[ -e "${entry}" ] || continue
+		case "${entry##*/}" in
+			bin) ;;
+			*) set -- "$@" "${entry}" ;;
+		esac
+	done
+	if [ -d "${pkg_dir}/bin" ]; then
+		if [ -n "${data_avail}" ] && [ -d /data ]; then
+			for bin_name in xray v2ray hysteria2 naive anytls-zig sslocal rss-local rss-tunnel rss-redir; do
+				entry="${pkg_dir}/bin/${bin_name}"
+				[ -f "${entry}" ] || continue
+				bin_size=$(du -sk "${entry}" 2>/dev/null | awk '{print $1 + 0}')
+				if [ "${bin_size}" -gt 0 ] && [ "${bin_size}" -lt "$((data_avail - 256))" ]; then
+					moved_to_data="${moved_to_data}${bin_name} "
+					data_avail=$((data_avail - bin_size))
+				fi
+			done
+		fi
+		for entry in "${pkg_dir}"/bin/*; do
+			[ -e "${entry}" ] || continue
+			bin_name=${entry##*/}
+			keep=1
+			[ "${has_curl_proxy}" = 1 ] && [ "${bin_name}" = "curl-fancyss" ] && keep=0
+			[ "${jq_source}" = "/usr/bin/jq" ] && [ "${bin_name}" = "jq" ] && keep=0
+			case "${moved_to_data}" in
+				*" ${bin_name} "*) keep=0 ;;
+			esac
+			[ "${keep}" = 1 ] && set -- "$@" "${entry}"
+		done
+	fi
+	need_kb=$(measure_paths_kb "${fs_type}" "$@")
+	margin_kb=$((need_kb / 10))
+	[ "${margin_kb}" -lt "2048" ] && margin_kb=2048
+	printf '%s\n' "$((need_kb + margin_kb))"
+}
+
 cleanup_jffs_install_tmp(){
 	local before=""
 	local after=""
@@ -1501,7 +1633,7 @@ cleanup_jffs_install_tmp(){
 	local target=""
 	[ -d "/jffs" ] || return 0
 	echo_date "清理JFFS根目录临时日志和旧安装包..."
-	before=$(df | awk '$NF == "/jffs" {print $4; exit}')
+	before=$(mount_available_kb /jffs)
 	for target in \
 		/jffs/syslog.log \
 		/jffs/driver_log.log \
@@ -1527,7 +1659,7 @@ cleanup_jffs_install_tmp(){
 		rm -f "${target}" >/dev/null 2>&1
 	done
 	sync
-	after=$(df | awk '$NF == "/jffs" {print $4; exit}')
+	after=$(mount_available_kb /jffs)
 	if [ -n "${before}" ] && [ -n "${after}" ];then
 		freed=$((after - before))
 		if [ "${freed}" -gt "0" ];then
@@ -1538,6 +1670,19 @@ cleanup_jffs_install_tmp(){
 	else
 		echo_date "JFFS根目录临时文件清理完成。"
 	fi
+}
+
+# Prefer a working firmware jq to save JFFS. The archive also carries a
+# fallback in case a firmware update has removed the old symlink target.
+select_install_jq() {
+	local bin
+	for bin in /usr/bin/jq "${DIR}/bin/jq"; do
+		if fss_jq_usable "$bin"; then
+			printf '%s\n' "$bin"
+			return 0
+		fi
+	done
+	return 1
 }
 
 install_now(){
@@ -1560,6 +1705,34 @@ install_now(){
 	local DESCR="科学上网 ${PKG_TYPE} for AsusWRT/Merlin platform"
 	echo_date "安装版本：${PKG_NAME}_${PKG_ARCH}_${PKG_TYPE}_${PLVER}"
 	
+	local jq_source
+	jq_source=$(select_install_jq) || {
+		echo_date "固件和安装包中都没有可运行的 jq，请检查安装包的平台与完整性。"
+		exit_install 1
+	}
+
+	# Non-destructive pre-flight JFFS space check before stopping plugin or deleting old files.
+	local PRE_SPACE_AVAL="" PRE_JFFS_FS_TYPE="" PRE_HAS_CURL_PROXY=0 PRE_DATA_AVAL="" PRE_DATA_FS_TYPE="" PRE_DATA_RECLAIM=0 PRE_SPACE_RECLAIM=0 PRE_SPACE_NEED=0
+	PRE_SPACE_AVAL=$(mount_available_kb /jffs)
+	if [ -z "${PRE_SPACE_AVAL}" ];then
+		echo_date "无法读取/jffs挂载点的可用空间，退出安装！"
+		exit_install 1
+	fi
+	PRE_JFFS_FS_TYPE=$(mount | awk '$3 == "/jffs" {print $5; exit}')
+	[ -n "$(curl -V 2>/dev/null | grep -Eo proxy)" ] && PRE_HAS_CURL_PROXY=1
+	PRE_DATA_AVAL=$(mount_available_kb /data)
+	if [ -n "${PRE_DATA_AVAL}" ];then
+		PRE_DATA_FS_TYPE=$(mount | awk '$3 == "/data" {print $5; exit}')
+		PRE_DATA_RECLAIM=$(estimate_reclaimable_data_kb "${PRE_DATA_FS_TYPE}")
+		PRE_DATA_AVAL=$((PRE_DATA_AVAL + PRE_DATA_RECLAIM))
+	fi
+	PRE_SPACE_RECLAIM=$(estimate_reclaimable_jffs_kb "${PRE_JFFS_FS_TYPE}")
+	PRE_SPACE_NEED=$(estimate_candidate_jffs_need_kb "${PRE_JFFS_FS_TYPE}" "${DIR}" "${jq_source}" "${PRE_HAS_CURL_PROXY}" "${PRE_DATA_AVAL}")
+	if [ "$((PRE_SPACE_AVAL + PRE_SPACE_RECLAIM))" -le "${PRE_SPACE_NEED}" ];then
+		echo_date "当前/jffs可用${PRE_SPACE_AVAL}KB（可释放旧插件约${PRE_SPACE_RECLAIM}KB），预计需要约${PRE_SPACE_NEED}KB，空间不足，保留现有配置与文件并退出安装！"
+		exit_install 1
+	fi
+
 	# stop first
 	local ENABLE=$(dbus get ss_basic_enable)
 	if [ "${ENABLE}" == "1" -a -f "/koolshare/ss/ssconfig.sh" ];then
@@ -1623,7 +1796,7 @@ install_now(){
 	rm -rf /koolshare/bin/hysteria2
 	rm -rf /koolshare/bin/haveged
 	rm -rf /koolshare/bin/naive
-	rm -rf /koolshare/bin/anytls-go
+	rm -rf /koolshare/bin/anytls-zig
 	rm -rf /koolshare/bin/ipt2socks
 	rm -rf /koolshare/bin/dnsclient
 	rm -rf /koolshare/bin/smartdns
@@ -1631,6 +1804,7 @@ install_now(){
 	rm -rf /koolshare/res/arrow-down.gif
 	rm -rf /koolshare/res/arrow-up.gif
 	rm -rf /koolshare/res/ss-menu.js
+	rm -f /koolshare/res/ss-admin.js /koolshare/res/ss-xdrive.js
 	rm -rf /koolshare/res/qrcode.js
 	rm -rf /koolshare/res/tablednd.js
 	rm -rf /koolshare/res/shadowsocks.css
@@ -1653,7 +1827,7 @@ install_now(){
 		rm -rf /data/v2ray >/dev/null 2>&1
 		rm -rf /data/hysteria2 >/dev/null 2>&1
 		rm -rf /data/naive >/dev/null 2>&1
-		rm -rf /data/anytls-go >/dev/null 2>&1
+		rm -rf /data/anytls-zig >/dev/null 2>&1
 		rm -rf /data/sslocal >/dev/null 2>&1
 		rm -rf /data/rss-local >/dev/null 2>&1
 		rm -rf /data/rss-redir >/dev/null 2>&1
@@ -1731,14 +1905,14 @@ install_now(){
 		ln -sf $(which curl) /koolshare/bin/curl-fancyss
 	fi
 
-	# jq is included in official 102 stock firmware higher version(RT-BE86U)
-	if [ -f /usr/bin/jq ];then
-		rm -rf /tmp/shadowsocks/bin/jq
-		if [ ! -L /koolshare/bin/jq ];then
-			ln -sf /usr/bin/jq /koolshare/bin/jq
-		fi
+	if [ "$jq_source" = /usr/bin/jq ]; then
+		ln -sf /usr/bin/jq /koolshare/bin/jq || exit_install 1
+		rm -f "${DIR}/bin/jq" || exit_install 1
+	elif [ -L /koolshare/bin/jq ]; then
+		# Copy the packaged executable to JFFS, not through an old link.
+		rm -f /koolshare/bin/jq || exit_install 1
 	fi
-	
+
 	# some file in package no need to install
 	if [ -n "$(which socat)" ];then
 		rm -rf /tmp/shadowsocks/bin/uredir
@@ -1746,21 +1920,25 @@ install_now(){
 
 	prepare_websocketd_package
 
-	# 将较大的二进制文件优先安装到 /data，减少 /jffs 占用
-	if check_device "/data"; then
+	# 将一些较大的二进制文件安装到/data分区，以节约jffs分区空间
+	# 1. 卸载的时候记得删除/data分区内的二进制
+	# 2. 打包的时候应该用/data分区内的二进制
+	# 3. 更新二进制的时候应该检测/koolshare/bin下的是否为软连接，是的话应该更新真实位置的二进制
+	local SPACE_DATA_AVAL1
+	SPACE_DATA_AVAL1=$(mount_available_kb /data)
+	if [ -n "${SPACE_DATA_AVAL1}" ] && check_device "/data";then
+		# 检测data分区剩余空间
 		echo_date "检测/data分区剩余空间..."
-		SPACE_DATA_AVAL=$(df | awk '$NF == "/data" {print $4; exit}')
-		[ -n "${SPACE_DATA_AVAL}" ] || SPACE_DATA_AVAL=0
-		echo_date "/data分区剩余空间为：${SPACE_DATA_AVAL}KB"
-		_BINS="xray v2ray hysteria2 naive anytls-go anytls-zig sslocal rss-local rss-tunnel rss-redir"
+		echo_date "/data分区剩余空间为：${SPACE_DATA_AVAL1}KB"
+		local _BINS="xray v2ray hysteria2 naive anytls-zig sslocal rss-local rss-tunnel rss-redir"
 		for _BIN in ${_BINS}
 		do
-			if [ -f "/tmp/shadowsocks/bin/${_BIN}" ]; then
-				SPACE_DATA_AVAL=$(df | awk '$NF == "/data" {print $4; exit}')
-				[ -n "${SPACE_DATA_AVAL}" ] || SPACE_DATA_AVAL=0
-				SPACE_DATA_AVAL2=$((SPACE_DATA_AVAL - 256))
-				BIN_SIZE=$(du -s "/tmp/shadowsocks/bin/${_BIN}" | awk '{print $1}')
-				if [ "${BIN_SIZE}" -lt "${SPACE_DATA_AVAL2}" ]; then
+			if [ -f "/tmp/shadowsocks/bin/${_BIN}" ];then
+				SPACE_DATA_AVAL1=$(mount_available_kb /data)
+				[ -n "${SPACE_DATA_AVAL1}" ] || break
+				local SPACE_DATA_AVAL2=$((${SPACE_DATA_AVAL1} - 256))
+				local BIN_SIZE=$(du /tmp/shadowsocks/bin/${_BIN} | awk '{print $1}')
+				if [ "${BIN_SIZE}" -lt "${SPACE_DATA_AVAL2}" ];then
 					echo_date "将${_BIN}安装到/data分区..."
 					mv -f "/tmp/shadowsocks/bin/${_BIN}" /data/
 					chmod 755 "/data/${_BIN}"
@@ -1776,7 +1954,11 @@ install_now(){
 	# 检测jffs储存空间是否足够
 	echo_date "检测jffs分区剩余空间..."
 
-	SPACE_AVAL=$(df | awk '$NF == "/jffs" {print $4; exit}')
+	SPACE_AVAL=$(mount_available_kb /jffs)
+	if [ -z "${SPACE_AVAL}" ];then
+		echo_date "无法读取/jffs挂载点的可用空间，退出安装！"
+		exit_install 1
+	fi
 	JFFS_FS_TYPE=$(mount | awk '$3 == "/jffs" {print $5; exit}')
 	SPACE_TREE_NEED=$(du -s /tmp/shadowsocks 2>/dev/null | awk '{print $1}')
 	cd /tmp
@@ -1815,6 +1997,18 @@ install_now(){
 	# isntall file
 	echo_date "开始复制文件！"
 	cd /tmp	
+
+	# Clean up legacy rules_ng files and rules_ng2 plaintext source mirrors before copying to free JFFS space
+	rm -rf /koolshare/ss/rules/shunt \
+		/koolshare/ss/rules/gfwlist.gz /koolshare/ss/rules/chnlist.gz /koolshare/ss/rules/adslist.gz \
+		/koolshare/ss/rules/chnroute.txt /koolshare/ss/rules/chnroute6.txt \
+		/koolshare/ss/rules/apple_china.txt /koolshare/ss/rules/google_china.txt \
+		/koolshare/ss/rules/cdn_test.txt /koolshare/ss/rules/udplist.txt \
+		/koolshare/ss/rules/rotlist.txt /koolshare/ss/rules/white_list.txt \
+		/koolshare/ss/rules/black_list.txt /koolshare/ss/rules/block_list.txt \
+		/koolshare/ss/rules/rules.json.js \
+		/koolshare/ss/rules_ng2/site /koolshare/ss/rules_ng2/ip /koolshare/ss/rules_ng2/README.md \
+		/koolshare/ss/rules_ng2/dat/README.md >/dev/null 2>&1
 
 	echo_date "复制相关二进制文件！此步时间可能较长！"
 	prepare_websocketd_for_copy
@@ -1916,6 +2110,114 @@ install_now(){
 	else
 		dbus set ss_basic_score=0
 		ss_basic_score=0
+	fi
+
+	local MIGRATED_SUB_PROFILES=""
+	if subprof_migrate_legacy_profiles_if_needed >/tmp/sub_profile_migrate.count 2>/dev/null; then
+		MIGRATED_SUB_PROFILES="$(cat /tmp/sub_profile_migrate.count 2>/dev/null)"
+		subprof_rebuild_cron_jobs >/dev/null 2>&1 || true
+		rm -f /tmp/sub_profile_migrate.count >/dev/null 2>&1
+	fi
+
+	# 节点存储自动迁移：升级到支持 schema 2 的版本后，直接切换到新结构。
+	export PATH=/koolshare/bin:${PATH}
+	if [ -x "/koolshare/bin/node-tool" ];then
+		FSS_NODE_TOOL_PICKED="/koolshare/bin/node-tool"
+		FSS_NODE_TOOL_TRUST_PICKED=1
+		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
+	elif [ -x "${DIR}/bin/node-tool" ];then
+		FSS_NODE_TOOL_PICKED="${DIR}/bin/node-tool"
+		FSS_NODE_TOOL_TRUST_PICKED=1
+		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
+	else
+		unset FSS_NODE_TOOL_PICKED
+		unset FSS_NODE_TOOL_TRUST_PICKED
+	fi
+	if [ -n "${FSS_NODE_TOOL_PICKED:-}" ];then
+		echo_date "节点数据升级将优先使用 node-tool：${FSS_NODE_TOOL_PICKED}"
+		local NODE_TOOL_VERSION_OUTPUT=""
+		local NODE_TOOL_MIN_VERSION="0.1.8"
+		NODE_TOOL_VERSION_OUTPUT="$("${FSS_NODE_TOOL_PICKED}" version 2>&1)"
+		local NODE_TOOL_VERSION_RC="$?"
+		if [ "${NODE_TOOL_VERSION_RC}" != "0" ];then
+			NODE_TOOL_VERSION_OUTPUT="$(env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" "${FSS_NODE_TOOL_PICKED}" version 2>&1)"
+			NODE_TOOL_VERSION_RC="$?"
+			if [ "${NODE_TOOL_VERSION_RC}" = "0" ];then
+				FSS_NODE_TOOL_CLEAN_ENV=1
+				export FSS_NODE_TOOL_CLEAN_ENV
+				echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}（安装环境较大，迁移时使用干净环境执行）"
+			else
+				echo_date "node-tool 版本探测失败（退出码 ${NODE_TOOL_VERSION_RC}），后续将自动回退 shell 迁移流程。"
+				if [ -n "${NODE_TOOL_VERSION_OUTPUT}" ];then
+					echo_date "node-tool 版本探测输出：${NODE_TOOL_VERSION_OUTPUT}"
+				fi
+				unset FSS_NODE_TOOL_PICKED
+				unset FSS_NODE_TOOL_TRUST_PICKED
+				unset FSS_NODE_TOOL_CLEAN_ENV
+			fi
+		else
+			echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}"
+		fi
+		if [ -n "${FSS_NODE_TOOL_PICKED:-}" ] && ! version_ge "${NODE_TOOL_VERSION_OUTPUT}" "${NODE_TOOL_MIN_VERSION}";then
+			echo_date "node-tool 版本低于 ${NODE_TOOL_MIN_VERSION}，旧版 schema1 迁移可能丢失默认字段，回退 shell 迁移流程。"
+			unset FSS_NODE_TOOL_PICKED
+			unset FSS_NODE_TOOL_TRUST_PICKED
+			unset FSS_NODE_TOOL_CLEAN_ENV
+		fi
+	fi
+	local STORAGE_SCHEMA_BEFORE="$(fss_detect_storage_schema 2>/dev/null)"
+	fss_auto_migrate_if_needed 1 report_install_migration_progress
+	case "$?" in
+	0)
+		if [ "$(dbus get fss_data_schema)" = "2" ];then
+			echo_date "节点数据已经升级到 schema 2 存储。"
+		fi
+		;;
+	2)
+		if [ "$(fss_detect_storage_schema 2>/dev/null)" != "2" ];then
+			fss_mark_native_schema2_storage >/dev/null 2>&1 || true
+		fi
+		;;
+	*)
+		echo_date "节点数据升级到 schema 2 失败，保留旧版节点结构。"
+		;;
+	esac
+
+	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
+		if [ "${STORAGE_SCHEMA_BEFORE}" != "2" ];then
+			if [ "$(dbus get fss_data_secret_mode 2>/dev/null)" = "raw" ];then
+				echo_date "schema1 -> schema2 升级已使用 raw 密码字段，跳过密码字段二次校正。"
+			else
+				normalize_schema2_secret_fields_after_install "schema1 -> schema2 升级"
+			fi
+		elif [ "${FORCE_SCHEMA2_SECRET_NORMALIZE}" = "1" ]; then
+			normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏" "1"
+		fi
+		normalize_schema2_anytls_pass_after_install "旧版 AnyTLS 数据纠偏"
+	fi
+
+	if [ -n "${MIGRATED_SUB_PROFILES}" ]; then
+		echo_date "旧版订阅地址已迁移为 ${MIGRATED_SUB_PROFILES} 个独立订阅配置。"
+	fi
+
+	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ] && [ "$(dbus get fss_data_source_meta_repaired 2>/dev/null)" != "1" ];then
+		echo_date "检查旧版订阅节点来源归属..."
+		local repaired_sub_nodes="$(fss_repair_legacy_subscribe_source_meta 2>/dev/null)"
+		if [ "${repaired_sub_nodes:-0}" -gt 0 ] 2>/dev/null;then
+			echo_date "已修复 ${repaired_sub_nodes} 个旧版订阅节点的来源归属。"
+		fi
+		dbus set fss_data_source_meta_repaired=1
+	fi
+
+	if [ "${FORCE_LEGACY_CACHE_RESET}" = "1" ];then
+		echo_date "检测到旧版 fancyss（${OLD_VER} < 3.6.0），强制清理节点配置缓存和 webtest 缓存..."
+		invalidate_runtime_caches_after_install
+		echo_date "重建节点运行缓存..."
+		fss_refresh_node_json_cache >/dev/null 2>&1 || true
+	else
+		echo_date "刷新节点运行缓存..."
+		invalidate_runtime_caches_after_install
+		fss_refresh_node_json_cache >/dev/null 2>&1 || true
 	fi
 
 	local MIGRATED_SUB_PROFILES=""
