@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.7（20261209）
+   - update	fix(ci): smartdns 刷新脚本改为落盘解析 JSON，避免管道 SIGPIPE
+   - update	fix(ci): smartdns 刷新脚本写入 latest.txt 并补上现有快照标记
+   - update	fix(ci): GitHub Release 元数据查询带 token 并在 API 不可用时保留现有快照
+
 3.6.6（20261209）
    - update	fix(ci): smartdns 刷新脚本写入 latest.txt 并补上现有快照标记
    - update	fix(ci): GitHub Release 元数据查询带 token 并在 API 不可用时保留现有快照
