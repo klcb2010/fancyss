@@ -47,6 +47,18 @@ bash mod/apply.sh
 - cron 名 `ssautoupdate`，实际命令为 `/koolshare/scripts/ss_update.sh update`，日志写 `/tmp/upload/ss_auto_update.log`。
 - `ss_update.sh` 增加 `cron` 子命令，供页面保存时立即生效（`sh ss_update.sh cron`）。
 
+## 检查并更新（升级插件按钮）
+
+`mod/patch_upgrade_channel.py` 让按钮走新版 RPC 通道（直调 `ss_update.sh` 在 12-08 重构后不再被受理）：
+
+| 文件 | 补丁内容 |
+| --- | --- |
+| `fancyss/scripts/ss_admin_policy.sh` | `fss_admin_control_allowed` 放行 `update-plugin` |
+| `fancyss/scripts/ss_admin.sh` | `run` 分支新增 `update-plugin`：清空并写入 `/tmp/upload/ss_log.txt`，执行 `ss_update.sh update`，末尾写 `XU6J03M6` 结束标记 |
+| `fancyss/webs/Module_shadowsocks.asp` | `update_ss()` 改为 `push_data("ss_admin.sh", "run,update-plugin", {})`；`get_backend_action_profile` 把 `ss_admin.sh` 纳入实时日志 |
+
+请求链路：页面 → `/ _api/`（method=`ss_admin.sh`，params=`["run,update-plugin"]`）→ `ss_admin.sh` → `ss_update.sh update`。
+
 
 ## 改东西的规矩
 

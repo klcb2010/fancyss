@@ -74,4 +74,9 @@ fi
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_auto_update.py" "${REPO_ROOT}"
 
+# ---------------------------------------------------------------
+# 4) 「检查并更新」按钮改走 ss_admin.sh 的 update-plugin 动作
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_upgrade_channel.py" "${REPO_ROOT}"
+
 echo ">>> mod/apply.sh: done"
