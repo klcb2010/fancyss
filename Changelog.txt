@@ -1,5 +1,15 @@
 fancyss Changelog
 
+3.6.1（20261209）
+   - update	Correct heartbeat patch regex escaping
+   - update	Fix failover refresh patch for upstream heartbeat changes
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+   - update	ci(rules): adjust schedule to weekly for rules/rules_ng and daily for rules_ng2
+   - update	ci(rules): add GitHub Actions auto-update workflows and harden rule sync validation
+   - update	docs(rules): document version mapping in rules, rules_ng, and rules_ng2 READMEs
+   - update	refactor(rules): unify 3.6.1 runtime, packaging, and updates on rules_ng2 geodata
+
 3.6.0（20261208）
 
   节点与协议
