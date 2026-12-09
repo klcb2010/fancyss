@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.9（20261209）
+   - update	refactor: 仓库文件还原上游，定制全部收敛到 mod/
+   - update	feat(ci): 新增 mod/ 本地定制层，所有改动改为构建前注入
+   - update	fix(ci): smartdns 刷新脚本改为落盘解析 JSON，避免管道 SIGPIPE
+
 3.6.8（20261209）
    - update	feat(ci): 新增 mod/ 本地定制层，所有改动改为构建前注入
    - update	fix(ci): smartdns 刷新脚本改为落盘解析 JSON，避免管道 SIGPIPE
