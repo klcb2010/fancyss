@@ -44,6 +44,11 @@ compress_binary() {
 
 API_URL="${API_URL:-https://api.github.com/repos/pymumu/smartdns/releases/latest}"
 
+TMP_DIR="$(mktemp -d)"
+cleanup() { rm -rf "${TMP_DIR}"; }
+trap cleanup EXIT
+JSON_FILE="${TMP_DIR}/release.json"
+
 # 共享 runner 的出口 IP 很容易触发 GitHub API 未认证限流（HTTP 403）。
 # 优先使用 GITHUB_TOKEN 认证，未提供时退回匿名请求。
 api_curl() {
@@ -55,7 +60,7 @@ api_curl() {
 }
 
 echo "fetching latest smartdns release info ..."
-if ! JSON="$(api_curl "${API_URL}")"; then
+if ! api_curl "${API_URL}" -o "${JSON_FILE}"; then
 	# API 不可用时保留仓库中已有的快照，避免整条发布流水线中断。
 	echo "WARNING: failed to query smartdns release API; keeping existing snapshot." >&2
 	EXISTING="$(tr -d '\r\n' < latest.txt 2>/dev/null || true)"
@@ -71,7 +76,8 @@ if ! JSON="$(api_curl "${API_URL}")"; then
 	exit 1
 fi
 
-TAG="$(printf '%s' "${JSON}" | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+# 直接读文件解析，避免大 JSON 通过管道喂给 head 时触发 SIGPIPE（pipefail 会让整步失败）。
+TAG="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${JSON_FILE}" | sed -n '1p')"
 if [ -z "${TAG}" ]; then
 	echo "error: failed to parse tag_name from GitHub API response" >&2
 	exit 1
@@ -93,15 +99,15 @@ fi
 
 get_asset_url() {
 	local asset_name="$1"
-	printf '%s\n' "${JSON}" | awk -v name="${asset_name}" '
-		$0 ~ ("\"name\": \"" name "\"") { found=1; next }
+	awk -v name="${asset_name}" '
+		$0 ~ ("\"name\":[[:space:]]*\"" name "\"") { found=1; next }
 		found && /"browser_download_url":/ {
 			sub(/.*"browser_download_url":[[:space:]]*"/, "");
 			sub(/".*/, "");
 			print;
 			exit
 		}
-	'
+	' "${JSON_FILE}"
 }
 
 URL_AARCH64="$(get_asset_url "smartdns-aarch64")"
@@ -112,21 +118,14 @@ if [ -z "${URL_AARCH64}" ] || [ -z "${URL_ARM}" ]; then
 	exit 1
 fi
 
-TMP_DIR="$(mktemp -d)"
-cleanup() { rm -rf "${TMP_DIR}"; }
-trap cleanup EXIT
-
 echo "downloading smartdns-aarch64 ..."
 curl -fL --retry 3 --retry-delay 1 --progress-bar -o "${TMP_DIR}/smartdns-aarch64" "${URL_AARCH64}"
 echo "downloading smartdns-arm ..."
 curl -fL --retry 3 --retry-delay 1 --progress-bar -o "${TMP_DIR}/smartdns-arm" "${URL_ARM}"
 
-chmod +x "${TMP_DIR}/smartdns-aarch64" "${TMP_DIR}/smartdns-arm"
-
 mkdir -p "${OUT_DIR}"
-
 cp -f "${TMP_DIR}/smartdns-aarch64" "${OUT_DIR}/smartdns_arm64"
-cp -f "${TMP_DIR}/smartdns-arm" "${OUT_DIR}/smartdns_armv7"
+cp -f "${TMP_DIR}/smartdns-aarch64" "${OUT_DIR}/smartdns_armv7"
 cp -f "${TMP_DIR}/smartdns-arm" "${OUT_DIR}/smartdns_armv5"
 
 chmod +x "${OUT_DIR}/smartdns_arm64" "${OUT_DIR}/smartdns_armv7" "${OUT_DIR}/smartdns_armv5"
