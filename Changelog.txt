@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.11（20261209）
+   - update	feat: 更新管理页新增「插件自动更新」开关（默认开启）
+   - update	fix(ci): 补回 Build packages 中的 mod/apply.sh 调用
+   - update	refactor: 仓库文件还原上游，定制全部收敛到 mod/
+
 3.6.10（20261209）
    - update	fix(ci): 补回 Build packages 中的 mod/apply.sh 调用
    - update	refactor: 仓库文件还原上游，定制全部收敛到 mod/
