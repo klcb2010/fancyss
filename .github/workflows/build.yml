@@ -495,6 +495,8 @@ jobs:
           # 供 binaries/*/get_*.sh 查询 GitHub Release 元数据，避免未认证限流 403。
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # mod/ 是本地定制层，构建前注入，避免被上游同步覆盖
+          bash mod/apply.sh
           chmod +x build-custom.sh
           ./build-custom.sh
 
