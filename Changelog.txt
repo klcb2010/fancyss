@@ -1,10 +1,5 @@
 fancyss Changelog
 
-3.6.1（20261208）
-   - update	全面迁移至统一规则集（`rules_ng2` 的 `geosite.dat` / `geoip.dat`）：所有代理模式、DNS 解析测试与在线规则更新统一从 `.dat` 读取，不再随包携带重复的旧规则文件、明文源与未使用的广告规则，安装包体积减少约 2 MB，路由器 `/jffs` 占用减少约 4.6 MB。
-   - update	大幅优化插件冷启动与完整重启速度：通过并行执行配置校验、规则导出、域名/专属 DNS 预解析与出口 IP 竞速检测，并消除冗余缓存重建，64 位机型冷启动/重启缩短至 7~8 秒（原 15 秒），32 位无 AES 加速机型（如 HND 32 位）缩短至 14~16 秒（原 18~21 秒），IPQ32 机型缩短至 10~12 秒（原 14~16 秒）。
-   - fix	修复 Xray 分流热重载回退为重启主进程时，在动态域名解析场景下误杀 ChinaDNS-NG / SmartDNS 后未重新拉起，导致重启后代理与 DNS 工作异常的问题。
-
 3.6.0（20261208）
 
   节点与协议
@@ -70,6 +65,131 @@ fancyss Changelog
    - update	热切换兜底节点时会显示原节点、目标节点、当前步骤、耗时和切换结果；完整重启时显示详细日志。（c4fcd6a、d2115a4）
    - fix	修复部分机型分流面板的内存、流量和运行时长一直加载，以及“详细状态”打不开的问题。统一插件日志的时间格式。（78a189a、9bd5ebe）
    - fix	修复插件或规则在线更新进行中并发触发更新时缺少反馈的问题，遇到更新锁占用时会明确提示而不干扰正在执行的更新。（2c3291a）
+
+3.5.60（20261121）
+   - update	fix: make PushPlus failure notifications reliable
+   - update	Fix PushPlus notification line breaks
+   - update	Standardize Actions failure notification
+
+3.5.59（20261121）
+   - update	Fix PushPlus notification line breaks
+   - update	Standardize Actions failure notification
+   - update	fix: specify workflows for failure notifications
+
+3.5.58（20261121）
+   - update	Fix PushPlus notification line breaks
+   - update	Standardize Actions failure notification
+   - update	fix: specify workflows for failure notifications
+
+3.5.57（20261121）
+   - update	fix: specify workflows for failure notifications
+
+3.5.56（20261121）
+   - update	Update status-tool binaries to v0.1.3
+
+3.5.55（20261121）
+   - update	Update status-tool binaries to v0.1.3
+
+3.5.54（20261117）
+   - update	Update status-tool binaries to v0.1.3
+   - update	Retry runtime DNS bootstrap resolution
+   - update	Fix status probe fallback when serve is unavailable
+
+3.5.53（20261117）
+   - update	Retry runtime DNS bootstrap resolution
+   - update	Fix status probe fallback when serve is unavailable
+   - update	Fix status serve startup without failover
+   - update	Fix status readiness check for SOCKS5 listener
+
+3.5.52（20261117）
+   - update	Fix status serve startup without failover
+   - update	Fix status readiness check for SOCKS5 listener
+   - update	Update README.md
+   - update	Fix status probe detection for AnyTLS-Go
+
+3.5.51（20261117）
+   - update	Fix status readiness check for SOCKS5 listener
+   - update	Update README.md
+   - update	Fix status probe detection for AnyTLS-Go
+   - update	Fix plugin changelog button URL
+
+3.5.50（20261117）
+   - update	Update README.md
+   - update	Fix status probe detection for AnyTLS-Go
+   - update	Fix plugin changelog button URL
+   - update	Merge pull request #1 from klcb2010/test/component-updates-2026-11
+
+3.5.49（20261107）
+   - update	Fix plugin changelog button URL
+   - update	Merge pull request #1 from klcb2010/test/component-updates-2026-11
+   - update	Merge branch 'security/xray-mptcp-2026' into test/component-updates-2026-11
+   - update	Resolve SmartDNS release parser merge conflict
+   - update	Keep production package metadata version while resolving merge conflict
+   - update	Keep production package version while resolving merge conflict
+
+3.5.48（20261106）
+   - update	Merge pull request #1 from klcb2010/test/component-updates-2026-11
+   - update	Merge branch 'security/xray-mptcp-2026' into test/component-updates-2026-11
+   - update	Resolve SmartDNS release parser merge conflict
+   - update	Keep production package metadata version while resolving merge conflict
+   - update	Keep production package version while resolving merge conflict
+   - update	Resolve SmartDNS merge conflict with jq and safe JSON parsing
+
+3.5.47（20261106）
+   - update	Fix SmartDNS asset lookup broken pipe
+   - update	Remove trailing ellipsis from SSR schedule cleanup log
+   - update	Remove trailing ellipses from firewall cleanup logs
+
+3.5.46（20261106）
+   - update	Remove trailing ellipsis from SSR schedule cleanup log
+   - update	Remove trailing ellipses from firewall cleanup logs
+
+3.5.45（20261106）
+   - update	Remove trailing ellipsis from SSR schedule cleanup log
+   - update	Remove trailing ellipses from firewall cleanup logs
+   - update	Remove custom injection block and legacy AnyTLS log
+
+3.5.44（20261106）
+   - update	Remove custom injection block and legacy AnyTLS log
+   - update	fix: write SmartDNS version marker correctly
+
+3.5.43（20261106）
+   - update	Remove custom injection block and legacy AnyTLS log
+   - update	fix: write SmartDNS version marker correctly
+   - update	build: package latest official SmartDNS on all router targets
+   - update	build: make SmartDNS updater CI-safe and track latest version
+
+3.5.42（20261106）
+   - update	fix: write SmartDNS version marker correctly
+   - update	build: package latest official SmartDNS on all router targets
+   - update	build: make SmartDNS updater CI-safe and track latest version
+   - update	Update README.md
+
+3.5.41（20261106）
+   - update	fix: write SmartDNS version marker correctly
+   - update	build: package latest official SmartDNS on all router targets
+   - update	build: make SmartDNS updater CI-safe and track latest version
+   - update	Update README.md
+
+3.5.40（20261106）
+   - update	Update README.md
+   - update	fix: correct changelog parser escaping
+
+3.5.39（20261106）
+   - update	fix: correct changelog parser escaping
+
+3.5.38（20261106）
+   - update	fix: correct changelog parser escaping
+
+3.5.32（20261106）
+   - fix	修复 AnyTLS Go 客户端在 Stream 并发读写与关闭连接时，关闭错误字段存在 data race、极端情况下可能触发 panic 的问题；按 anytls-go issue #54 的方案改用 atomic.Pointer 安全发布关闭错误。
+   - update	AnyTLS Go 客户端构建改为优先拉取固定版本的上游源码；上游拉取失败时自动使用 fancyss 仓库内保存的源码快照，避免上游仓库不可用或删除导致后续打包失败。
+   - update	构建成功后自动更新并提交 AnyTLS Go 源码快照，确保本地备用源码与最近一次成功构建的上游版本保持同步。
+
+3.5.31（20261105）
+   - security  Xray-core 升级到 v26.10.31，利用 Xray 默认关闭 MPTCP 降低 CVE-2026-98432 的已知攻击路径暴露；重新构建 arm64 / armv7 / armv5 三种路由器架构。
+   - update   Xray 在线更新源改为本仓库，确保插件内“更新 Xray”使用同一套经过校验的安全构建产物。
+   - note      关闭 MPTCP 仅降低该漏洞的已知攻击面，不能代替 Linux 内核安全补丁；是否受影响仍取决于路由器内核版本。
 
 3.5.30（20260601）
    - update	Xray-core 升级到自编译 `v26.6.1-94ffd50`。

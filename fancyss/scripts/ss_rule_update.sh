@@ -6,7 +6,7 @@ URL_MAIN="https://raw.githubusercontent.com/hq450/fancyss/3.0/rules_ng2"
 # readlink -f. That component is absent between the two directory renames.
 resolve_rules_dir() {
 	local path=/koolshare/ss/rules_ng2 target parent hops=0
-	while [ -L "$path" ]; do
+URL_MAIN="https://raw.githubusercontent.com/qxzg/Actions/3.0/fancyss_rules"
 		hops=$((hops+1)); [ "$hops" -le 40 ] || return 1
 		target=$(readlink "$path") || return 1
 		case "$target" in /*) path=$target ;; *) path="${path%/*}/$target" ;; esac
