@@ -85,14 +85,64 @@ jobs:
       - name: Determine build requirement
         id: build_decision
         run: |
-          if [ "${{ steps.compare_version.outputs.needs_sync }}" = "true" ] || \
-             [ "${GITHUB_EVENT_NAME}" = "push" ] || \
-             [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+          set -euo pipefail
+          event="${GITHUB_EVENT_NAME}"
+          sync="${{ steps.compare_version.outputs.needs_sync }}"
+
+          if [ "${event}" = "workflow_dispatch" ]; then
             echo "needs_build=true" >> "$GITHUB_OUTPUT"
-            echo "本地提交、手动触发或上游更新，执行构建"
-          else
+            echo "手动触发，执行构建"
+            exit 0
+          fi
+
+          if [ "${sync}" = "true" ]; then
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "上游有新版本，执行构建"
+            exit 0
+          fi
+
+          if [ "${event}" != "push" ]; then
             echo "needs_build=false" >> "$GITHUB_OUTPUT"
             echo "定时检查：上游版本无更新，跳过构建"
+            exit 0
+          fi
+
+          # push：只有影响产物的路径变化才构建，文档/版本号/CI 自身的改动直接跳过
+          base="$(git rev-parse HEAD^ 2>/dev/null || true)"
+          if [ -z "${base}" ]; then
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "无法确定父提交，执行构建"
+            exit 0
+          fi
+
+          changed="$(git diff --name-only "${base}" HEAD || true)"
+          if [ -z "${changed}" ]; then
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+            echo "本次提交没有文件变化，跳过构建"
+            exit 0
+          fi
+
+          build=0
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              *.md|Changelog.txt|LICENSE|.gitignore|.gitattributes) ;;
+              .github/*) ;;
+              packages/version.json.js|fancyss/ss/version) ;;
+              binaries/anytls-go/source.tar.gz) ;;
+              *)
+                build=1
+                echo "影响产物的变更：$f"
+                ;;
+            esac
+          done <<< "${changed}"
+
+          if [ "${build}" = "1" ]; then
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "存在影响产物的变更，执行构建"
+          else
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+            echo "仅文档/版本号/CI 配置变化，跳过构建（不递增版本）"
           fi
 
       # =========================
@@ -318,7 +368,7 @@ jobs:
       # 12. synchronize version, commit and tag
       # =========================
       - name: Bump version and refresh release tag
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && steps.build_decision.outputs.needs_build == 'true'
         run: |
           set -euo pipefail
 
