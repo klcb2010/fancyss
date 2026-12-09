@@ -138,6 +138,7 @@ jobs:
               ss_update.sh \
               fancyss/scripts/ss_xray.sh \
               binaries/naive/get_latest.sh \
+              binaries/smartdns/get_smartdns.sh \
               clear.py || true
 
             # add 全部
@@ -161,6 +162,7 @@ jobs:
             ss_update.sh \
             fancyss/scripts/ss_xray.sh \
             binaries/naive/get_latest.sh \
+            binaries/smartdns/get_smartdns.sh \
             clear.py || true
 
       # =========================
@@ -252,6 +254,27 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y jq
+
+      # binaries/naive 与 binaries/smartdns 的刷新脚本会调用 upx-5.0.2 / upx-4.2.4
+      # 压缩目标架构二进制；runner 镜像不预装这两个命令，因此在此单独安装。
+      # 下载失败不阻断构建，脚本侧已降级为「保留未压缩二进制」。
+      - name: Install upx
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          set -uo pipefail
+          mkdir -p "$HOME/.local/bin"
+          for v in 5.0.2 4.2.4; do
+            base="upx-${v}-amd64_linux"
+            if curl -fsSL --retry 3 --retry-delay 2 \
+              "https://github.com/upx/upx/releases/download/v${v}/${base}.tar.xz" \
+              -o "/tmp/${base}.tar.xz"; then
+              tar -xJf "/tmp/${base}.tar.xz" -C /tmp
+              install -m 755 "/tmp/${base}/upx" "$HOME/.local/bin/upx-${v}" && echo "installed upx-${v}"
+            else
+              echo "WARNING: failed to download upx-${v}; binaries will stay uncompressed"
+            fi
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # =========================
       # 9. patch rules

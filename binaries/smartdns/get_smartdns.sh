@@ -18,8 +18,29 @@ require_cmd curl
 require_cmd md5sum
 require_cmd awk
 require_cmd sed
-require_cmd "${UPX5}"
-require_cmd "${UPX4}"
+
+# UPX 在部分构建环境可能不可用：缺失或压缩失败时保留未压缩二进制，
+# 避免整条发布流水线因为压缩工具缺失而中断。
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+compress_binary() {
+	local upx_bin="$1"
+	local target="$2"
+	local backup="${target}.uncompressed"
+
+	if ! have_cmd "${upx_bin}"; then
+		echo "WARNING: ${upx_bin} unavailable; keeping uncompressed ${target}"
+		return 0
+	fi
+
+	cp -f "${target}" "${backup}"
+	if "${upx_bin}" --lzma --ultra-brute "${target}"; then
+		rm -f "${backup}"
+	else
+		echo "WARNING: ${upx_bin} failed for ${target}; restoring the original binary."
+		mv -f "${backup}" "${target}"
+	fi
+}
 
 API_URL="${API_URL:-https://api.github.com/repos/pymumu/smartdns/releases/latest}"
 
@@ -85,12 +106,9 @@ cp -f "${TMP_DIR}/smartdns-arm" "${OUT_DIR}/smartdns_armv5"
 
 chmod +x "${OUT_DIR}/smartdns_arm64" "${OUT_DIR}/smartdns_armv7" "${OUT_DIR}/smartdns_armv5"
 
-echo "compressing with ${UPX5}: smartdns_arm64"
-"${UPX5}" --lzma --ultra-brute "${OUT_DIR}/smartdns_arm64"
-echo "compressing with ${UPX5}: smartdns_armv7"
-"${UPX5}" --lzma --ultra-brute "${OUT_DIR}/smartdns_armv7"
-echo "compressing with ${UPX4}: smartdns_armv5"
-"${UPX4}" --lzma --ultra-brute "${OUT_DIR}/smartdns_armv5"
+compress_binary "${UPX5}" "${OUT_DIR}/smartdns_arm64"
+compress_binary "${UPX5}" "${OUT_DIR}/smartdns_armv7"
+compress_binary "${UPX4}" "${OUT_DIR}/smartdns_armv5"
 
 (cd "${OUT_DIR}" && md5sum smartdns_arm64 smartdns_armv7 smartdns_armv5 > md5sum.txt)
 
