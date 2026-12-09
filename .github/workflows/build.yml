@@ -135,10 +135,7 @@ jobs:
               fancyss/ss/ssconfig.sh \
               white_list.txt \
               black_list.txt \
-              ss_update.sh \
               fancyss/scripts/ss_xray.sh \
-              binaries/naive/get_latest.sh \
-              binaries/smartdns/get_smartdns.sh \
               clear.py || true
 
             # add 全部
@@ -159,10 +156,7 @@ jobs:
             build-custom.sh \
             white_list.txt \
             black_list.txt \
-            ss_update.sh \
             fancyss/scripts/ss_xray.sh \
-            binaries/naive/get_latest.sh \
-            binaries/smartdns/get_smartdns.sh \
             clear.py || true
 
       # =========================
@@ -501,8 +495,6 @@ jobs:
           # 供 binaries/*/get_*.sh 查询 GitHub Release 元数据，避免未认证限流 403。
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # mod/ 是本地定制层，构建前注入，避免被上游同步覆盖
-          bash mod/apply.sh
           chmod +x build-custom.sh
           ./build-custom.sh
 
