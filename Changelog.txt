@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.6.3（20261209）
+   - update	fix(ci): 恢复 naive get_latest.sh 自包含版本并加入合并保护
+   - update	Fix heartbeat patch using function boundary replacement
+   - update	Correct heartbeat patch regex escaping
+   - update	Fix failover refresh patch for upstream heartbeat changes
+   - update	sync upstream + auto patch
+
 3.6.2（20261209）
    - update	Fix heartbeat patch using function boundary replacement
    - update	Correct heartbeat patch regex escaping
