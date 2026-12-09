@@ -442,14 +442,14 @@ jobs:
               data = data.replace(legacy_old, legacy_new, 1)
           else:
               function_match = re.search(
-                  r'function handle_ss_status_heartbeat\\(showRefreshPrompt\\) \\{[\\s\\S]*?\\n\\}',
+                  r'function handle_ss_status_heartbeat\(showRefreshPrompt\) \{[\s\S]*?\\n\}',
                   data
               )
               if not function_match:
                   raise SystemExit("ERROR: heartbeat function not found; refusing to continue")
               function_text = function_match.group(0)
               prompt_pattern = re.compile(
-                  r'if \\(showRefreshPrompt\\) \\{\\s*layer\\.confirm\\([\\s\\S]*?\\n\\s*\\);\\s*\\}'
+                  r'if \(showRefreshPrompt\) \{\s*layer\\.confirm\([\s\S]*?\\n\s*\);\s*\}'
               )
               patched_function, count = prompt_pattern.subn(
                   '''if (showRefreshPrompt && !window.is_reloading) {
