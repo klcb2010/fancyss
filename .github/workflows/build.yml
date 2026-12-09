@@ -497,6 +497,9 @@ jobs:
       # =========================
       - name: Build packages
         if: steps.build_decision.outputs.needs_build == 'true'
+        env:
+          # 供 binaries/*/get_*.sh 查询 GitHub Release 元数据，避免未认证限流 403。
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           chmod +x build-custom.sh
           ./build-custom.sh

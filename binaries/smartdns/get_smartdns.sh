@@ -44,8 +44,27 @@ compress_binary() {
 
 API_URL="${API_URL:-https://api.github.com/repos/pymumu/smartdns/releases/latest}"
 
+# 共享 runner 的出口 IP 很容易触发 GitHub API 未认证限流（HTTP 403）。
+# 优先使用 GITHUB_TOKEN 认证，未提供时退回匿名请求。
+api_curl() {
+	if [ -n "${GITHUB_TOKEN:-}" ]; then
+		curl -fsSL --retry 4 --retry-delay 2 -H "Authorization: Bearer ${GITHUB_TOKEN}" "$@"
+	else
+		curl -fsSL --retry 4 --retry-delay 2 "$@"
+	fi
+}
+
 echo "fetching latest smartdns release info ..."
-JSON="$(curl -fsSL --retry 3 --retry-delay 1 "${API_URL}")"
+if ! JSON="$(api_curl "${API_URL}")"; then
+	# API 不可用时保留仓库中已有的快照，避免整条发布流水线中断。
+	echo "WARNING: failed to query smartdns release API; keeping existing snapshot." >&2
+	EXISTING="$(tr -d '\r\n' < latest.txt 2>/dev/null || true)"
+	if [ -n "${EXISTING}" ] && [ -s "${EXISTING}/md5sum.txt" ]; then
+		exit 0
+	fi
+	echo "error: no existing smartdns snapshot available" >&2
+	exit 1
+fi
 
 TAG="$(printf '%s' "${JSON}" | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
 if [ -z "${TAG}" ]; then

@@ -12,7 +12,28 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 echo ">>> Query latest stable NaiveProxy release"
 RELEASE_JSON="$WORK_DIR/release.json"
-curl -fsSL --retry 3 --retry-delay 2 "$API_URL" -o "$RELEASE_JSON"
+
+# 共享 runner 的出口 IP 容易触发 GitHub API 未认证限流，优先带 token 请求。
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+    if ! curl -fsSL --retry 4 --retry-delay 2 -H "Authorization: Bearer ${GITHUB_TOKEN}" "$API_URL" -o "$RELEASE_JSON"; then
+        QUERY_FAILED=1
+    fi
+else
+    if ! curl -fsSL --retry 4 --retry-delay 2 "$API_URL" -o "$RELEASE_JSON"; then
+        QUERY_FAILED=1
+    fi
+fi
+
+# API 不可用时保留仓库中已有的快照，避免整条发布流水线中断。
+if [ "${QUERY_FAILED:-0}" = "1" ]; then
+    echo "WARNING: failed to query NaiveProxy release API; keeping existing snapshot."
+    EXISTING="$(tr -d '\r\n' < "$SCRIPT_DIR/latest.txt" 2>/dev/null || true)"
+    if [ -n "${EXISTING}" ] && [ -s "$SCRIPT_DIR/${EXISTING}/md5sum.txt" ]; then
+        exit 0
+    fi
+    echo "ERROR: no existing NaiveProxy snapshot available."
+    exit 1
+fi
 
 TAG="$(jq -er '.tag_name | select(type == "string" and startswith("v"))' "$RELEASE_JSON")"
 LATEST_VERSION="${TAG#v}"
