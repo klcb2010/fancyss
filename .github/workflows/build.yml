@@ -409,63 +409,33 @@ jobs:
           with open(path, "r", encoding="utf-8") as f:
               data = f.read()
 
-          # 同时兼容旧版 heartbeat 和上游新版 ack-heartbeat 实现。
-          # 新版只替换确认弹窗，不改动异步 ACK、请求锁及错误回调。
-          legacy_old = '''function handle_ss_status_heartbeat(showRefreshPrompt) {
-          	var dbus_post = {};
-          	dbus_post["ss_heart_beat"] = "0";
-          	push_data("dummy_script.sh", "", dbus_post, "2");
-          	if (showRefreshPrompt) {
-          		layer.confirm('<li>科学上网插件页面需要刷新！</li><br /><li>由于故障转移功能已经在后台切换了节点，为了保证页面显示正确配置！需要刷新此页面！</li><br /><li>确定现在刷新吗？</li>', {
-          			time: 3e4,
-          			shade: 0.8
-          		}, function(index) {
-          			layer.close(index);
-          			refreshpage();
-          		}, function(index) {
-          			layer.close(index);
-          			return false;
-          		});
-          	}
-          }'''
-          legacy_new = '''function handle_ss_status_heartbeat(showRefreshPrompt) {
-          	var dbus_post = {};
-          	dbus_post["ss_heart_beat"] = "0";
-          	push_data("dummy_script.sh", "", dbus_post, "2");
-          	if (showRefreshPrompt && !window.is_reloading) {
-          		window.is_reloading = true;
-          		setTimeout(function(){ refreshpage(); }, 500);
-          	}
-          }'''
+          # 统一替换 heartbeat 函数：兼容上游异步 ACK 实现，保留 ACK 与失败回调。
+          start = data.find("function handle_ss_status_heartbeat(showRefreshPrompt)")
+          if start < 0:
+              raise SystemExit("ERROR: heartbeat function not found")
 
-          if legacy_old in data:
-              data = data.replace(legacy_old, legacy_new, 1)
-          else:
-              function_match = re.search(
-                  r'function handle_ss_status_heartbeat\(showRefreshPrompt\) \{[\s\S]*?\\n\}',
-                  data
-              )
-              if not function_match:
-                  raise SystemExit("ERROR: heartbeat function not found; refusing to continue")
-              function_text = function_match.group(0)
-              prompt_pattern = re.compile(
-                  r'if \(showRefreshPrompt\) \{\s*layer\\.confirm\([\s\S]*?\\n\s*\);\s*\}'
-              )
-              patched_function, count = prompt_pattern.subn(
-                  '''if (showRefreshPrompt && !window.is_reloading) {
+          next_function = data.find("\\nfunction ", start + 1)
+          if next_function < 0:
+              raise SystemExit("ERROR: cannot locate end of heartbeat function")
+
+          replacement = """function handle_ss_status_heartbeat(showRefreshPrompt) {
+          	if (statusHeartbeatAckPending) return;
+          	statusHeartbeatAckPending = true;
+          	var id = 1 + Math.floor(Math.random() * 99999999);
+          	fssAdminRequest(id, ["run", "ack-heartbeat"], function(reply) {
+          		statusHeartbeatAckPending = false;
+          		if (String(reply.result) !== "1") return;
+          		if (showRefreshPrompt && !window.is_reloading) {
           			window.is_reloading = true;
-          			setTimeout(function(){ refreshpage(); }, 500);
-          		}''',
-                  function_text,
-                  count=1
-              )
-              if count != 1:
-                  raise SystemExit("ERROR: expected one upstream refresh prompt block; refusing to continue")
-              data = data[:function_match.start()] + patched_function + data[function_match.end():]
+          			setTimeout(function() { refreshpage(); }, 500);
+          		}
+          	}, function() { statusHeartbeatAckPending = false; });
+          }"""
 
+          data = data[:start] + replacement + data[next_function:]
           with open(path, "w", encoding="utf-8") as f:
               f.write(data)
-          print("Patch success: heartbeat refresh lock applied")
+          print("Patch success: async heartbeat ACK preserved; duplicate refresh guarded")
           PY
       - name: Setup Go
         if: steps.build_decision.outputs.needs_build == 'true'
