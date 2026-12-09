@@ -137,6 +137,7 @@ jobs:
               black_list.txt \
               ss_update.sh \
               fancyss/scripts/ss_xray.sh \
+              binaries/naive/get_latest.sh \
               clear.py || true
 
             # add 全部
@@ -159,6 +160,7 @@ jobs:
             black_list.txt \
             ss_update.sh \
             fancyss/scripts/ss_xray.sh \
+            binaries/naive/get_latest.sh \
             clear.py || true
 
       # =========================

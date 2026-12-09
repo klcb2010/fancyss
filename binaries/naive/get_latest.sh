@@ -88,30 +88,23 @@ download_binary arm64 aarch64_cortex-a53-static upx-5.0.2
 download_binary armv7 arm_cortex-a9-static upx-5.0.2
 download_binary armv5 arm_arm926ej-s upx-4.2.4
 
-update_armv5_upx424() {
-  # Keep the same update() workflow, but force armv5 to be packed by upx-4.2.4
-  # by temporarily shadowing upx-5.0.2 in PATH for this call only.
-  (
-  local tmp_path
-  tmp_path="$(mktemp -d)"
-  trap 'rm -rf "${tmp_path}"' EXIT
-  cat > "${tmp_path}/upx-5.0.2" <<'EOF'
-#!/usr/bin/env sh
-exec upx-4.2.4 "$@"
-EOF
-  chmod +x "${tmp_path}/upx-5.0.2"
-  PATH="${tmp_path}:${PATH}" update "$@"
-  )
-}
+for arch in arm64 armv7 armv5; do
+    if [ ! -s "$STAGE_DIR/naive_$arch" ]; then
+        echo "ERROR: missing staged NaiveProxy binary for $arch"
+        exit 1
+    fi
+done
 
-make(){
-  set_latest_release_version
-  update openwrt-aarch64_cortex-a53-static arm64
-  # use --lzma --ultra-brute to compress armv5 armnv7
-  update_armv5_upx424 openwrt-arm_cortex-a9-static armv5
-  update openwrt-arm_cortex-a9-static armv7
-  md5_binaries
-  echo -n "v$LATEST_VERSION" > latest.txt
-}
+for arch in arm64 armv7 armv5; do
+    install -m 755 "$STAGE_DIR/naive_$arch" "$RELEASE_DIR/naive_$arch"
+done
 
-make
+(
+    cd "$RELEASE_DIR"
+    rm -f md5sum.txt
+    md5sum naive_arm64 naive_armv7 naive_armv5 > md5sum.txt
+    md5sum -c md5sum.txt
+)
+
+printf '%s' "$TAG" > "$SCRIPT_DIR/latest.txt"
+echo ">>> NaiveProxy $TAG binaries are ready."
