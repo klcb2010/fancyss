@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.10（20261209）
+   - update	fix(ci): 补回 Build packages 中的 mod/apply.sh 调用
+   - update	refactor: 仓库文件还原上游，定制全部收敛到 mod/
+   - update	feat(ci): 新增 mod/ 本地定制层，所有改动改为构建前注入
+
 3.6.9（20261209）
    - update	refactor: 仓库文件还原上游，定制全部收敛到 mod/
    - update	feat(ci): 新增 mod/ 本地定制层，所有改动改为构建前注入
