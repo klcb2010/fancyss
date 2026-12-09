@@ -71,6 +71,7 @@ choose_package() {
 }
 
 update_ss() {
+    echo_date "fancyss 升级脚本启动（mod 版）"
     # 读取本地版本（优先 fancyss 路径，兼容旧 ss）
     if [ -f "/jffs/.koolshare/fancyss/version" ]; then
         local_ver=$(cat /jffs/.koolshare/fancyss/version 2>/dev/null)
@@ -137,33 +138,70 @@ update_ss() {
     echo_date "拼接的下载 URL: ${download_url}"
 
     echo_date "下载包: ${package_file}"
+    rm -f "${package_file}" 2>/dev/null
 
-    # 先用 curl 下载
-    run /tmp/curl-update -4k -sS -L --connect-timeout 8 --max-time 150 \
+    # -f：HTTP 出错（404 等）时不要写入错误页面，否则会被当成安装包
+    run /tmp/curl-update -4k -f -sS -L --connect-timeout 8 --max-time 300 \
         --retry 3 --retry-delay 2 $socks_proxy "${download_url}" -o "${package_file}"
+    curl_rc=$?
 
-    if [ $? -ne 0 ] || [ ! -s "${package_file}" ]; then
-        echo_date "curl 下载失败，尝试 wget..."
-        wget -q --tries=3 --timeout=10 "${download_url}" -O "${package_file}"
+    if [ "$curl_rc" -ne 0 ] || [ ! -s "${package_file}" ]; then
+        echo_date "curl 下载失败（rc=${curl_rc}），尝试 wget..."
+        rm -f "${package_file}" 2>/dev/null
+        wget -q --tries=3 --timeout=20 --no-check-certificate "${download_url}" -O "${package_file}"
     fi
 
     if [ ! -s "${package_file}" ]; then
-        echo_date "下载失败，请检查网络或 release 是否存在该包"
+        echo_date "下载失败：${download_url}"
+        echo_date "请检查网络，或确认 ${latest_tag} 的 release 包已经发布完成"
         exit 1
     fi
 
-    echo_date "下载完成，开始解压并安装"
-    tar -zxf "${package_file}" -C /tmp 2>/dev/null
+    # 完整性校验：tar 能读且确实包含 install.sh，避免残缺包继续往下走
+    if ! tar -tzf "${package_file}" >/tmp/fss_pkg.list 2>/tmp/fss_pkg.err; then
+        echo_date "安装包损坏（tar 校验失败）：$(tail -n1 /tmp/fss_pkg.err 2>/dev/null)"
+        echo_date "已删除损坏文件，请重新点击升级"
+        rm -f "${package_file}" 2>/dev/null
+        exit 1
+    fi
+    if ! grep -q '^shadowsocks/install.sh$' /tmp/fss_pkg.list; then
+        echo_date "安装包内容异常：未找到 shadowsocks/install.sh"
+        rm -f "${package_file}" /tmp/fss_pkg.list 2>/dev/null
+        exit 1
+    fi
 
-    install_script=$(find /tmp -name install.sh -type f 2>/dev/null | head -n1)
+    # 清理上次升级可能残留的解压目录，避免误用旧 install.sh
+    rm -rf /tmp/shadowsocks /tmp/install.sh /tmp/fancyss* 2>/dev/null
+
+    echo_date "下载完成，开始解压并安装"
+    if ! tar -zxf "${package_file}" -C /tmp; then
+        echo_date "解压失败，请重新点击升级"
+        rm -f "${package_file}" 2>/dev/null
+        exit 1
+    fi
+
+    install_script="/tmp/shadowsocks/install.sh"
+    if [ ! -f "${install_script}" ]; then
+        install_script=$(find /tmp -name install.sh -type f 2>/dev/null | head -n1)
+    fi
     if [ -z "$install_script" ]; then
         echo_date "未找到 install.sh，解压或包异常"
-        rm -f "${package_file}" fancyss* 2>/dev/null
+        rm -f "${package_file}" 2>/dev/null
         exit 1
     fi
 
     chmod +x "$install_script"
+    echo_date "执行安装脚本: ${install_script}"
     sh "$install_script"
+    install_rc=$?
+
+    new_ver=$(dbus get ss_basic_version_local 2>/dev/null)
+    if [ "${new_ver}" = "${latest_clean}" ]; then
+        echo_date "升级完成，当前版本：${new_ver}"
+    else
+        echo_date "升级未生效：安装后版本为 ${new_ver:-未知}，目标版本 ${latest_clean}（install 返回 ${install_rc}）"
+        exit 1
+    fi
 
     # 清理临时文件
     rm -rf /tmp/fancyss* /tmp/install.sh "${package_file}" 2>/dev/null

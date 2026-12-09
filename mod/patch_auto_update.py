@@ -89,11 +89,20 @@ if asp.exists():
             line_start = s.rfind("\n", 0, idx) + 1
             prefix = s[line_start:idx]
             prefix = prefix[: len(prefix) - len(prefix.lstrip())]
+            # 该行是「规则定时更新任务」multi 数组的最后一项，
+            # 新行必须插在数组结束标记 ]}, 之后，否则会被并入上一行而不渲染。
             line_end = s.find("\n", idx)
             if line_end < 0:
                 line_end = len(s)
             else:
                 line_end += 1
+            close = s.find("]},\n", line_end)
+            if close < 0:
+                raise SystemExit("ERROR: rule update row close marker not found")
+            # 新行与其它 title 行同缩进（取 ]}, 所在行的前导空白）
+            close_line_start = s.rfind("\n", 0, close) + 1
+            prefix = s[close_line_start:close]
+            line_end = close + len("]},\n")
             row = (
                 prefix + "{ title: '插件自动更新', hint:'44', multi: [\n"
                 + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'u', style:'width:auto', options:[[\"0\", \"关闭\"], [\"1\", \"开启\"]], value:'1'},\n"
