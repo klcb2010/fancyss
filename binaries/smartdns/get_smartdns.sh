@@ -59,7 +59,12 @@ if ! JSON="$(api_curl "${API_URL}")"; then
 	# API 不可用时保留仓库中已有的快照，避免整条发布流水线中断。
 	echo "WARNING: failed to query smartdns release API; keeping existing snapshot." >&2
 	EXISTING="$(tr -d '\r\n' < latest.txt 2>/dev/null || true)"
+	if [ -z "${EXISTING}" ]; then
+		EXISTING="$(ls -d v* 2>/dev/null | sort -V | tail -n 1 || true)"
+	fi
 	if [ -n "${EXISTING}" ] && [ -s "${EXISTING}/md5sum.txt" ]; then
+		printf '%s' "${EXISTING}" > latest.txt
+		echo "using existing snapshot: ${EXISTING}" >&2
 		exit 0
 	fi
 	echo "error: no existing smartdns snapshot available" >&2
@@ -82,6 +87,7 @@ fi
 OUT_DIR="v${VER}"
 if [ -d "${OUT_DIR}" ]; then
 	echo "already exists: ${SCRIPT_DIR}/${OUT_DIR}"
+	printf '%s' "${OUT_DIR}" > latest.txt
 	exit 0
 fi
 
@@ -130,5 +136,7 @@ compress_binary "${UPX5}" "${OUT_DIR}/smartdns_armv7"
 compress_binary "${UPX4}" "${OUT_DIR}/smartdns_armv5"
 
 (cd "${OUT_DIR}" && md5sum smartdns_arm64 smartdns_armv7 smartdns_armv5 > md5sum.txt)
+
+printf '%s' "${OUT_DIR}" > latest.txt
 
 echo "done: ${SCRIPT_DIR}/${OUT_DIR}"
