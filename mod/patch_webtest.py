@@ -68,5 +68,34 @@ if text.count(old) != 1:
     sys.exit(0)
 
 text = text.replace(old, new)
+# ---------------------------------------------------------------
+# 第二处：AnyTLS 批量测速并发 2 -> 1
+# 1GB 内存的路由器（aarch64_3plus_1g 档）并发 2 时会同时拉起
+# 2 个 anytls-zig + 2 份 webtest-tool，峰值内存容易被固件的
+# 进程监控 SIGKILL（表现为 "Killed" 且 dmesg 无 OOM 记录）。
+# ---------------------------------------------------------------
+old_thr = ('\taarch64_3plus_1g)\n'
+           '\t\tWT_LOW_END=0\n'
+           '\t\tWT_XRAY_THREADS=12\n'
+           '\t\tWT_SSR_THREADS=4\n'
+           '\t\tWT_TUIC_THREADS=2\n'
+           '\t\tWT_NAIVE_THREADS=2\n'
+           '\t\tWT_ANYTLS_THREADS=2\n')
+new_thr = ('\taarch64_3plus_1g)\n'
+           '\t\tWT_LOW_END=0\n'
+           '\t\tWT_XRAY_THREADS=12\n'
+           '\t\tWT_SSR_THREADS=4\n'
+           '\t\tWT_TUIC_THREADS=2\n'
+           '\t\tWT_NAIVE_THREADS=2\n'
+           '\t\tWT_ANYTLS_THREADS=1\n')
+
+if text.count(old_thr) == 1:
+    text = text.replace(old_thr, new_thr)
+    print("    ss_webtest.sh: anytls threads 2 -> 1")
+elif "WT_ANYTLS_THREADS=1" in text and "fss_webtest_lock_selfheal" in text:
+    print("    ss_webtest.sh: threads already adjusted")
+else:
+    print("    WARNING: anytls thread profile anchor not found")
+
 target.write_text(text, encoding="utf-8", errors="surrogateescape")
 print("    ss_webtest.sh: patched")
