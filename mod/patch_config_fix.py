@@ -48,5 +48,21 @@ new2 = "\t\tdbus remove fss_node_postsave_ids\n"
 if text.count(old2) == 1:
     text = text.replace(old2, new2)
 
+# ---------------------------------------------------------------
+# 第二处：RPC 模式调用的 ssconfig.sh apply 分支并不存在，
+# 导致保存&应用直接返回 0、结果文件仍是 checking，页面报"配置操作未执行"。
+# ---------------------------------------------------------------
+old_rpc = '\t\tif fss_admin_uint "$1"; then /bin/sh /koolshare/ss/ssconfig.sh apply; else start_fancyss; fi ;;\n'
+new_rpc = ('\t\t# fss_fix_apply: ssconfig.sh 没有 apply 分支，RPC 模式改走完整应用（与手动 start 一致）\n'
+           '\t\tstart_fancyss ;;\n')
+
+if text.count(old_rpc) == 1:
+    text = text.replace(old_rpc, new_rpc)
+    print("    ss_config.sh: rpc start branch fixed")
+elif "fss_fix_apply" in text:
+    print("    ss_config.sh: rpc start branch already fixed")
+else:
+    print("    WARNING: rpc start branch anchor not found")
+
 target.write_text(text, encoding="utf-8", errors="surrogateescape")
 print("    ss_config.sh: patched")
