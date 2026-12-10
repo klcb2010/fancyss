@@ -383,34 +383,47 @@ jobs:
         run: |
           set -euo pipefail
 
+          # 版本规则：<上游版本>.<本地序号>
+          #   上游 3.6.1 -> 本地 3.6.1.1，本地继续迭代 -> 3.6.1.2
+          #   上游发布 3.6.2 -> 本地 3.6.2.1（序号从 1 重新开始）
+          SYNC="${{ steps.compare_version.outputs.needs_sync }}"
           LAST_SUBJECT=$(git log -1 --format=%s)
+          CURRENT=$(jq -r '.version' packages/version.json.js)
+
           if [[ "$LAST_SUBJECT" == "chore: changelog for v"* ]]; then
-            VERSION=$(jq -r '.version' packages/version.json.js)
+            VERSION="$CURRENT"
             echo "检测到仅补写 Changelog 的自动提交，不重复递增版本：$VERSION"
-          elif git diff --quiet HEAD^ HEAD -- packages/version.json.js fancyss/ss/version; then
-            VERSION=$(jq -r '.version' packages/version.json.js)
-            IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
-
-            if [[ ! "$MAJOR" =~ ^[0-9]+$ || ! "$MINOR" =~ ^[0-9]+$ || ! "$PATCH" =~ ^[0-9]+$ ]]; then
-              echo "Invalid version in packages/version.json.js: $VERSION"
+          elif [ "$SYNC" = "true" ]; then
+            BASE3=$(printf '%s' "$CURRENT" | sed 's/^v//' | sed 's/[^0-9.].*$//' | awk -F. '{print $1"."$2"."$3}')
+            if ! printf '%s' "$BASE3" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "Invalid upstream version: $CURRENT"
               exit 1
             fi
-
-            VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
-            jq --arg version "$VERSION" '.version = $version' packages/version.json.js > /tmp/version.json.js
-            mv /tmp/version.json.js packages/version.json.js
-            printf '%s\n' "$VERSION" > fancyss/ss/version
-            echo "自动递增版本至 $VERSION"
-          else
-            PACKAGE_VERSION=$(jq -r '.version' packages/version.json.js)
+            VERSION="${BASE3}.1"
+            echo "已同步上游 $CURRENT，本地版本设为 $VERSION"
+          elif ! git diff --quiet HEAD^ HEAD -- packages/version.json.js fancyss/ss/version; then
             RUNTIME_VERSION=$(tr -d '\r\n' < fancyss/ss/version)
-            if [ "$PACKAGE_VERSION" != "$RUNTIME_VERSION" ]; then
-              echo "Version mismatch: packages=$PACKAGE_VERSION runtime=$RUNTIME_VERSION"
+            if [ "$CURRENT" != "$RUNTIME_VERSION" ]; then
+              echo "Version mismatch: packages=$CURRENT runtime=$RUNTIME_VERSION"
               exit 1
             fi
-            VERSION="$PACKAGE_VERSION"
+            VERSION="$CURRENT"
             echo "本次提交已同步修改两个版本文件，使用版本 $VERSION"
+          else
+            if printf '%s' "$CURRENT" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+              VERSION=$(printf '%s' "$CURRENT" | awk -F. '{print $1"."$2"."$3"."($4+1)}')
+            elif printf '%s' "$CURRENT" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              VERSION="${CURRENT}.1"
+            else
+              echo "Invalid version in packages/version.json.js: $CURRENT"
+              exit 1
+            fi
+            echo "自动递增版本至 $VERSION"
           fi
+
+          jq --arg version "$VERSION" '.version = $version' packages/version.json.js > /tmp/version.json.js
+          mv /tmp/version.json.js packages/version.json.js
+          printf '%s\n' "$VERSION" > fancyss/ss/version
 
           # 每个正式版本都必须有对应日志；上游同步步骤已生成的条目不会重复覆盖。
           python3 - "$VERSION" <<'PY'

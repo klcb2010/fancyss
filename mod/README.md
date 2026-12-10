@@ -66,3 +66,18 @@ bash mod/apply.sh
 - 要新增定制文件：直接放进 `mod/files/<相对路径>`，`apply.sh` 会自动遍历注入，无需改脚本。
 - `.github/workflows/build.yml` 无法自我注入（它决定是否执行 mod），改动直接写在 workflow 里。
 - 本地验证：在仓库根执行 `bash mod/apply.sh`，再核对目标文件；该脚本可重复执行（幂等）。
+
+## 版本号规则
+
+本地版本 = `<上游版本>.<本地序号>`：
+
+| 情况 | 版本 |
+| --- | --- |
+| 上游发布 3.6.1，首次同步 | `3.6.1.1` |
+| 同一上游版本下继续改动 | `3.6.1.2` → `3.6.1.3` |
+| 上游发布 3.6.2 | `3.6.2.1`（序号重新从 1 开始） |
+
+- 生成逻辑：`.github/workflows/build.yml` 的 `Bump version and refresh release tag`
+  （`needs_sync=true` 时取上游版本 + `.1`，否则末位 +1）
+- 页面「升级到 x.y.z.w」的比较：`mod/patch_version_scheme.py` 注入 `fss_version_gt`，
+  替换原本依赖外部脚本的 `versionCompare`，保证四段版本能正确比较

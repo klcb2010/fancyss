@@ -79,4 +79,9 @@ python3 "${MOD_DIR}/patch_auto_update.py" "${REPO_ROOT}"
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_upgrade_channel.py" "${REPO_ROOT}"
 
+# ---------------------------------------------------------------
+# 5) 四段版本号（上游版本 + 本地序号）的前端比较
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_version_scheme.py" "${REPO_ROOT}"
+
 echo ">>> mod/apply.sh: done"
