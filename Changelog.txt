@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.1.1（20261210）
+   - update	feat: 版本号改为「上游版本 + 本地序号」（3.6.1 → 3.6.1.1）
+   - update	Update README.md
+   - update	fix: 「检查并更新」改走 ss_admin.sh 的 update-plugin 动作
+
 3.6.13（20261209）
    - update	fix: 「检查并更新」改走 ss_admin.sh 的 update-plugin 动作
    - update	fix: 自动更新开关插入位置修正 + 升级脚本加固
