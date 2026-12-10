@@ -129,7 +129,9 @@ update_ss() {
     echo_date "检测到新版本 ${latest_clean}，开始更新"
 
     cd /tmp || exit 1
+    # 清理旧包与上次解压残留（必须在下载之前，避免误删本次下载的安装包）
     rm -f fancyss_*.tar.gz 2>/dev/null
+    rm -rf /tmp/shadowsocks /tmp/install.sh 2>/dev/null
 
     package_file=$(choose_package)
     download_url="${main_url}/releases/download/${latest_tag}/${package_file}"
@@ -170,9 +172,6 @@ update_ss() {
         exit 1
     fi
 
-    # 清理上次升级可能残留的解压目录，避免误用旧 install.sh
-    rm -rf /tmp/shadowsocks /tmp/install.sh /tmp/fancyss* 2>/dev/null
-
     echo_date "下载完成，开始解压并安装"
     if ! tar -zxf "${package_file}" -C /tmp; then
         echo_date "解压失败，请重新点击升级"
@@ -204,7 +203,7 @@ update_ss() {
     fi
 
     # 清理临时文件
-    rm -rf /tmp/fancyss* /tmp/install.sh "${package_file}" 2>/dev/null
+    rm -rf /tmp/shadowsocks /tmp/install.sh "${package_file}" 2>/dev/null
 
     echo_date "更新完成"
 }
