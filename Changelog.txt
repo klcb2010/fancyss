@@ -1,5 +1,11 @@
 fancyss Changelog
 
+3.6.1.6（20261210）
+   - update	feat(update): 升级完成后自动补跑一次延迟测速
+   - update	fix(ui): 管理会话失效提示改为 120 秒一次
+   - update	fix(apply): 保存&应用改走完整应用，修复"配置操作未执行"
+   - update	fix(config): 修正 ss_config.sh 中未定义的 SCHEMA2_POSTSAVE_IDS_KEY
+
 3.6.1.5（20261210）
    - update	fix(apply): 保存&应用改走完整应用，修复"配置操作未执行"
    - update	fix(config): 修正 ss_config.sh 中未定义的 SCHEMA2_POSTSAVE_IDS_KEY
