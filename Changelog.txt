@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.1.2（20261210）
+   - update	fix(webtest): 残留 /tmp/webtest.lock 自愈，避免定时测速永久空跑
+   - update	feat: 版本号改为「上游版本 + 本地序号」（3.6.1 → 3.6.1.1）
+   - update	Update README.md
+
 3.6.1.1（20261210）
    - update	feat: 版本号改为「上游版本 + 本地序号」（3.6.1 → 3.6.1.1）
    - update	Update README.md
