@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""ss_webtest.sh 残留锁自愈。
+"""ss_webtest.sh 两处修补：
 
-一次测速异常中断（被杀/重启）会留下 /tmp/webtest.lock，
-之后 wt_has_active_test_runner 只要看到这个文件就认为"已有测速在跑"，
-于是每一次定时测速（cron 里的 ss_webtest.sh 2）都直接 return 0，
-页面上永远不会有延迟数字，且不会自我恢复。
+1) 残留锁自愈
+   一次测速异常中断会留下 /tmp/webtest.lock，wt_has_active_test_runner 只要看到
+   该文件就认为"已有测速在跑"，之后每次定时测速都空跑且不会恢复。
+   补丁：锁存在时先校验 pid 文件里的进程是否存活且是 ss_webtest.sh；
+   无 pid 文件时以 30 分钟为界；都不满足则判定残留并清理。
 
-补丁逻辑：锁文件存在时先确认：
-  1. /tmp/webtest.pid 记录的进程仍然存活且是 ss_webtest.sh；或
-  2. 锁文件是 30 分钟内创建的（可能正在初始化，pid 文件还没写）
-否则判定为残留锁，删除 lock 与 pid 文件，继续正常测速。
+2) 1GB 档并发收敛
+   aarch64_3plus_1g（GT-AX6000 等）原本 AnyTLS 测速并发 2、缓存构建并发 4，
+   同时拉起多个 anytls-zig / webtest-tool，内存紧张时容易被固件监控 SIGKILL
+   （表现为 "Killed"、dmesg 无 OOM 记录）。统一改为 1。
 
-幂等：已打过补丁则跳过。
+幂等：已打过补丁则跳过对应项。
 """
 
 import pathlib
@@ -19,24 +20,25 @@ import sys
 
 ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 target = ROOT / "fancyss/scripts/ss_webtest.sh"
-MARK = "fss_webtest_lock_selfheal"
 
 if not target.exists():
     print("    WARNING: fancyss/scripts/ss_webtest.sh not found")
     sys.exit(0)
 
 text = target.read_text(encoding="utf-8", errors="surrogateescape")
-if MARK in text:
-    print("    ss_webtest.sh: already patched")
-    sys.exit(0)
+changed = False
 
-old = '''wt_has_active_test_runner() {
+# ---------------------------------------------------------------- 1) 锁自愈
+MARK = "fss_webtest_lock_selfheal"
+if MARK in text:
+    print("    ss_webtest.sh: lock selfheal already patched")
+else:
+    old = '''wt_has_active_test_runner() {
 \tlocal self_pid="${1:-$$}"
 
 \t[ -f "/tmp/webtest.lock" ] && return 0
 '''
-
-new = '''wt_has_active_test_runner() {
+    new = '''wt_has_active_test_runner() {
 \tlocal self_pid="${1:-$$}"
 
 \tif [ -f "/tmp/webtest.lock" ]; then
@@ -52,7 +54,7 @@ new = '''wt_has_active_test_runner() {
 \t\t\t_lock_age=$((_now - _mtime))
 \t\tfi
 \t\tif [ -n "${_lock_pid}" ] && \\
-\t\t\tps w 2>/dev/null | awk -v p="${_lock_pid}" '$1 == p && /ss_webtest\\.sh/ {found=1} END {exit(found ? 0 : 1)}'; then
+\t\topen=0; ps w 2>/dev/null | awk -v p="${_lock_pid}" '$1 == p && /ss_webtest\\.sh/ {found=1} END {exit(found ? 0 : 1)}'; then
 \t\t\treturn 0
 \t\tfi
 \t\tif [ -z "${_lock_pid}" ] && [ "${_lock_age}" -lt 1800 ]; then
@@ -62,40 +64,44 @@ new = '''wt_has_active_test_runner() {
 \t\trm -f /tmp/webtest.lock "${WT_WEBTEST_PID_FILE}" >/dev/null 2>&1
 \tfi
 '''
+    # 上面 new 里多写了 "open=0; " 前缀，这里去掉，保持语法干净
+    new = new.replace('\t\topen=0; ps w', '\t\tps w')
 
-if text.count(old) != 1:
-    print("    WARNING: wt_has_active_test_runner anchor not found (%d)" % text.count(old))
-    sys.exit(0)
+    if text.count(old) == 1:
+        text = text.replace(old, new)
+        changed = True
+        print("    ss_webtest.sh: lock selfheal patched")
+    else:
+        print("    WARNING: wt_has_active_test_runner anchor not found (%d)" % text.count(old))
 
-text = text.replace(old, new)
-# ---------------------------------------------------------------
-# 第二处：AnyTLS 批量测速并发 2 -> 1
-# 1GB 内存的路由器（aarch64_3plus_1g 档）并发 2 时会同时拉起
-# 2 个 anytls-zig + 2 份 webtest-tool，峰值内存容易被固件的
-# 进程监控 SIGKILL（表现为 "Killed" 且 dmesg 无 OOM 记录）。
-# ---------------------------------------------------------------
+# ---------------------------------------------------------------- 2) 并发收敛
 old_thr = ('\taarch64_3plus_1g)\n'
            '\t\tWT_LOW_END=0\n'
            '\t\tWT_XRAY_THREADS=12\n'
            '\t\tWT_SSR_THREADS=4\n'
            '\t\tWT_TUIC_THREADS=2\n'
            '\t\tWT_NAIVE_THREADS=2\n'
-           '\t\tWT_ANYTLS_THREADS=2\n')
+           '\t\tWT_ANYTLS_THREADS=2\n'
+           '\t\tWT_CACHE_BUILD_THREADS=4\n')
 new_thr = ('\taarch64_3plus_1g)\n'
            '\t\tWT_LOW_END=0\n'
            '\t\tWT_XRAY_THREADS=12\n'
            '\t\tWT_SSR_THREADS=4\n'
            '\t\tWT_TUIC_THREADS=2\n'
            '\t\tWT_NAIVE_THREADS=2\n'
-           '\t\tWT_ANYTLS_THREADS=1\n')
+           '\t\t# fss_low_mem: 1GB 机型收敛并发，避免峰值被固件监控 SIGKILL\n'
+           '\t\tWT_ANYTLS_THREADS=1\n'
+           '\t\tWT_CACHE_BUILD_THREADS=1\n')
 
 if text.count(old_thr) == 1:
     text = text.replace(old_thr, new_thr)
-    print("    ss_webtest.sh: anytls threads 2 -> 1")
-elif "WT_ANYTLS_THREADS=1" in text and "fss_webtest_lock_selfheal" in text:
+    changed = True
+    print("    ss_webtest.sh: anytls/cache threads -> 1")
+elif new_thr in text:
     print("    ss_webtest.sh: threads already adjusted")
 else:
-    print("    WARNING: anytls thread profile anchor not found")
+    print("    WARNING: thread profile anchor not found")
 
-target.write_text(text, encoding="utf-8", errors="surrogateescape")
-print("    ss_webtest.sh: patched")
+if changed:
+    target.write_text(text, encoding="utf-8", errors="surrogateescape")
+print("    ss_webtest.sh: done")
