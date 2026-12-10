@@ -7,7 +7,7 @@ type fss_prepare_jq >/dev/null 2>&1 || . "$KSROOT/scripts/ss_jq.sh"
 [ -f "${KSROOT}/scripts/base.sh" ] && source ${KSROOT}/scripts/base.sh
 . "${FSS_INSTALL_SCRIPTS:-$KSROOT/scripts}/ss_log.sh"
 
-FSS_WEBTEST_CACHE_GEN_REV="20261207_ss_http_upgrade"
+FSS_WEBTEST_CACHE_GEN_REV="20261210_hy2_fm_udphop"
 
 # simple-obfs HTTP requires an Upgrade request even though the payload is a
 # Shadowsocks TCP stream. This is Xray's HTTP header, not a WebSocket transport.
@@ -23,14 +23,19 @@ FSS_NODE_BOOL_FIELDS="
 v2ray_use_json
 v2ray_mux_enable
 v2ray_network_security_ai
+v2ray_network_security_alpn_h3
 v2ray_network_security_alpn_h2
 v2ray_network_security_alpn_http
 xray_use_json
 xray_network_security_ai
+xray_network_security_alpn_h3
 xray_network_security_alpn_h2
 xray_network_security_alpn_http
 xray_show
 trojan_ai
+trojan_alpn_h3
+trojan_alpn_h2
+trojan_alpn_http
 trojan_tfo
 hy2_ai
 hy2_tfo
@@ -288,6 +293,51 @@ fss_clear_webtest_runtime_results() {
 		"${FSS_WEBTEST_RUNTIME_STREAM_FILE}" \
 		"${FSS_WEBTEST_RUNTIME_BACKUP_FILE}" >/dev/null 2>&1
 	dbus remove ss_basic_webtest_ts >/dev/null 2>&1
+	dbus remove ss_basic_webtest_ts_epoch >/dev/null 2>&1
+}
+
+fss_prune_webtest_runtime_nodes() {
+	local ids_raw="$1"
+	local ids_csv=""
+	local file_path=""
+	local tmp_file=""
+
+	ids_csv="$(printf '%s' "${ids_raw}" | tr ' \t\r\n' ',' | sed 's/,\+/,/g; s/^,//; s/,$//')"
+	[ -n "${ids_csv}" ] || return 0
+	for file_path in "${FSS_WEBTEST_RUNTIME_FILE}" "${FSS_WEBTEST_RUNTIME_STREAM_FILE}" "${FSS_WEBTEST_RUNTIME_BACKUP_FILE}"
+	do
+		[ -f "${file_path}" ] || continue
+		tmp_file="${file_path}.prune.$$"
+		awk -F '>' -v csv=",${ids_csv}," '
+			{
+				if ($1 != "" && index(csv, "," $1 ",") > 0) next
+				print
+			}
+		' "${file_path}" > "${tmp_file}" 2>/dev/null && mv -f "${tmp_file}" "${file_path}" || rm -f "${tmp_file}" >/dev/null 2>&1
+	done
+}
+
+fss_prune_webtest_runtime_stale_nodes() {
+	local keep_csv=""
+	local file_path=""
+	local tmp_file=""
+
+	keep_csv="$(dbus get fss_node_order 2>/dev/null | tr -d ' \t\r\n')"
+	if [ -z "${keep_csv}" ]; then
+		fss_clear_webtest_runtime_results
+		return 0
+	fi
+	for file_path in "${FSS_WEBTEST_RUNTIME_FILE}" "${FSS_WEBTEST_RUNTIME_STREAM_FILE}" "${FSS_WEBTEST_RUNTIME_BACKUP_FILE}"
+	do
+		[ -f "${file_path}" ] || continue
+		tmp_file="${file_path}.stale.$$"
+		awk -F '>' -v csv=",${keep_csv}," '
+			{
+				if ($1 ~ /^[0-9]+$/ && index(csv, "," $1 ",") == 0) next
+				print
+			}
+		' "${file_path}" > "${tmp_file}" 2>/dev/null && mv -f "${tmp_file}" "${file_path}" || rm -f "${tmp_file}" >/dev/null 2>&1
+	done
 }
 
 fss_clear_reference_notice() {
@@ -369,7 +419,7 @@ fss_touch_node_config_ts() {
 
 fss_node_field_affects_direct_domains() {
 	case "$1" in
-	type|server|naive_server|hy2_server|anytls_server|v2ray_use_json|v2ray_json|xray_use_json|xray_json|tuic_json)
+	type|server|naive_server|hy2_server|anytls_server|v2ray_use_json|v2ray_json|xray_use_json|xray_json|tuic_json|chain_relay_id|chain_landing_id)
 		return 0
 		;;
 	esac
@@ -1401,6 +1451,7 @@ fss_prune_node_json() {
 				or $k == "v2ray_network_host"
 				or $k == "v2ray_network_security"
 				or $k == "v2ray_network_security_ai"
+				or $k == "v2ray_network_security_alpn_h3"
 				or $k == "v2ray_network_security_alpn_h2"
 				or $k == "v2ray_network_security_alpn_http"
 				or $k == "v2ray_network_security_sni"
@@ -1428,6 +1479,7 @@ fss_prune_node_json() {
 				or $k == "xray_network_host"
 				or $k == "xray_network_security"
 				or $k == "xray_network_security_ai"
+				or $k == "xray_network_security_alpn_h3"
 				or $k == "xray_network_security_alpn_h2"
 				or $k == "xray_network_security_alpn_http"
 				or $k == "xray_network_security_sni"
@@ -1444,6 +1496,9 @@ fss_prune_node_json() {
 				$k == "server"
 				or $k == "port"
 				or $k == "trojan_ai"
+				or $k == "trojan_alpn_h3"
+				or $k == "trojan_alpn_h2"
+				or $k == "trojan_alpn_http"
 				or $k == "trojan_uuid"
 				or $k == "trojan_sni"
 				or $k == "trojan_pcs"
@@ -1475,12 +1530,18 @@ fss_prune_node_json() {
 				or $k == "hy2_ai"
 				or $k == "hy2_tfo"
 				or $k == "hy2_cg"
+				or $k == "hy2_fm"
 			elif $type == "9" then
 				$k == "anytls_server"
 				or $k == "anytls_port"
 				or $k == "anytls_pass"
 				or $k == "anytls_sni" or $k == "anytls_no_reuse" or $k == "anytls_dial_timeout" or $k == "anytls_idle_check" or $k == "anytls_idle_timeout" or $k == "anytls_min_idle"
 				or $k == "anytls_ai"
+			elif $type == "10" then
+				$k == "chain_relay_id"
+				or $k == "chain_relay_identity"
+				or $k == "chain_landing_id"
+				or $k == "chain_landing_identity"
 			else
 				false
 			end;
@@ -2214,19 +2275,21 @@ fss_legacy_node_dump_to_v2_tsv() {
 			elif $type == "1" then
 				$k == "server" or $k == "port" or $k == "method" or $k == "password" or $k == "rss_protocol" or $k == "rss_protocol_param" or $k == "rss_obfs" or $k == "rss_obfs_param"
 			elif $type == "3" then
-				$k == "server" or $k == "port" or $k == "v2ray_uuid" or $k == "v2ray_alterid" or $k == "v2ray_security" or $k == "v2ray_network" or $k == "v2ray_headtype_tcp" or $k == "v2ray_headtype_kcp" or $k == "v2ray_kcp_seed" or $k == "v2ray_headtype_quic" or $k == "v2ray_grpc_mode" or $k == "v2ray_grpc_authority" or $k == "v2ray_network_path" or $k == "v2ray_network_host" or $k == "v2ray_network_security" or $k == "v2ray_network_security_ai" or $k == "v2ray_network_security_alpn_h2" or $k == "v2ray_network_security_alpn_http" or $k == "v2ray_network_security_sni" or $k == "v2ray_mux_concurrency" or $k == "v2ray_json" or $k == "v2ray_use_json" or $k == "v2ray_mux_enable"
+				$k == "server" or $k == "port" or $k == "v2ray_uuid" or $k == "v2ray_alterid" or $k == "v2ray_security" or $k == "v2ray_network" or $k == "v2ray_headtype_tcp" or $k == "v2ray_headtype_kcp" or $k == "v2ray_kcp_seed" or $k == "v2ray_headtype_quic" or $k == "v2ray_grpc_mode" or $k == "v2ray_grpc_authority" or $k == "v2ray_network_path" or $k == "v2ray_network_host" or $k == "v2ray_network_security" or $k == "v2ray_network_security_ai" or $k == "v2ray_network_security_alpn_h3" or $k == "v2ray_network_security_alpn_h2" or $k == "v2ray_network_security_alpn_http" or $k == "v2ray_network_security_sni" or $k == "v2ray_mux_concurrency" or $k == "v2ray_json" or $k == "v2ray_use_json" or $k == "v2ray_mux_enable"
 			elif $type == "4" then
-				$k == "server" or $k == "port" or $k == "xray_uuid" or $k == "xray_alterid" or $k == "xray_prot" or $k == "xray_encryption" or $k == "xray_flow" or $k == "xray_network" or $k == "xray_headtype_tcp" or $k == "xray_headtype_kcp" or $k == "xray_kcp_seed" or $k == "xray_headtype_quic" or $k == "xray_grpc_mode" or $k == "xray_grpc_authority" or $k == "xray_xhttp_mode" or $k == "xray_xhttp_extra" or $k == "xray_fm" or $k == "xray_network_path" or $k == "xray_network_host" or $k == "xray_network_security" or $k == "xray_network_security_ai" or $k == "xray_network_security_alpn_h2" or $k == "xray_network_security_alpn_http" or $k == "xray_network_security_sni" or $k == "xray_pcs" or $k == "xray_vcn" or $k == "xray_fingerprint" or $k == "xray_publickey" or $k == "xray_shortid" or $k == "xray_spiderx" or $k == "xray_show" or $k == "xray_json" or $k == "xray_use_json"
+				$k == "server" or $k == "port" or $k == "xray_uuid" or $k == "xray_alterid" or $k == "xray_prot" or $k == "xray_encryption" or $k == "xray_flow" or $k == "xray_network" or $k == "xray_headtype_tcp" or $k == "xray_headtype_kcp" or $k == "xray_kcp_seed" or $k == "xray_headtype_quic" or $k == "xray_grpc_mode" or $k == "xray_grpc_authority" or $k == "xray_xhttp_mode" or $k == "xray_xhttp_extra" or $k == "xray_fm" or $k == "xray_network_path" or $k == "xray_network_host" or $k == "xray_network_security" or $k == "xray_network_security_ai" or $k == "xray_network_security_alpn_h3" or $k == "xray_network_security_alpn_h2" or $k == "xray_network_security_alpn_http" or $k == "xray_network_security_sni" or $k == "xray_pcs" or $k == "xray_vcn" or $k == "xray_fingerprint" or $k == "xray_publickey" or $k == "xray_shortid" or $k == "xray_spiderx" or $k == "xray_show" or $k == "xray_json" or $k == "xray_use_json"
 			elif $type == "5" then
-				$k == "server" or $k == "port" or $k == "trojan_ai" or $k == "trojan_uuid" or $k == "trojan_sni" or $k == "trojan_pcs" or $k == "trojan_vcn" or $k == "trojan_tfo" or $k == "trojan_plugin" or $k == "trojan_obfs" or $k == "trojan_obfshost" or $k == "trojan_obfsuri"
+				$k == "server" or $k == "port" or $k == "trojan_ai" or $k == "trojan_alpn_h3" or $k == "trojan_alpn_h2" or $k == "trojan_alpn_http" or $k == "trojan_uuid" or $k == "trojan_sni" or $k == "trojan_pcs" or $k == "trojan_vcn" or $k == "trojan_tfo" or $k == "trojan_plugin" or $k == "trojan_obfs" or $k == "trojan_obfshost" or $k == "trojan_obfsuri"
 			elif $type == "6" then
 				$k == "naive_prot" or $k == "naive_server" or $k == "naive_port" or $k == "naive_user" or $k == "naive_pass"
 			elif $type == "7" then
 				$k == "tuic_json"
 			elif $type == "8" then
-				$k == "hy2_server" or $k == "hy2_port" or $k == "hy2_hop_interval" or $k == "hy2_pass" or $k == "hy2_up" or $k == "hy2_dl" or $k == "hy2_obfs" or $k == "hy2_obfs_pass" or $k == "hy2_sni" or $k == "hy2_pcs" or $k == "hy2_vcn" or $k == "hy2_ai" or $k == "hy2_tfo" or $k == "hy2_cg"
+				$k == "hy2_server" or $k == "hy2_port" or $k == "hy2_hop_interval" or $k == "hy2_pass" or $k == "hy2_up" or $k == "hy2_dl" or $k == "hy2_obfs" or $k == "hy2_obfs_pass" or $k == "hy2_sni" or $k == "hy2_pcs" or $k == "hy2_vcn" or $k == "hy2_ai" or $k == "hy2_tfo" or $k == "hy2_cg" or $k == "hy2_fm"
 			elif $type == "9" then
 				$k == "anytls_server" or $k == "anytls_port" or $k == "anytls_pass" or $k == "anytls_sni" or $k == "anytls_no_reuse" or $k == "anytls_dial_timeout" or $k == "anytls_idle_check" or $k == "anytls_idle_timeout" or $k == "anytls_min_idle" or $k == "anytls_ai"
+			elif $type == "10" then
+				$k == "chain_relay_id" or $k == "chain_relay_identity" or $k == "chain_landing_id" or $k == "chain_landing_identity"
 			else
 				false
 			end;
@@ -2267,14 +2330,19 @@ fss_legacy_node_dump_to_v2_tsv() {
 			| .v2ray_use_json = bool_value(.v2ray_use_json // "")
 			| .v2ray_mux_enable = bool_value(.v2ray_mux_enable // "")
 			| .v2ray_network_security_ai = bool_value(.v2ray_network_security_ai // "")
+			| .v2ray_network_security_alpn_h3 = bool_value(.v2ray_network_security_alpn_h3 // "")
 			| .v2ray_network_security_alpn_h2 = bool_value(.v2ray_network_security_alpn_h2 // "")
 			| .v2ray_network_security_alpn_http = bool_value(.v2ray_network_security_alpn_http // "")
 			| .xray_use_json = bool_value(.xray_use_json // "")
 			| .xray_network_security_ai = bool_value(.xray_network_security_ai // "")
+			| .xray_network_security_alpn_h3 = bool_value(.xray_network_security_alpn_h3 // "")
 			| .xray_network_security_alpn_h2 = bool_value(.xray_network_security_alpn_h2 // "")
 			| .xray_network_security_alpn_http = bool_value(.xray_network_security_alpn_http // "")
 			| .xray_show = bool_value(.xray_show // "")
 			| .trojan_ai = bool_value(.trojan_ai // "")
+			| .trojan_alpn_h3 = bool_value(.trojan_alpn_h3 // "")
+			| .trojan_alpn_h2 = bool_value(.trojan_alpn_h2 // "")
+			| .trojan_alpn_http = bool_value(.trojan_alpn_http // "")
 			| .trojan_tfo = bool_value(.trojan_tfo // "")
 			| .hy2_ai = bool_value(.hy2_ai // "")
 			| .hy2_tfo = bool_value(.hy2_tfo // "")
@@ -2358,14 +2426,19 @@ fss_node_legacy_to_v2_json() {
 				| .v2ray_use_json = (if .v2ray_use_json == "1" then "1" else "0" end)
 			| .v2ray_mux_enable = (if .v2ray_mux_enable == "1" then "1" else "0" end)
 			| .v2ray_network_security_ai = (if .v2ray_network_security_ai == "1" then "1" else "0" end)
+			| .v2ray_network_security_alpn_h3 = (if .v2ray_network_security_alpn_h3 == "1" then "1" else "0" end)
 			| .v2ray_network_security_alpn_h2 = (if .v2ray_network_security_alpn_h2 == "1" then "1" else "0" end)
 			| .v2ray_network_security_alpn_http = (if .v2ray_network_security_alpn_http == "1" then "1" else "0" end)
 			| .xray_use_json = (if .xray_use_json == "1" then "1" else "0" end)
 			| .xray_network_security_ai = (if .xray_network_security_ai == "1" then "1" else "0" end)
+			| .xray_network_security_alpn_h3 = (if .xray_network_security_alpn_h3 == "1" then "1" else "0" end)
 			| .xray_network_security_alpn_h2 = (if .xray_network_security_alpn_h2 == "1" then "1" else "0" end)
 			| .xray_network_security_alpn_http = (if .xray_network_security_alpn_http == "1" then "1" else "0" end)
 			| .xray_show = (if .xray_show == "1" then "1" else "0" end)
 			| .trojan_ai = (if .trojan_ai == "1" then "1" else "0" end)
+			| .trojan_alpn_h3 = (if .trojan_alpn_h3 == "1" then "1" else "0" end)
+			| .trojan_alpn_h2 = (if .trojan_alpn_h2 == "1" then "1" else "0" end)
+			| .trojan_alpn_http = (if .trojan_alpn_http == "1" then "1" else "0" end)
 			| .trojan_tfo = (if .trojan_tfo == "1" then "1" else "0" end)
 			| .hy2_ai = (if .hy2_ai == "1" then "1" else "0" end)
 			| .hy2_tfo = (if .hy2_tfo == "1" then "1" else "0" end)
@@ -2492,7 +2565,7 @@ fss_node_v2_to_legacy_script_lines() {
 
 	printf '%s' "${node_json}" | jq -r --arg idx "${node_index}" '
 		def is_runtime: . == "server_ip" or . == "latency" or . == "ping";
-		def is_bool: . == "v2ray_use_json" or . == "v2ray_mux_enable" or . == "v2ray_network_security_ai" or . == "v2ray_network_security_alpn_h2" or . == "v2ray_network_security_alpn_http" or . == "xray_use_json" or . == "xray_network_security_ai" or . == "xray_network_security_alpn_h2" or . == "xray_network_security_alpn_http" or . == "xray_show" or . == "trojan_ai" or . == "trojan_tfo" or . == "hy2_ai" or . == "hy2_tfo" or . == "anytls_ai";
+		def is_bool: . == "v2ray_use_json" or . == "v2ray_mux_enable" or . == "v2ray_network_security_ai" or . == "v2ray_network_security_alpn_h3" or . == "v2ray_network_security_alpn_h2" or . == "v2ray_network_security_alpn_http" or . == "xray_use_json" or . == "xray_network_security_ai" or . == "xray_network_security_alpn_h3" or . == "xray_network_security_alpn_h2" or . == "xray_network_security_alpn_http" or . == "xray_show" or . == "trojan_ai" or . == "trojan_alpn_h3" or . == "trojan_alpn_h2" or . == "trojan_alpn_http" or . == "trojan_tfo" or . == "hy2_ai" or . == "hy2_tfo" or . == "anytls_ai";
 		def is_b64: . == "password" or . == "naive_pass" or . == "v2ray_json" or . == "xray_json" or . == "tuic_json";
 		def need_compact_json: . == "v2ray_json" or . == "xray_json" or . == "tuic_json";
 		def compact_json_string: try (fromjson | tojson) catch .;
@@ -3231,6 +3304,16 @@ fss_node_json_server_host_port() {
 				text(.hy2_server),
 				text(.hy2_port)
 			]
+		elif $type == "9" then
+			[
+				text(.anytls_server),
+				text(.anytls_port)
+			]
+		elif $type == "10" then
+			[
+				"",
+				""
+			]
 		else
 			[
 				text(.server),
@@ -3249,6 +3332,20 @@ fss_get_node_server_host_port() {
 	schema=$(fss_detect_storage_schema)
 	if [ "${schema}" = "2" ];then
 		node_json="$(fss_v2_get_node_json_by_id "${node_id}" 2>/dev/null)" || return 1
+		node_type="$(printf '%s' "${node_json}" | jq -r '.type // "" | tostring' 2>/dev/null)"
+		if [ "${node_type}" = "10" ]; then
+			local relay_id="" relay_identity="" resolved_relay=""
+			relay_id="$(printf '%s' "${node_json}" | jq -r '.chain_relay_id // "" | tostring' 2>/dev/null)"
+			relay_identity="$(printf '%s' "${node_json}" | jq -r '.chain_relay_identity // "" | tostring' 2>/dev/null)"
+			resolved_relay="$(fss_chain_resolve_target_id "${relay_id}" "${relay_identity}" 2>/dev/null || true)"
+			[ -n "${resolved_relay}" ] && [ "${resolved_relay}" != "${node_id}" ] && {
+				node_json="$(fss_v2_get_node_json_by_id "${resolved_relay}" 2>/dev/null)" || return 1
+				fss_node_json_server_host_port "${node_json}"
+				return 0
+			}
+			printf '\n\n'
+			return 0
+		fi
 		fss_node_json_server_host_port "${node_json}"
 		return 0
 	fi
@@ -3381,6 +3478,8 @@ fss_list_node_server_domains_v2_fast() {
 			(.hy2_server // "")
 		elif $type == "9" then
 			(.anytls_server // "")
+		elif $type == "10" then
+			""
 		elif $type == "3" then
 			if (.v2ray_use_json // "0") == "1" then
 				(.v2ray_json | parse_embedded_json | xray_like_host(.))
@@ -3684,14 +3783,19 @@ $(printf '%s' "${node_json}" | jq -r --rawfile meta "${meta_file}" '
 		$f == "v2ray_use_json"
 		or $f == "v2ray_mux_enable"
 		or $f == "v2ray_network_security_ai"
+		or $f == "v2ray_network_security_alpn_h3"
 		or $f == "v2ray_network_security_alpn_h2"
 		or $f == "v2ray_network_security_alpn_http"
 		or $f == "xray_use_json"
 		or $f == "xray_network_security_ai"
+		or $f == "xray_network_security_alpn_h3"
 		or $f == "xray_network_security_alpn_h2"
 		or $f == "xray_network_security_alpn_http"
 		or $f == "xray_show"
 		or $f == "trojan_ai"
+		or $f == "trojan_alpn_h3"
+		or $f == "trojan_alpn_h2"
+		or $f == "trojan_alpn_http"
 		or $f == "trojan_tfo"
 		or $f == "hy2_ai"
 		or $f == "hy2_tfo"
@@ -3818,7 +3922,7 @@ fss_set_node_field_plain() {
 	dbus set fss_node_${node_id}="$(fss_b64_encode "${updated_json}")"
 	if [ "${is_runtime}" != "1" ]; then
 		fss_clear_webtest_cache_node "${node_id}"
-		fss_clear_webtest_runtime_results
+		fss_prune_webtest_runtime_nodes "${node_id}"
 		fss_touch_node_config_ts >/dev/null 2>&1
 	fi
 	if fss_node_field_affects_direct_domains "${field}"; then
@@ -4458,19 +4562,21 @@ fss_restore_native_backup_v2() {
 				elif $type == "1" then
 					$k == "server" or $k == "port" or $k == "method" or $k == "password" or $k == "rss_protocol" or $k == "rss_protocol_param" or $k == "rss_obfs" or $k == "rss_obfs_param"
 				elif $type == "3" then
-					$k == "server" or $k == "port" or $k == "v2ray_uuid" or $k == "v2ray_alterid" or $k == "v2ray_security" or $k == "v2ray_network" or $k == "v2ray_headtype_tcp" or $k == "v2ray_headtype_kcp" or $k == "v2ray_kcp_seed" or $k == "v2ray_headtype_quic" or $k == "v2ray_grpc_mode" or $k == "v2ray_grpc_authority" or $k == "v2ray_network_path" or $k == "v2ray_network_host" or $k == "v2ray_network_security" or $k == "v2ray_network_security_ai" or $k == "v2ray_network_security_alpn_h2" or $k == "v2ray_network_security_alpn_http" or $k == "v2ray_network_security_sni" or $k == "v2ray_mux_concurrency" or $k == "v2ray_json" or $k == "v2ray_use_json" or $k == "v2ray_mux_enable"
+					$k == "server" or $k == "port" or $k == "v2ray_uuid" or $k == "v2ray_alterid" or $k == "v2ray_security" or $k == "v2ray_network" or $k == "v2ray_headtype_tcp" or $k == "v2ray_headtype_kcp" or $k == "v2ray_kcp_seed" or $k == "v2ray_headtype_quic" or $k == "v2ray_grpc_mode" or $k == "v2ray_grpc_authority" or $k == "v2ray_network_path" or $k == "v2ray_network_host" or $k == "v2ray_network_security" or $k == "v2ray_network_security_ai" or $k == "v2ray_network_security_alpn_h3" or $k == "v2ray_network_security_alpn_h2" or $k == "v2ray_network_security_alpn_http" or $k == "v2ray_network_security_sni" or $k == "v2ray_mux_concurrency" or $k == "v2ray_json" or $k == "v2ray_use_json" or $k == "v2ray_mux_enable"
 				elif $type == "4" then
-					$k == "server" or $k == "port" or $k == "xray_uuid" or $k == "xray_alterid" or $k == "xray_prot" or $k == "xray_encryption" or $k == "xray_flow" or $k == "xray_network" or $k == "xray_headtype_tcp" or $k == "xray_headtype_kcp" or $k == "xray_kcp_seed" or $k == "xray_headtype_quic" or $k == "xray_grpc_mode" or $k == "xray_grpc_authority" or $k == "xray_xhttp_mode" or $k == "xray_xhttp_extra" or $k == "xray_fm" or $k == "xray_network_path" or $k == "xray_network_host" or $k == "xray_network_security" or $k == "xray_network_security_ai" or $k == "xray_network_security_alpn_h2" or $k == "xray_network_security_alpn_http" or $k == "xray_network_security_sni" or $k == "xray_pcs" or $k == "xray_vcn" or $k == "xray_fingerprint" or $k == "xray_publickey" or $k == "xray_shortid" or $k == "xray_spiderx" or $k == "xray_show" or $k == "xray_json" or $k == "xray_use_json"
+					$k == "server" or $k == "port" or $k == "xray_uuid" or $k == "xray_alterid" or $k == "xray_prot" or $k == "xray_encryption" or $k == "xray_flow" or $k == "xray_network" or $k == "xray_headtype_tcp" or $k == "xray_headtype_kcp" or $k == "xray_kcp_seed" or $k == "xray_headtype_quic" or $k == "xray_grpc_mode" or $k == "xray_grpc_authority" or $k == "xray_xhttp_mode" or $k == "xray_xhttp_extra" or $k == "xray_fm" or $k == "xray_network_path" or $k == "xray_network_host" or $k == "xray_network_security" or $k == "xray_network_security_ai" or $k == "xray_network_security_alpn_h3" or $k == "xray_network_security_alpn_h2" or $k == "xray_network_security_alpn_http" or $k == "xray_network_security_sni" or $k == "xray_pcs" or $k == "xray_vcn" or $k == "xray_fingerprint" or $k == "xray_publickey" or $k == "xray_shortid" or $k == "xray_spiderx" or $k == "xray_show" or $k == "xray_json" or $k == "xray_use_json"
 				elif $type == "5" then
-					$k == "server" or $k == "port" or $k == "trojan_ai" or $k == "trojan_uuid" or $k == "trojan_sni" or $k == "trojan_pcs" or $k == "trojan_vcn" or $k == "trojan_tfo" or $k == "trojan_plugin" or $k == "trojan_obfs" or $k == "trojan_obfshost" or $k == "trojan_obfsuri"
+					$k == "server" or $k == "port" or $k == "trojan_ai" or $k == "trojan_alpn_h3" or $k == "trojan_alpn_h2" or $k == "trojan_alpn_http" or $k == "trojan_uuid" or $k == "trojan_sni" or $k == "trojan_pcs" or $k == "trojan_vcn" or $k == "trojan_tfo" or $k == "trojan_plugin" or $k == "trojan_obfs" or $k == "trojan_obfshost" or $k == "trojan_obfsuri"
 				elif $type == "6" then
 					$k == "naive_prot" or $k == "naive_server" or $k == "naive_port" or $k == "naive_user" or $k == "naive_pass"
 				elif $type == "7" then
 					$k == "tuic_json"
 				elif $type == "8" then
-					$k == "hy2_server" or $k == "hy2_port" or $k == "hy2_hop_interval" or $k == "hy2_pass" or $k == "hy2_up" or $k == "hy2_dl" or $k == "hy2_obfs" or $k == "hy2_obfs_pass" or $k == "hy2_sni" or $k == "hy2_pcs" or $k == "hy2_vcn" or $k == "hy2_ai" or $k == "hy2_tfo" or $k == "hy2_cg"
+					$k == "hy2_server" or $k == "hy2_port" or $k == "hy2_hop_interval" or $k == "hy2_pass" or $k == "hy2_up" or $k == "hy2_dl" or $k == "hy2_obfs" or $k == "hy2_obfs_pass" or $k == "hy2_sni" or $k == "hy2_pcs" or $k == "hy2_vcn" or $k == "hy2_ai" or $k == "hy2_tfo" or $k == "hy2_cg" or $k == "hy2_fm"
 				elif $type == "9" then
 					$k == "anytls_server" or $k == "anytls_port" or $k == "anytls_pass" or $k == "anytls_sni" or $k == "anytls_no_reuse" or $k == "anytls_dial_timeout" or $k == "anytls_idle_check" or $k == "anytls_idle_timeout" or $k == "anytls_min_idle" or $k == "anytls_ai"
+				elif $type == "10" then
+					$k == "chain_relay_id" or $k == "chain_relay_identity" or $k == "chain_landing_id" or $k == "chain_landing_identity"
 				else
 					false
 				end;
@@ -4607,4 +4713,249 @@ fss_anytls_flags(){
 		shift
 	done
 	printf '%s' "$result"
+}
+
+fss_chain_normalize_host() {
+	local h="$1"
+	h="$(printf '%s' "${h}" | tr 'A-Z' 'a-z' | tr -d ' \t\r\n')"
+	h="${h#\[}"
+	h="${h%\]}"
+	h="${h%.}"
+	printf '%s' "${h}"
+}
+
+fss_chain_is_ip_literal() {
+	local h="$1"
+	[ -n "${h}" ] || return 1
+	printf '%s' "${h}" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' && return 0
+	printf '%s' "${h}" | grep -Eq '^[0-9a-fA-F:]+$' && printf '%s' "${h}" | grep -q ':' && return 0
+	return 1
+}
+
+fss_chain_resolve_host_ips() {
+	local raw="$1"
+	local host="" out=""
+	host="$(fss_chain_normalize_host "${raw}")"
+	[ -n "${host}" ] || return 0
+	if fss_chain_is_ip_literal "${host}"; then
+		printf '%s\n' "${host}"
+		return 0
+	fi
+	if command -v timeout >/dev/null 2>&1; then
+		out="$(timeout 3 nslookup "${host}" 2>/dev/null || true)"
+	else
+		out="$(nslookup "${host}" 2>/dev/null || true)"
+	fi
+	printf '%s\n' "${out}" | awk '
+		/^Name:/ { in_ans=1; next }
+		in_ans && /^Address/ {
+			for (i=2; i<=NF; i++) {
+				tok=$i
+				gsub(/[\[\]]/, "", tok)
+				if (tok ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || (tok ~ /^[0-9a-fA-F:]+$/ && index(tok, ":") > 0)) {
+					print tolower(tok)
+					break
+				}
+			}
+		}
+	' | sort -u
+}
+
+fss_chain_resolve_target_id() {
+	local target_id="$1"
+	local target_identity="$2"
+	local node_json="" cur_identity="" found_id=""
+
+	if [ -n "${target_id}" ]; then
+		node_json="$(fss_v2_get_node_json_by_id "${target_id}" 2>/dev/null || true)"
+		if [ -n "${node_json}" ]; then
+			if [ -z "${target_identity}" ]; then
+				printf '%s' "${target_id}"
+				return 0
+			fi
+			cur_identity="$(printf '%s' "${node_json}" | jq -r '._identity // ""' 2>/dev/null)"
+			if [ -z "${cur_identity}" ] || [ "${cur_identity}" = "${target_identity}" ]; then
+				printf '%s' "${target_id}"
+				return 0
+			fi
+		fi
+	fi
+	if [ -n "${target_identity}" ]; then
+		found_id="$(fss_find_node_id_by_identity "${target_identity}" 2>/dev/null || true)"
+		if [ -n "${found_id}" ]; then
+			printf '%s' "${found_id}"
+			return 0
+		fi
+	fi
+	return 1
+}
+
+fss_chain_resolve_pair() {
+	local chain_id="$1"
+	local chain_json="" r_id="" r_ident="" l_id="" l_ident=""
+	FSS_CHAIN_RESOLVED_RELAY_ID=""
+	FSS_CHAIN_RESOLVED_LANDING_ID=""
+	chain_json="$(fss_v2_get_node_json_by_id "${chain_id}" 2>/dev/null)" || return 1
+	[ "$(printf '%s' "${chain_json}" | jq -r '.type // "" | tostring' 2>/dev/null)" = "10" ] || return 1
+	r_id="$(printf '%s' "${chain_json}" | jq -r '.chain_relay_id // "" | tostring' 2>/dev/null)"
+	r_ident="$(printf '%s' "${chain_json}" | jq -r '.chain_relay_identity // "" | tostring' 2>/dev/null)"
+	l_id="$(printf '%s' "${chain_json}" | jq -r '.chain_landing_id // "" | tostring' 2>/dev/null)"
+	l_ident="$(printf '%s' "${chain_json}" | jq -r '.chain_landing_identity // "" | tostring' 2>/dev/null)"
+	FSS_CHAIN_RESOLVED_RELAY_ID="$(fss_chain_resolve_target_id "${r_id}" "${r_ident}" 2>/dev/null || true)"
+	FSS_CHAIN_RESOLVED_LANDING_ID="$(fss_chain_resolve_target_id "${l_id}" "${l_ident}" 2>/dev/null || true)"
+	[ -n "${FSS_CHAIN_RESOLVED_RELAY_ID}" ] && [ -n "${FSS_CHAIN_RESOLVED_LANDING_ID}" ]
+}
+
+fss_chain_validate_pair() {
+	local relay_id="$1"
+	local landing_id="$2"
+	local resolve_dns="${3:-1}"
+	local node_tool="" tool_out=""
+	FSS_CHAIN_VALIDATE_ERROR=""
+
+	if [ -z "${relay_id}" ] || [ -z "${landing_id}" ]; then
+		FSS_CHAIN_VALIDATE_ERROR="请选择前置节点和落地节点"
+		return 1
+	fi
+	node_tool="$(fss_pick_node_tool 2>/dev/null || true)"
+	if [ -n "${node_tool}" ] && fss_node_tool_supports_command "${node_tool}" "validate-chain" >/dev/null 2>&1; then
+		if [ "${resolve_dns}" = "1" ]; then
+			tool_out="$("${node_tool}" validate-chain --relay-id "${relay_id}" --landing-id "${landing_id}" --resolve-dns 2>&1)" && return 0
+		else
+			tool_out="$("${node_tool}" validate-chain --relay-id "${relay_id}" --landing-id "${landing_id}" 2>&1)" && return 0
+		fi
+		FSS_CHAIN_VALIDATE_ERROR="$(printf '%s' "${tool_out}" | sed -n 's/^error:[[:space:]]*//p' | sed -n '1p')"
+		[ -n "${FSS_CHAIN_VALIDATE_ERROR}" ] || FSS_CHAIN_VALIDATE_ERROR="${tool_out}"
+		return 1
+	fi
+
+	# Shell fallback validation
+	local r_json="" l_json="" r_type="" l_type="" r_ident="" l_ident=""
+	r_json="$(fss_v2_get_node_json_by_id "${relay_id}" 2>/dev/null)" || { FSS_CHAIN_VALIDATE_ERROR="前置节点不存在"; return 1; }
+	l_json="$(fss_v2_get_node_json_by_id "${landing_id}" 2>/dev/null)" || { FSS_CHAIN_VALIDATE_ERROR="落地节点不存在"; return 1; }
+	[ "${relay_id}" = "${landing_id}" ] && { FSS_CHAIN_VALIDATE_ERROR="前置节点与落地节点不能为同一节点"; return 1; }
+	r_type="$(printf '%s' "${r_json}" | jq -r '.type // "" | tostring' 2>/dev/null)"
+	l_type="$(printf '%s' "${l_json}" | jq -r '.type // "" | tostring' 2>/dev/null)"
+	case "${r_type}" in
+	0|1|3|4|5|8) ;;
+	7) [ -x "/koolshare/bin/tuic-client" ] || { FSS_CHAIN_VALIDATE_ERROR="当前固件缺少 tuic-client，无法将该节点作为前置"; return 1; } ;;
+	9) [ -x "/koolshare/bin/anytls-zig" ] || { FSS_CHAIN_VALIDATE_ERROR="当前固件缺少 anytls-zig，无法将该节点作为前置"; return 1; } ;;
+	*) FSS_CHAIN_VALIDATE_ERROR="该协议暂不支持作为前置节点"; return 1 ;;
+	esac
+	case "${l_type}" in
+	0|3|4|5|8) ;;
+	*) FSS_CHAIN_VALIDATE_ERROR="该协议暂不支持作为落地节点（落地需为 Xray 原生协议）"; return 1 ;;
+	esac
+	r_ident="$(printf '%s' "${r_json}" | jq -r '._identity // ""' 2>/dev/null)"
+	l_ident="$(printf '%s' "${l_json}" | jq -r '._identity // ""' 2>/dev/null)"
+	if [ -n "${r_ident}" ] && [ "${r_ident}" = "${l_ident}" ]; then
+		FSS_CHAIN_VALIDATE_ERROR="前置节点与落地节点不能为同一节点"
+		return 1
+	fi
+	if jq -en --argjson r "${r_json}" --argjson l "${l_json}" '
+		def norm($v): (($v // "") | tostring | ascii_downcase | gsub("^\\s+|\\s+$"; ""));
+		def is_sub($n):
+			norm($n._source) == "subscribe"
+			or norm($n._profile_id) != ""
+			or (norm($n._airport_identity) != "" and norm($n._airport_identity) != "local")
+			or (norm($n._source_scope) != "" and norm($n._source_scope) != "local")
+			or norm($n._source_url_hash) != ""
+			or norm($n.group) != "";
+		def same_nz($a; $b): ($a != "" and $a == $b);
+		def same_airport_key($a; $b): ($a != "" and $a != "local" and $a != "sub" and $a == $b);
+		is_sub($r) and is_sub($l) and (
+			same_nz(norm($r._profile_id); norm($l._profile_id))
+			or same_airport_key(norm($r._airport_identity); norm($l._airport_identity))
+			or same_airport_key(norm($r._source_scope); norm($l._source_scope))
+			or same_nz(norm($r._source_url_hash); norm($l._source_url_hash))
+			or same_nz(norm($r.group); norm($l.group))
+		)
+	' >/dev/null 2>&1; then
+		FSS_CHAIN_VALIDATE_ERROR="同一机场的节点不能互为链式代理"
+		return 1
+	fi
+	local r_host="" l_host=""
+	r_host="$(fss_node_json_server_host_port "${r_json}" | sed -n '1p')"
+	l_host="$(fss_node_json_server_host_port "${l_json}" | sed -n '1p')"
+	r_host="$(fss_chain_normalize_host "${r_host}")"
+	l_host="$(fss_chain_normalize_host "${l_host}")"
+	if [ -n "${r_host}" ] && [ -n "${l_host}" ] && [ "${r_host}" = "${l_host}" ]; then
+		FSS_CHAIN_VALIDATE_ERROR="前置节点与落地节点服务器地址相同（${r_host}），禁止互链"
+		return 1
+	fi
+	if [ "${resolve_dns}" = "1" ] && [ -n "${r_host}" ] && [ -n "${l_host}" ]; then
+		local r_ips="" l_ips="" ip=""
+		r_ips="$(fss_chain_resolve_host_ips "${r_host}")"
+		l_ips="$(fss_chain_resolve_host_ips "${l_host}")"
+		if [ -n "${r_ips}" ] && [ -n "${l_ips}" ]; then
+			for ip in ${r_ips}; do
+				case " ${l_ips} " in
+				*" ${ip} "*|*"
+${ip}"*|*"${ip}
+"*)
+					FSS_CHAIN_VALIDATE_ERROR="前置节点与落地节点解析到相同服务器 IP（${ip}），禁止互链"
+					return 1
+					;;
+				esac
+			done
+		fi
+	fi
+	return 0
+}
+
+fss_chain_sync_identity_shadows() {
+	local saved_ids="${1:-}"
+	local node_tool="" chain_ids="" node_id="" node_json="" node_type=""
+	local key="" val="" line=""
+	local r_id="" r_ident="" l_id="" l_ident="" new_r_id="" new_l_id="" new_r_ident="" new_l_ident="" updated=""
+	[ "$(fss_detect_storage_schema)" = "2" ] || return 0
+	node_tool="$(fss_pick_node_tool 2>/dev/null || true)"
+	if [ -n "${node_tool}" ]; then
+		chain_ids="$("${node_tool}" list --protocol chain --format jsonl 2>/dev/null | jq -r '.id // empty' 2>/dev/null || true)"
+		[ -n "${chain_ids}" ] || return 0
+	else
+		chain_ids="$(dbus list fss_node_ 2>/dev/null | while IFS= read -r line; do
+			key="${line%%=*}"
+			val="${line#*=}"
+			case "${key}" in
+			fss_node_[0-9]*) node_id="${key#fss_node_}" ;;
+			*) continue ;;
+			esac
+			node_json="$(fss_b64_decode "${val}" 2>/dev/null || true)"
+			[ -n "${node_json}" ] || continue
+			node_type="$(printf '%s' "${node_json}" | jq -r '.type // "" | tostring' 2>/dev/null)"
+			[ "${node_type}" = "10" ] && printf '%s\n' "${node_id}"
+		done)"
+		[ -n "${chain_ids}" ] || return 0
+	fi
+	printf '%s\n' "${chain_ids}" | while IFS= read -r node_id; do
+		[ -n "${node_id}" ] || continue
+		node_json="$(fss_v2_get_node_json_by_id "${node_id}" 2>/dev/null || true)"
+		[ -n "${node_json}" ] || continue
+		r_id="$(printf '%s' "${node_json}" | jq -r '.chain_relay_id // "" | tostring' 2>/dev/null)"
+		r_ident="$(printf '%s' "${node_json}" | jq -r '.chain_relay_identity // "" | tostring' 2>/dev/null)"
+		l_id="$(printf '%s' "${node_json}" | jq -r '.chain_landing_id // "" | tostring' 2>/dev/null)"
+		l_ident="$(printf '%s' "${node_json}" | jq -r '.chain_landing_identity // "" | tostring' 2>/dev/null)"
+		new_r_id="${r_id}"
+		new_l_id="${l_id}"
+		new_r_ident="${r_ident}"
+		new_l_ident="${l_ident}"
+		if [ -n "${saved_ids}" ]; then
+			case " ${saved_ids} " in *" ${r_id} "*) new_r_ident="$(fss_get_node_identity_by_id "${r_id}" 2>/dev/null || printf '%s' "${r_ident}")" ;; esac
+			case " ${saved_ids} " in *" ${l_id} "*) new_l_ident="$(fss_get_node_identity_by_id "${l_id}" 2>/dev/null || printf '%s' "${l_ident}")" ;; esac
+		fi
+		[ -n "${new_r_ident}" ] || new_r_ident="$(fss_get_node_identity_by_id "${r_id}" 2>/dev/null || true)"
+		[ -n "${new_l_ident}" ] || new_l_ident="$(fss_get_node_identity_by_id "${l_id}" 2>/dev/null || true)"
+		new_r_id="$(fss_chain_resolve_target_id "${r_id}" "${new_r_ident}" 2>/dev/null || printf '%s' "${r_id}")"
+		new_l_id="$(fss_chain_resolve_target_id "${l_id}" "${new_l_ident}" 2>/dev/null || printf '%s' "${l_id}")"
+		if [ "${new_r_id}" != "${r_id}" ] || [ "${new_l_id}" != "${l_id}" ] || [ "${new_r_ident}" != "${r_ident}" ] || [ "${new_l_ident}" != "${l_ident}" ]; then
+			updated="$(printf '%s' "${node_json}" | jq -c \
+				--arg rid "${new_r_id}" --arg rident "${new_r_ident}" \
+				--arg lid "${new_l_id}" --arg lident "${new_l_ident}" \
+				'.chain_relay_id = $rid | .chain_relay_identity = $rident | .chain_landing_id = $lid | .chain_landing_identity = $lident' 2>/dev/null || true)"
+			if [ -n "${updated}" ] && [ "${updated}" != "${node_json}" ]; then
+				dbus set "fss_node_${node_id}=$(fss_b64_encode "${updated}")" >/dev/null 2>&1 || true
+			fi
+		fi
+	done
 }

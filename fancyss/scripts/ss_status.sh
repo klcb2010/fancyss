@@ -31,8 +31,8 @@ STATUS_DAEMON_SCRIPT=/koolshare/scripts/ss_status_daemon.sh
 STATUS_WS_LOCK_MAX_AGE=60
 STATUS_HTTP_LOCK_MAX_AGE=20
 STATUS_CACHE_MAX_AGE=120
-STATUS_CTL_TIMEOUT=8
-STATUS_ONCE_TIMEOUT=15
+STATUS_CTL_TIMEOUT=12
+STATUS_ONCE_TIMEOUT=20
 
 LOGTIME=$(TZ=UTC-8 date -R "+%Y-%m-%d %H:%M:%S")
 HEART_STATUS=$(dbus get ss_heart_beat)
@@ -288,7 +288,7 @@ json_probe_line(){
 refresh_payload_once(){
 	local status_tool="$1"
 	if [ "${PROXY_IPV6}" = "1" ];then
-		TZ="$(status_tool_tz)" __timeout_run "${STATUS_ONCE_TIMEOUT}" "${status_tool}" fancyss --china-url "${CHN_TEST_SITE}" --foreign-url "${FRN_TEST_SITE}" --proxy-ipv6 1 2>/dev/null || return 1
+		TZ="$(status_tool_tz)" __timeout_run "${STATUS_ONCE_TIMEOUT}" "${status_tool}" fancyss --china-url "${CHN_TEST_SITE}" --foreign-url "${FRN_TEST_SITE}" --proxy-ipv6 1 --foreign-proxy "socks5://127.0.0.1:23456" 2>/dev/null || return 1
 	else
 		TZ="$(status_tool_tz)" __timeout_run "${STATUS_ONCE_TIMEOUT}" "${status_tool}" fancyss --china-url "${CHN_TEST_SITE}" --foreign-url "${FRN_TEST_SITE}" --proxy-ipv6 0 --foreign-proxy "socks5://127.0.0.1:23456" 2>/dev/null || return 1
 	fi

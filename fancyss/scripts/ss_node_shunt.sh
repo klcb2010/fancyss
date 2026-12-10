@@ -742,12 +742,21 @@ fss_shunt_preload_supported_nodes() {
 	[ -n "${ids_csv}" ] || return 0
 	node_tool="$(fss_pick_node_tool 2>/dev/null)" || return 0
 	jq_bin="$(fss_pick_jq_bin 2>/dev/null)" || return 0
-	ok_ids="$("${node_tool}" node2json --ids "${ids_csv}" --format jsonl 2>/dev/null | "${jq_bin}" -r '
+	ok_ids="$("${node_tool}" node2json --ids "${ids_csv}" --format jsonl 2>/dev/null | "${jq_bin}" -r \
+		--arg has_ssr "$([ -x /koolshare/bin/rss-local ] && echo 1 || echo 0)" \
+		--arg has_tuic "$([ -x /koolshare/bin/tuic-client ] && echo 1 || echo 0)" \
+		--arg has_anytls "$([ -x /koolshare/bin/anytls-zig ] && echo 1 || echo 0)" '
 		(._id // .id // "" | tostring) as $id
 		| (.type // "" | tostring) as $t
 		| (.ss_obfs // "" | tostring) as $o
 		| select($id != "")
-		| select($t == "3" or $t == "4" or $t == "5" or $t == "8" or ($t == "0" and ($o == "" or $o == "0" or $o == "http")))
+		| select(
+			$t == "3" or $t == "4" or $t == "5" or $t == "8" or $t == "10"
+			or ($t == "9" and $has_anytls == "1")
+			or ($t == "1" and $has_ssr == "1")
+			or ($t == "7" and $has_tuic == "1")
+			or ($t == "0" and ($o == "" or $o == "0" or $o == "http"))
+		)
 		| $id
 	' 2>/dev/null | tr '\n' ' ')"
 	if [ -n "${ok_ids}" ]; then
@@ -795,9 +804,38 @@ fss_shunt_node_supported() {
 		fi
 		return 1
 		;;
+	1)
+		if [ -x "/koolshare/bin/rss-local" ]; then
+			FSS_SHUNT_NODE_SUPPORTED_CACHE="${FSS_SHUNT_NODE_SUPPORTED_CACHE:-} ${node_id}"
+			return 0
+		fi
+		return 1
+		;;
 	3|4|5|8)
 		FSS_SHUNT_NODE_SUPPORTED_CACHE="${FSS_SHUNT_NODE_SUPPORTED_CACHE:-} ${node_id}"
 		return 0
+		;;
+	7)
+		if [ -x "/koolshare/bin/tuic-client" ]; then
+			FSS_SHUNT_NODE_SUPPORTED_CACHE="${FSS_SHUNT_NODE_SUPPORTED_CACHE:-} ${node_id}"
+			return 0
+		fi
+		return 1
+		;;
+	9)
+		if [ -x "/koolshare/bin/anytls-zig" ]; then
+			FSS_SHUNT_NODE_SUPPORTED_CACHE="${FSS_SHUNT_NODE_SUPPORTED_CACHE:-} ${node_id}"
+			return 0
+		fi
+		return 1
+		;;
+	10)
+		if fss_chain_resolve_pair "${node_id}" 2>/dev/null && \
+			fss_chain_validate_pair "${FSS_CHAIN_RESOLVED_RELAY_ID}" "${FSS_CHAIN_RESOLVED_LANDING_ID}" 0 >/dev/null 2>&1; then
+			FSS_SHUNT_NODE_SUPPORTED_CACHE="${FSS_SHUNT_NODE_SUPPORTED_CACHE:-} ${node_id}"
+			return 0
+		fi
+		return 1
 		;;
 	*)
 		return 1
@@ -1017,8 +1055,129 @@ fss_shunt_validate_current_node() {
 			return 1
 		fi
 	fi
-	fss_shunt_log "错误：xray分流模式当前仅支持 SS(无obfs/http obfs)/VMess/VLESS/Trojan/Hysteria2 节点作为运行节点。"
+	fss_shunt_log "错误：xray分流模式当前仅支持 SS(无obfs/http obfs)/SSR/VMess/VLESS/Trojan/TUIC/Hysteria2/AnyTLS 节点作为运行节点。"
 	return 1
+}
+
+fss_shunt_is_64bit_arch() {
+	local arch="${ss_basic_pkg_arch:-}"
+	[ -n "${arch}" ] || arch="$(dbus get ss_basic_pkg_arch 2>/dev/null || true)"
+	if [ -z "${arch}" ] || [ "${arch}" = "unknown" ]; then
+		arch="$(sed -n 's/^var PKG_ARCH="\([^"]*\)".*/\1/p' /koolshare/webs/Module_shadowsocks.asp 2>/dev/null | sed -n '1p')"
+	fi
+	case "${arch}" in
+	hnd_v8|mtk|ipq64) return 0 ;;
+	hnd|qca|ipq32|arm) return 1 ;;
+	esac
+	case "$(uname -m 2>/dev/null)" in
+	aarch64|arm64|x86_64|amd64) return 0 ;;
+	esac
+	return 1
+}
+
+fss_shunt_protocol_limit() {
+	local node_type="$1"
+	case "${node_type}" in
+	7)
+		[ -x "/koolshare/bin/tuic-client" ] || { echo 0; return 0; }
+		if fss_shunt_is_64bit_arch; then echo 2; else echo 1; fi
+		;;
+	1)
+		[ -x "/koolshare/bin/rss-local" ] || { echo 0; return 0; }
+		if fss_shunt_is_64bit_arch; then echo 3; else echo 2; fi
+		;;
+	*)
+		echo 0
+		;;
+	esac
+}
+
+fss_shunt_expand_chain_ids() {
+	local ids_file="$1"
+	local tmp_file="${ids_file}.chain_exp.$$"
+	local node_id="" node_type=""
+	[ -f "${ids_file}" ] || return 0
+	: > "${tmp_file}" || return 1
+	while IFS= read -r node_id; do
+		case "${node_id}" in ''|*[!0-9]*) continue ;; esac
+		node_type="$(fss_get_node_field_plain "${node_id}" type 2>/dev/null || true)"
+		if [ "${node_type}" = "10" ]; then
+			if ! fss_chain_resolve_pair "${node_id}" 2>/dev/null; then
+				rm -f "${tmp_file}"
+				fss_shunt_log "错误：链式节点 ${node_id} 引用的前置或落地节点不存在。"
+				return 1
+			fi
+			if ! fss_chain_validate_pair "${FSS_CHAIN_RESOLVED_RELAY_ID}" "${FSS_CHAIN_RESOLVED_LANDING_ID}" 0; then
+				rm -f "${tmp_file}"
+				fss_shunt_log "错误：链式节点 ${node_id} 校验失败：${FSS_CHAIN_VALIDATE_ERROR}"
+				return 1
+			fi
+			echo "${FSS_CHAIN_RESOLVED_RELAY_ID}" >> "${tmp_file}"
+		fi
+		echo "${node_id}" >> "${tmp_file}"
+	done < "${ids_file}"
+	awk '!seen[$0]++' "${tmp_file}" > "${ids_file}" && rm -f "${tmp_file}"
+}
+
+fss_shunt_validate_protocol_quotas() {
+	local ids_file="$1"
+	local node_id="" ids_csv="" node_tool="" jq_bin="" node_type=""
+	local tuic_count=0 ssr_count=0 tuic_limit=0 ssr_limit=0 arch_label="32位"
+
+	[ -f "${ids_file}" ] || return 0
+	if fss_shunt_is_64bit_arch; then
+		arch_label="64位"
+	fi
+	tuic_limit="$(fss_shunt_protocol_limit 7)"
+	ssr_limit="$(fss_shunt_protocol_limit 1)"
+
+	while IFS= read -r node_id; do
+		case "${node_id}" in ''|*[!0-9]*) continue ;; esac
+		case ",${ids_csv}," in *",${node_id},"*) continue ;; esac
+		ids_csv="${ids_csv:+${ids_csv},}${node_id}"
+	done < "${ids_file}"
+	[ -n "${ids_csv}" ] || return 0
+
+	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ] && node_tool="$(fss_pick_node_tool 2>/dev/null)" && jq_bin="$(fss_pick_jq_bin 2>/dev/null)"; then
+		local counts=""
+		counts="$("${node_tool}" node2json --ids "${ids_csv}" --format jsonl 2>/dev/null | "${jq_bin}" -rs '
+			[( .[] | select((.type // "" | tostring) == "7") )] as $t
+			| [( .[] | select((.type // "" | tostring) == "1") )] as $s
+			| "\($t | length) \($s | length)"
+		' 2>/dev/null || true)"
+		if [ -n "${counts}" ]; then
+			tuic_count="${counts%% *}"
+			ssr_count="${counts#* }"
+		fi
+	else
+		while IFS= read -r node_id; do
+			case "${node_id}" in ''|*[!0-9]*) continue ;; esac
+			node_type="$(fss_get_node_field_plain "${node_id}" type 2>/dev/null || true)"
+			[ "${node_type}" = "7" ] && tuic_count=$((tuic_count + 1))
+			[ "${node_type}" = "1" ] && ssr_count=$((ssr_count + 1))
+		done < "${ids_file}"
+	fi
+
+	case "${tuic_count}" in ''|*[!0-9]*) tuic_count=0 ;; esac
+	case "${ssr_count}" in ''|*[!0-9]*) ssr_count=0 ;; esac
+
+	if [ "${tuic_count}" -gt "${tuic_limit}" ]; then
+		if [ "${tuic_limit}" -eq 0 ]; then
+			fss_shunt_log "错误：当前插件版本未包含 tuic-client，不支持 TUIC 节点参与 xray 分流。"
+		else
+			fss_shunt_log "错误：当前${arch_label}路由器在 xray 分流模式下最多允许 ${tuic_limit} 个 TUIC 节点参与分流（分流+兜底），当前已选 ${tuic_count} 个！"
+		fi
+		return 1
+	fi
+	if [ "${ssr_count}" -gt "${ssr_limit}" ]; then
+		if [ "${ssr_limit}" -eq 0 ]; then
+			fss_shunt_log "错误：当前插件未找到 rss-local，不支持 SSR 节点参与 xray 分流。"
+		else
+			fss_shunt_log "错误：当前${arch_label}路由器在 xray 分流模式下最多允许 ${ssr_limit} 个 SSR 节点参与分流（分流+兜底），当前已选 ${ssr_count} 个！"
+		fi
+		return 1
+	fi
+	return 0
 }
 
 fss_shunt_runtime_key() {
@@ -1516,26 +1675,160 @@ fss_shunt_host_from_url() {
 	printf '%s\n' "${host}"
 }
 
-fss_shunt_emit_status_probe_route_rule() {
-	local current_id="$1"
-	local domains_tmp="${TMPDIR:-/tmp}/fss_shunt_status_domains.$$"
-	local host=""
-	local values_json=""
-
-	: > "${domains_tmp}" || return 0
-	for url in "${ss_basic_furl}" "${ss_basic_curl}"
-	do
-		host="$(fss_shunt_host_from_url "${url}" 2>/dev/null)" || host=""
-		[ -n "${host}" ] || continue
-		printf '%s\n' "${host}" >> "${domains_tmp}"
-	done
-	if [ -s "${domains_tmp}" ]; then
-		sort -u "${domains_tmp}" -o "${domains_tmp}" 2>/dev/null || true
-		values_json="$(fss_shunt_json_array_from_file "${domains_tmp}" '')"
+fss_shunt_decode_b64_text() {
+	local raw="$1"
+	[ -n "${raw}" ] || return 0
+	if type fss_b64_decode >/dev/null 2>&1; then
+		fss_b64_decode "${raw}" 2>/dev/null || true
+	elif type base64_decode >/dev/null 2>&1; then
+		printf '%s' "${raw}" | base64_decode 2>/dev/null || true
+	else
+		printf '%s' "${raw}" | base64 -d 2>/dev/null || true
 	fi
-	rm -f "${domains_tmp}" >/dev/null 2>&1
-	[ -n "${values_json}" ] && [ "${values_json}" != "[]" ] || return 0
-	printf '        {"type":"field","ruleTag":"fss_status_probe","domain":%s,"outboundTag":"proxy%s"}' "${values_json}" "${current_id}"
+}
+
+fss_shunt_parse_wblist_domains() {
+	local b64_val="$1"
+	[ -n "${b64_val}" ] || return 0
+	fss_shunt_decode_b64_text "${b64_val}" | awk '
+		{
+			gsub(/\r/, "")
+			sub(/#.*/, "")
+			for (i = 1; i <= NF; i++) {
+				d = tolower($i)
+				gsub(/^[*.]+/, "", d)
+				if (d ~ /^[a-z0-9-]+(\.[a-z0-9-]+)+$/ && !seen[d]++) {
+					print "domain:" d
+				}
+			}
+		}
+	'
+}
+
+fss_shunt_parse_wblist_ips() {
+	local b64_val="$1"
+	[ -n "${b64_val}" ] || return 0
+	fss_shunt_decode_b64_text "${b64_val}" | awk '
+		function valid_v4_octet(o) {
+			return (o ~ /^[0-9]+$/ && (o + 0) >= 0 && (o + 0) <= 255)
+		}
+		function valid_v4(ip,    a, n) {
+			n = split(ip, a, ".")
+			if (n != 4) return 0
+			return valid_v4_octet(a[1]) && valid_v4_octet(a[2]) && valid_v4_octet(a[3]) && valid_v4_octet(a[4])
+		}
+		function valid_entry(tok,    p, addr, mask) {
+			p = index(tok, "/")
+			if (p > 0) {
+				addr = substr(tok, 1, p - 1)
+				mask = substr(tok, p + 1)
+				if (mask !~ /^[0-9]+$/) return 0
+				if (index(addr, ":") > 0) {
+					return (addr ~ /^[0-9a-f:]+$/ && (mask + 0) >= 0 && (mask + 0) <= 128)
+				}
+				return (valid_v4(addr) && (mask + 0) >= 0 && (mask + 0) <= 32)
+			}
+			if (index(tok, ":") > 0) {
+				return (tok ~ /^[0-9a-f:]+$/)
+			}
+			return valid_v4(tok)
+		}
+		{
+			gsub(/\r/, "")
+			sub(/#.*/, "")
+			for (i = 1; i <= NF; i++) {
+				tok = tolower($i)
+				if (valid_entry(tok) && !seen[tok]++) {
+					print tok
+				}
+			}
+		}
+	'
+}
+
+fss_shunt_emit_internal_policy_route_rules() {
+	local current_id="$1"
+	local white_dom_tmp="${TMPDIR:-/tmp}/fss_shunt_int_direct_dom.$$"
+	local white_ip_tmp="${TMPDIR:-/tmp}/fss_shunt_int_direct_ip.$$"
+	local black_dom_tmp="${TMPDIR:-/tmp}/fss_shunt_int_proxy_dom.$$"
+	local black_ip_tmp="${TMPDIR:-/tmp}/fss_shunt_int_proxy_ip.$$"
+	local white_dom_b64="${ss_wan_white_domain}"
+	local white_ip_b64="${ss_wan_white_ip}"
+	local black_dom_b64="${ss_wan_black_domain}"
+	local black_ip_b64="${ss_wan_black_ip}"
+	local proxy_newb="${ss_basic_proxy_newb}"
+	local values_json=""
+	local rules_out=""
+
+	[ -n "${white_dom_b64}" ] || white_dom_b64="$(dbus get ss_wan_white_domain 2>/dev/null)"
+	[ -n "${white_ip_b64}" ] || white_ip_b64="$(dbus get ss_wan_white_ip 2>/dev/null)"
+	[ -n "${black_dom_b64}" ] || black_dom_b64="$(dbus get ss_wan_black_domain 2>/dev/null)"
+	[ -n "${black_ip_b64}" ] || black_ip_b64="$(dbus get ss_wan_black_ip 2>/dev/null)"
+	[ -n "${proxy_newb}" ] || proxy_newb="$(dbus get ss_basic_proxy_newb 2>/dev/null)"
+
+	# 1. Built-in direct domains: pure domestic 204 connectivity-check hosts (exact full:) + user white domains
+	cat > "${white_dom_tmp}" <<-EOF_INT_204
+		full:connectivitycheck.platform.hicloud.com
+		full:connectivitycheck.platform.hihonorcloud.com
+		full:connectivitycheck.cbg-app.huawei.com
+		full:connect.rom.miui.com
+		full:wifi.vivo.com.cn
+		full:conn1.oppomobile.com
+		full:conn2.oppomobile.com
+		full:connectivity.samsung.com.cn
+		full:www.qualcomm.cn
+	EOF_INT_204
+	fss_shunt_parse_wblist_domains "${white_dom_b64}" >> "${white_dom_tmp}"
+	if [ -s "${white_dom_tmp}" ]; then
+		sort -u "${white_dom_tmp}" -o "${white_dom_tmp}" 2>/dev/null || true
+		values_json="$(fss_shunt_json_array_from_file "${white_dom_tmp}" '')"
+		if [ -n "${values_json}" ] && [ "${values_json}" != "[]" ]; then
+			rules_out="${rules_out:+${rules_out},
+}        {\"type\":\"field\",\"ruleTag\":\"fss_internal_direct_site\",\"domain\":${values_json},\"outboundTag\":\"direct\"}"
+		fi
+	fi
+
+	# 2. Built-in direct IP/CIDR: user white IPs
+	: > "${white_ip_tmp}"
+	fss_shunt_parse_wblist_ips "${white_ip_b64}" >> "${white_ip_tmp}"
+	if [ -s "${white_ip_tmp}" ]; then
+		sort -u "${white_ip_tmp}" -o "${white_ip_tmp}" 2>/dev/null || true
+		values_json="$(fss_shunt_json_array_from_file "${white_ip_tmp}" '')"
+		if [ -n "${values_json}" ] && [ "${values_json}" != "[]" ]; then
+			rules_out="${rules_out:+${rules_out},
+}        {\"type\":\"field\",\"ruleTag\":\"fss_internal_direct_cidr\",\"ip\":${values_json},\"outboundTag\":\"direct\"}"
+		fi
+	fi
+
+	# 3. Built-in proxy domains: user black domains (+ bing.com when New Bing mode is enabled) -> main node
+	: > "${black_dom_tmp}"
+	if [ "${proxy_newb}" = "1" ]; then
+		printf '%s\n' "domain:bing.com" >> "${black_dom_tmp}"
+	fi
+	fss_shunt_parse_wblist_domains "${black_dom_b64}" >> "${black_dom_tmp}"
+	if [ -s "${black_dom_tmp}" ]; then
+		sort -u "${black_dom_tmp}" -o "${black_dom_tmp}" 2>/dev/null || true
+		values_json="$(fss_shunt_json_array_from_file "${black_dom_tmp}" '')"
+		if [ -n "${values_json}" ] && [ "${values_json}" != "[]" ]; then
+			rules_out="${rules_out:+${rules_out},
+}        {\"type\":\"field\",\"ruleTag\":\"fss_internal_proxy_site\",\"domain\":${values_json},\"outboundTag\":\"proxy${current_id}\"}"
+		fi
+	fi
+
+	# 4. Built-in proxy IP/CIDR: user black IPs -> main node
+	: > "${black_ip_tmp}"
+	fss_shunt_parse_wblist_ips "${black_ip_b64}" >> "${black_ip_tmp}"
+	if [ -s "${black_ip_tmp}" ]; then
+		sort -u "${black_ip_tmp}" -o "${black_ip_tmp}" 2>/dev/null || true
+		values_json="$(fss_shunt_json_array_from_file "${black_ip_tmp}" '')"
+		if [ -n "${values_json}" ] && [ "${values_json}" != "[]" ]; then
+			rules_out="${rules_out:+${rules_out},
+}        {\"type\":\"field\",\"ruleTag\":\"fss_internal_proxy_cidr\",\"ip\":${values_json},\"outboundTag\":\"proxy${current_id}\"}"
+		fi
+	fi
+
+	rm -f "${white_dom_tmp}" "${white_ip_tmp}" "${black_dom_tmp}" "${black_ip_tmp}" >/dev/null 2>&1
+	[ -n "${rules_out}" ] && printf '%s\n' "${rules_out}"
 }
 
 fss_shunt_emit_outbounds_json() {
@@ -1566,6 +1859,21 @@ fss_shunt_emit_outbounds_json() {
 			printf ',\n'
 			cat "${runtime_out}"
 		done < "${FSS_SHUNT_RUNTIME_TARGET_FILE}"
+	fi
+	if [ -f "${FSS_SHUNT_RUNTIME_DIR}/cache_ids.txt" ]; then
+		while IFS= read -r node_id
+		do
+			[ -n "${node_id}" ] || continue
+			[ "${node_id}" = "${current_id}" ] && continue
+			[ "${node_id}" = "${default_target}" ] && continue
+			if [ -f "${FSS_SHUNT_RUNTIME_TARGET_FILE}" ] && grep -Fxq "${node_id}" "${FSS_SHUNT_RUNTIME_TARGET_FILE}" 2>/dev/null; then
+				continue
+			fi
+			runtime_out="${FSS_SHUNT_RUNTIME_OUTBOUND_DIR}/${node_id}_outbounds.json"
+			[ -s "${runtime_out}" ] || continue
+			printf ',\n'
+			cat "${runtime_out}"
+		done < "${FSS_SHUNT_RUNTIME_DIR}/cache_ids.txt"
 	fi
 	printf ',\n        {"tag":"direct","protocol":"freedom","settings":{}}'
 	printf ',\n        {"tag":"reject","protocol":"blackhole","settings":{}}'
@@ -2021,6 +2329,8 @@ fss_shunt_start_runtime_helpers() {
 		meta_file="${meta_dir}/${node_id}.meta"
 		start_script="${node_dir}/${node_id}_start.sh"
 		[ -f "${meta_file}" ] || continue
+		# AnyTLS/TUIC/SSR shunt nodes are managed by dedicated sidecar launchers in start_xray_launch / hot_reload.
+		grep -Eq '^node_type=(1|7|9)$' "${meta_file}" 2>/dev/null && continue
 		has_start="$(sed -n 's/^has_start=//p' "${meta_file}" | sed -n '1p')"
 		[ "${has_start}" = "1" ] || continue
 		[ -x "${start_script}" ] || continue
@@ -2155,6 +2465,273 @@ fss_shunt_prune_runtime_targets_by_cache() {
 		mv -f "${tmp_active}" "${FSS_SHUNT_RUNTIME_ACTIVE_FILE}"
 }
 
+fss_shunt_sync_anytls_config() {
+	local current_id="$1"
+	local ids_file="${FSS_SHUNT_RUNTIME_DIR}/cache_ids.txt"
+	local out_conf="/tmp/anytls_shunt.json"
+	local tmp_conf="${out_conf}.tmp.$$"
+	local jq_bin=""
+	local ep_files=""
+	local node_id=""
+	local ep=""
+	local count=0
+
+	jq_bin="$(fss_pick_jq_bin)"
+	[ -n "${jq_bin}" ] || return 0
+	if [ -f "${ids_file}" ]; then
+		while IFS= read -r node_id; do
+			[ -n "${node_id}" ] || continue
+			ep="${FSS_SHUNT_RUNTIME_ARTIFACT_DIR}/nodes/${node_id}_anytls_endpoint.json"
+			[ -s "${ep}" ] || ep="${FSS_SHUNT_RUNTIME_OUTBOUND_DIR}/${node_id}_anytls_endpoint.json"
+			if [ -s "${ep}" ]; then
+				ep_files="${ep_files} ${ep}"
+				count=$((count + 1))
+			fi
+		done < "${ids_file}"
+	fi
+	if [ "${count}" -eq 0 ]; then
+		rm -f "${out_conf}" >/dev/null 2>&1
+		return 0
+	fi
+	# shellcheck disable=SC2086
+	"${jq_bin}" -s '{endpoints: .}' ${ep_files} > "${tmp_conf}" 2>/dev/null || {
+		rm -f "${tmp_conf}" >/dev/null 2>&1
+		return 1
+	}
+	mv -f "${tmp_conf}" "${out_conf}"
+	return 0
+}
+
+fss_shunt_stop_anytls_sidecar() {
+	local pid_file="/var/run/anytls_shunt.pid"
+	local pid=""
+	if [ -s "${pid_file}" ]; then
+		read -r pid < "${pid_file}" 2>/dev/null || true
+		[ -n "${pid}" ] && kill "${pid}" >/dev/null 2>&1 || true
+		rm -f "${pid_file}" >/dev/null 2>&1
+	fi
+	rm -f /tmp/anytls_shunt.md5 >/dev/null 2>&1
+}
+
+fss_shunt_start_anytls_sidecar() {
+	local out_conf="/tmp/anytls_shunt.json"
+	local pid_file="/var/run/anytls_shunt.pid"
+	local md5_file="/tmp/anytls_shunt.md5"
+	local cur_md5="" old_md5="" old_pid="" new_pid="" ep_count=0 last_port="" last_port_hex="" _w=0
+	local jq_bin=""
+
+	if [ ! -s "${out_conf}" ] || [ ! -x "/koolshare/bin/anytls-zig" ]; then
+		fss_shunt_stop_anytls_sidecar
+		return 0
+	fi
+	cur_md5="$(md5sum "${out_conf}" 2>/dev/null | awk '{print $1}')"
+	[ -s "${md5_file}" ] && read -r old_md5 < "${md5_file}" 2>/dev/null || true
+	[ -s "${pid_file}" ] && read -r old_pid < "${pid_file}" 2>/dev/null || true
+	if [ -n "${old_pid}" ] && kill -0 "${old_pid}" 2>/dev/null && [ -n "${cur_md5}" ] && [ "${cur_md5}" = "${old_md5}" ]; then
+		return 0
+	fi
+	[ -n "${old_pid}" ] && kill "${old_pid}" >/dev/null 2>&1 || true
+	rm -f "${pid_file}" >/dev/null 2>&1
+
+	jq_bin="$(fss_pick_jq_bin)"
+	if [ -n "${jq_bin}" ]; then
+		ep_count="$("${jq_bin}" -r '.endpoints | length' "${out_conf}" 2>/dev/null || echo 0)"
+		last_port="$("${jq_bin}" -r '.endpoints[-1].listen // ""' "${out_conf}" 2>/dev/null | awk -F':' '{print $NF}')"
+	fi
+	fss_shunt_log "开启 anytls-zig 分流旁路进程（承载 ${ep_count} 个 AnyTLS 出站）..."
+	/koolshare/bin/anytls-zig -c "${out_conf}" >/dev/null 2>&1 8>&- 9>&- &
+	new_pid=$!
+	printf '%s\n' "${new_pid}" > "${pid_file}"
+	printf '%s\n' "${cur_md5}" > "${md5_file}"
+
+	case "${last_port}" in
+	''|*[!0-9]*) last_port_hex="" ;;
+	*) last_port_hex="$(printf '%04X' "${last_port}" 2>/dev/null)" ;;
+	esac
+	_w=0
+	while [ "${_w}" -lt 20 ]; do
+		kill -0 "${new_pid}" 2>/dev/null || return 1
+		if [ -z "${last_port_hex}" ] || grep -q ":${last_port_hex} " /proc/net/tcp 2>/dev/null; then
+			return 0
+		fi
+		usleep 100000 2>/dev/null || sleep 1
+		_w=$((_w + 1))
+	done
+	kill -0 "${new_pid}" 2>/dev/null
+}
+
+fss_shunt_merge_and_reload_anytls_sidecar() {
+	local ep_file="$1"
+	local out_conf="/tmp/anytls_shunt.json"
+	local tmp_conf="${out_conf}.tmp.$$"
+	local jq_bin=""
+
+	[ -s "${ep_file}" ] || return 1
+	jq_bin="$(fss_pick_jq_bin)"
+	[ -n "${jq_bin}" ] || return 1
+	if [ -s "${out_conf}" ]; then
+		"${jq_bin}" --slurpfile ep "${ep_file}" '
+			.endpoints = ([.endpoints[] | select(.listen != $ep[0].listen)] + [$ep[0]])
+		' "${out_conf}" > "${tmp_conf}" 2>/dev/null || {
+			rm -f "${tmp_conf}" >/dev/null 2>&1
+			return 1
+		}
+	else
+		"${jq_bin}" '{endpoints: [.]}' "${ep_file}" > "${tmp_conf}" 2>/dev/null || {
+			rm -f "${tmp_conf}" >/dev/null 2>&1
+			return 1
+		}
+	fi
+	mv -f "${tmp_conf}" "${out_conf}"
+	fss_shunt_start_anytls_sidecar
+}
+
+FSS_SHUNT_SIDECAR_DIR="/var/run/fss_shunt_sidecars"
+FSS_SHUNT_SIDECAR_WANTED_FILE="${FSS_SHUNT_RUNTIME_DIR}/sidecars_wanted.tsv"
+
+fss_shunt_stop_one_sidecar() {
+	local proto="$1"
+	local node_id="$2"
+	local pid_file="${FSS_SHUNT_SIDECAR_DIR}/${proto}_${node_id}.pid"
+	local pid=""
+
+	if [ -s "${pid_file}" ]; then
+		read -r pid < "${pid_file}" 2>/dev/null || true
+		[ -n "${pid}" ] && kill "${pid}" >/dev/null 2>&1 || true
+	fi
+	rm -f "${pid_file}" "${FSS_SHUNT_SIDECAR_DIR}/${proto}_${node_id}.md5" "${FSS_SHUNT_SIDECAR_DIR}/${proto}_${node_id}.port" "${FSS_SHUNT_SIDECAR_DIR}/${proto}_${node_id}.json" >/dev/null 2>&1
+}
+
+fss_shunt_stop_protocol_sidecars() {
+	local pid_file="" pid=""
+	[ -d "${FSS_SHUNT_SIDECAR_DIR}" ] || return 0
+	for pid_file in "${FSS_SHUNT_SIDECAR_DIR}"/*.pid; do
+		[ -f "${pid_file}" ] || continue
+		read -r pid < "${pid_file}" 2>/dev/null || true
+		[ -n "${pid}" ] && kill "${pid}" >/dev/null 2>&1 || true
+	done
+	rm -rf "${FSS_SHUNT_SIDECAR_DIR}" >/dev/null 2>&1
+}
+
+fss_shunt_start_one_sidecar() {
+	local proto="$1"
+	local node_id="$2"
+	local port="$3"
+	local src_conf="$4"
+	local bin=""
+	local dst_conf="" pid_file="" md5_file="" port_file=""
+	local cur_md5="" old_md5="" old_pid="" new_pid="" port_hex="" _w=0
+
+	case "${proto}" in
+	tuic) bin="/koolshare/bin/tuic-client" ;;
+	ssr) bin="/koolshare/bin/rss-local" ;;
+	*) return 1 ;;
+	esac
+	[ -x "${bin}" ] && [ -s "${src_conf}" ] || return 1
+	case "${port}" in ''|*[!0-9]*) return 1 ;; esac
+
+	mkdir -p "${FSS_SHUNT_SIDECAR_DIR}" >/dev/null 2>&1 || return 1
+	chmod 700 "${FSS_SHUNT_SIDECAR_DIR}" >/dev/null 2>&1 || true
+	dst_conf="${FSS_SHUNT_SIDECAR_DIR}/${proto}_${node_id}.json"
+	pid_file="${FSS_SHUNT_SIDECAR_DIR}/${proto}_${node_id}.pid"
+	md5_file="${FSS_SHUNT_SIDECAR_DIR}/${proto}_${node_id}.md5"
+	port_file="${FSS_SHUNT_SIDECAR_DIR}/${proto}_${node_id}.port"
+
+	cur_md5="$(md5sum "${src_conf}" 2>/dev/null | awk '{print $1}')"
+	[ -s "${md5_file}" ] && read -r old_md5 < "${md5_file}" 2>/dev/null || true
+	[ -s "${pid_file}" ] && read -r old_pid < "${pid_file}" 2>/dev/null || true
+	if [ -n "${old_pid}" ] && kill -0 "${old_pid}" 2>/dev/null && [ -n "${cur_md5}" ] && [ "${cur_md5}" = "${old_md5}" ]; then
+		return 0
+	fi
+	[ -n "${old_pid}" ] && kill "${old_pid}" >/dev/null 2>&1 || true
+	rm -f "${pid_file}" >/dev/null 2>&1
+
+	(umask 077; cp -f "${src_conf}" "${dst_conf}") || return 1
+	if [ "${proto}" = "tuic" ]; then
+		"${bin}" -c "${dst_conf}" >/dev/null 2>&1 8>&- 9>&- &
+	else
+		"${bin}" -b 127.0.0.1 -l "${port}" -c "${dst_conf}" -u >/dev/null 2>&1 8>&- 9>&- &
+	fi
+	new_pid=$!
+	printf '%s\n' "${new_pid}" > "${pid_file}"
+	printf '%s\n' "${cur_md5}" > "${md5_file}"
+	printf '%s\n' "${port}" > "${port_file}"
+
+	port_hex="$(printf '%04X' "${port}" 2>/dev/null || true)"
+	_w=0
+	while [ "${_w}" -lt 25 ]; do
+		kill -0 "${new_pid}" 2>/dev/null || return 1
+		if [ -z "${port_hex}" ] || grep -q ":${port_hex} " /proc/net/tcp 2>/dev/null; then
+			return 0
+		fi
+		usleep 100000 2>/dev/null || sleep 1
+		_w=$((_w + 1))
+	done
+	kill -0 "${new_pid}" 2>/dev/null
+}
+
+fss_shunt_sync_protocol_sidecar_configs() {
+	local ids_file="${FSS_SHUNT_RUNTIME_DIR}/cache_ids.txt"
+	local wanted_file="${FSS_SHUNT_SIDECAR_WANTED_FILE}"
+	local tmp_wanted="${wanted_file}.tmp.$$"
+	local node_id="" meta_file="" ntype="" port="" conf=""
+
+	mkdir -p "${FSS_SHUNT_RUNTIME_DIR}" "${FSS_SHUNT_SIDECAR_DIR}" >/dev/null 2>&1 || return 1
+	chmod 700 "${FSS_SHUNT_SIDECAR_DIR}" >/dev/null 2>&1 || true
+	: > "${tmp_wanted}" || return 1
+	if [ -f "${ids_file}" ]; then
+		while IFS= read -r node_id; do
+			[ -n "${node_id}" ] || continue
+			meta_file="${FSS_SHUNT_RUNTIME_ARTIFACT_DIR}/meta/${node_id}.meta"
+			[ -f "${meta_file}" ] || continue
+			ntype="$(sed -n 's/^node_type=//p' "${meta_file}" | sed -n '1p')"
+			port="$(sed -n 's/^start_port=//p' "${meta_file}" | sed -n '1p')"
+			if [ "${ntype}" = "7" ]; then
+				conf="${FSS_SHUNT_RUNTIME_ARTIFACT_DIR}/nodes/${node_id}_tuic.json"
+				[ -s "${conf}" ] && printf 'tuic\t%s\t%s\t%s\n' "${node_id}" "${port}" "${conf}" >> "${tmp_wanted}"
+			elif [ "${ntype}" = "1" ]; then
+				conf="${FSS_SHUNT_RUNTIME_ARTIFACT_DIR}/nodes/${node_id}_ssr.json"
+				[ -s "${conf}" ] && printf 'ssr\t%s\t%s\t%s\n' "${node_id}" "${port}" "${conf}" >> "${tmp_wanted}"
+			fi
+		done < "${ids_file}"
+	fi
+	mv -f "${tmp_wanted}" "${wanted_file}"
+	return 0
+}
+
+fss_shunt_start_protocol_sidecars() {
+	local wanted_file="${FSS_SHUNT_SIDECAR_WANTED_FILE}"
+	local pid_file="" base="" proto="" node_id="" port="" conf=""
+	local tuic_started=0 ssr_started=0 rc=0
+
+	if [ ! -s "${wanted_file}" ]; then
+		fss_shunt_stop_protocol_sidecars
+		return 0
+	fi
+	for pid_file in "${FSS_SHUNT_SIDECAR_DIR}"/*.pid; do
+		[ -f "${pid_file}" ] || continue
+		base="$(basename "${pid_file}" .pid)"
+		proto="${base%%_*}"
+		node_id="${base#*_}"
+		if ! grep -Eq "^${proto}	${node_id}	" "${wanted_file}" 2>/dev/null; then
+			fss_shunt_stop_one_sidecar "${proto}" "${node_id}"
+		fi
+	done
+	while IFS="$(printf '\t')" read -r proto node_id port conf; do
+		[ -n "${proto}" ] && [ -n "${node_id}" ] || continue
+		if fss_shunt_start_one_sidecar "${proto}" "${node_id}" "${port}" "${conf}"; then
+			[ "${proto}" = "tuic" ] && tuic_started=$((tuic_started + 1))
+			[ "${proto}" = "ssr" ] && ssr_started=$((ssr_started + 1))
+		else
+			fss_shunt_log "⚠️${proto} 分流旁路节点 ${node_id}（端口 ${port}）启动失败。"
+			rc=1
+		fi
+	done < "${wanted_file}"
+	[ "${tuic_started}" -gt 0 ] && fss_shunt_log "开启 tuic-client 分流旁路进程（共 ${tuic_started} 个 TUIC 出站）..."
+	[ "${ssr_started}" -gt 0 ] && fss_shunt_log "开启 rss-local 分流旁路进程（共 ${ssr_started} 个 SSR 出站）..."
+	return "${rc}"
+}
+
 fss_shunt_prepare_outbound_cache() {
 	local current_id="$1"
 	local runtime_out="${FSS_SHUNT_RUNTIME_OUTBOUND_DIR}/${current_id}_outbounds.json"
@@ -2176,6 +2753,8 @@ fss_shunt_prepare_outbound_cache() {
 		done < "${FSS_SHUNT_RUNTIME_TARGET_FILE}"
 	fi
 	sort -u "${ids_file}" -o "${ids_file}" 2>/dev/null || true
+	fss_shunt_expand_chain_ids "${ids_file}" || return 1
+	fss_shunt_validate_protocol_quotas "${ids_file}" || return 1
 	if fss_shunt_try_prepare_webtest_outbounds "${ids_file}"; then
 		[ -s "${runtime_out}" ] || return 1
 		fss_shunt_prune_runtime_targets_by_cache
@@ -2193,7 +2772,7 @@ fss_shunt_build_xray_config() {
 	local default_outbound_tag=""
 	local tmp_file="${config_file}.tmp.$$"
 	local dns_rule=""
-	local status_rule=""
+	local internal_rules=""
 	local route_rules_file="${tmp_file}.rules"
 	local build_started=0
 	local build_elapsed=0
@@ -2205,6 +2784,8 @@ fss_shunt_build_xray_config() {
 	fss_shunt_validate_current_node "${current_id}" || return 1
 	fss_shunt_prepare_runtime || return 1
 	fss_shunt_prepare_outbound_cache "${current_id}" || return 1
+	fss_shunt_sync_anytls_config "${current_id}" || return 1
+	fss_shunt_sync_protocol_sidecar_configs || return 1
 	fss_shunt_write_hot_reload_state >/dev/null 2>&1 || true
 	default_target="$(fss_shunt_get_effective_default_target)"
 	if fss_shunt_target_is_direct "${default_target}"; then
@@ -2292,9 +2873,9 @@ EOF2
 	if [ -n "${dns_rule}" ]; then
 		printf ',\n%s\n' "${dns_rule}" >> "${tmp_file}"
 	fi
-	status_rule="$(fss_shunt_emit_status_probe_route_rule "${current_id}")"
-	if [ -n "${status_rule}" ]; then
-		printf ',\n%s\n' "${status_rule}" >> "${tmp_file}"
+	internal_rules="$(fss_shunt_emit_internal_policy_route_rules "${current_id}")"
+	if [ -n "${internal_rules}" ]; then
+		printf ',\n%s\n' "${internal_rules}" >> "${tmp_file}"
 	fi
 	fss_shunt_emit_routing_rules_json > "${route_rules_file}" 2>/dev/null
 	if [ -s "${route_rules_file}" ]; then

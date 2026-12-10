@@ -1292,7 +1292,7 @@ full2lite(){
 				NAME="$(fss_get_node_field_plain "${NU}" name)"
 			fi
 			case "${TY}" in
-			6|7|9)
+			6|7)
 				echo_date "备份并从节点列表里移除第$NU个$(__get_name_by_type ${TY})节点：【${NAME}】"
 				if [ -f "${json_file}" ]; then
 					jq -c '
@@ -1355,7 +1355,7 @@ full2lite(){
 		return
 	fi
 	dbus list ssconf_basic_ | grep -E "_[0-9]+=" | sed '/^ssconf_basic_.\+_[0-9]\+=$/d' | sed 's/^ssconf_basic_//' >"${tmp_kv}"
-	NODES_INFO=$(sed -n 's/type_\([0-9]\+=[679]\)/\1/p' "${tmp_kv}" | sort -n)
+	NODES_INFO=$(sed -n 's/type_\([0-9]\+=[67]\)/\1/p' "${tmp_kv}" | sort -n)
 	if [ -z "${NODES_INFO}" ];then
 		rm -rf "${tmp_kv}" "${backup_file}"
 		return
@@ -1421,8 +1421,54 @@ lite2full(){
 	rm -rf /koolshare/configs/fanyss/fancyss_kv.json
 }
 
+restore_anytls_backup_for_lite(){
+	local backup_file="/koolshare/configs/fanyss/fancyss_kv.json"
+	local restore_tmp="/tmp/fancyss_anytls_restore.$$.json"
+	local remain_tmp="/tmp/fancyss_kv_remain.$$.json"
+	[ -s "${backup_file}" ] || return 0
+	jq -c 'select((.type // "" | tostring) == "9")' "${backup_file}" > "${restore_tmp}" 2>/dev/null || {
+		rm -f "${restore_tmp}"
+		return 0
+	}
+	if [ ! -s "${restore_tmp}" ]; then
+		rm -f "${restore_tmp}"
+		return 0
+	fi
+	jq -c 'select((.type // "" | tostring) != "9")' "${backup_file}" > "${remain_tmp}" 2>/dev/null || : > "${remain_tmp}"
+	echo_date "检测到历史 lite 备份中存在 AnyTLS 节点，当前 lite 版本已支持 AnyTLS，正在自动恢复..."
+	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ]; then
+		append_backup_nodes_schema2 "${restore_tmp}"
+	else
+		local file_name=fancyss_anytls_nodes_restore
+		cat > /tmp/${file_name}.sh <<-EOF
+			#!/bin/sh
+			source /koolshare/scripts/base.sh
+			#------------------------
+		EOF
+		local node_index=$(dbus list ssconf_basic_name_ | sed -n 's/^.*_\([0-9]\+\)=.*/\1/p' | sort -rn | sed -n '1p')
+		[ -z "${node_index}" ] && node_index="0"
+		local count=$((node_index + 1))
+		while IFS= read -r nodes; do
+			[ -n "${nodes}" ] || continue
+			echo "${nodes}" | sed 's/\",\"/\"\n\"/g;s/^{//;s/}$//' | sed 's/^\"/dbus set ssconf_basic_/g' | sed "s/\":/_${count}=/g" >> /tmp/${file_name}.sh
+			count=$((count + 1))
+		done < "${restore_tmp}"
+		chmod +x /tmp/${file_name}.sh
+		sh /tmp/${file_name}.sh
+		rm -f /tmp/${file_name}.sh
+	fi
+	if [ -s "${remain_tmp}" ]; then
+		mv -f "${remain_tmp}" "${backup_file}"
+	else
+		rm -f "${remain_tmp}" "${backup_file}"
+	fi
+	rm -f "${restore_tmp}"
+	echo_date "历史备份的 AnyTLS 节点恢复成功！"
+	sync
+}
+
 check_empty_node(){
-	# 从full版本切换为lite版本后，full-only节点将会被删除，比如naive、tuic、AnyTLS节点
+	# 从full版本切换为lite版本后，full-only节点将会被删除，比如naive、tuic节点
 	# 如果安装lite版本的时候，full版本使用的是以上节点，则这些节点可能是空的，此时应该切换为下一个不为空的节点，或者关闭插件（没有可用节点的情况）
 	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
 		local NODES_SEQ=$(fss_list_node_ids)
@@ -1554,7 +1600,7 @@ estimate_reclaimable_jffs_kb() {
 	for name in \
 		icon-shadowsocks.png arrow-down.gif arrow-up.gif arrow-top.gif \
 		ss-menu.js ss-admin.js ss-xdrive.js qrcode.js tablednd.js \
-		shadowsocks.css fancyss.css all.png gfw.png chn.png game.png \
+		shadowsocks.css fancyss.css flag-emoji.css all.png gfw.png chn.png game.png \
 		accountadd.png accountdelete.png accountedit.png edit.png \
 		qrcode.png speed.png speed_blue.png dns_servers.json.js \
 		shunt_manifest.json.js
@@ -1565,14 +1611,29 @@ estimate_reclaimable_jffs_kb() {
 	measure_paths_kb "${fs_type}" "$@"
 }
 
+FSS_DATA_OFFLOAD_BINS="xray naive smartdns tuic-client curl-fancyss chinadns-ng rss-local jq anytls-zig node-tool"
+FSS_DATA_CLEANUP_BINS="${FSS_DATA_OFFLOAD_BINS} rss-redir v2ray hysteria2 sslocal rss-tunnel ss-local ss-redir ss-tunnel"
+
+system_has_entropy_daemon() {
+	[ -x /usr/sbin/haveged ] || [ -x /usr/bin/haveged ] || [ -x /sbin/haveged ] && return 0
+	[ -x /usr/sbin/jitterentropy-rngd ] || [ -x /usr/bin/jitterentropy-rngd ] || [ -x /sbin/jitterentropy-rngd ] && return 0
+	[ -n "$(pidof jitterentropy-rngd 2>/dev/null)" ] && return 0
+	local kver="" maj=0 min=0
+	kver=$(uname -r 2>/dev/null)
+	maj=$(printf '%s' "${kver}" | awk -F. '{print $1 + 0}')
+	min=$(printf '%s' "${kver}" | awk -F. '{print $2 + 0}')
+	if [ "${maj}" -gt 4 ] || { [ "${maj}" -eq 4 ] && [ "${min}" -ge 19 ]; }; then
+		return 0
+	fi
+	return 1
+}
+
 estimate_reclaimable_data_kb() {
 	local fs_type="$1"
 	local path="" name=""
 	[ -d /data ] || { printf '0\n'; return 0; }
 	set --
-	for name in \
-		xray v2ray hysteria2 naive anytls-zig sslocal \
-		rss-local rss-tunnel rss-redir ss-local ss-redir ss-tunnel
+	for name in ${FSS_DATA_CLEANUP_BINS}
 	do
 		path="/data/${name}"
 		[ -e "${path}" ] && [ ! -L "${path}" ] && set -- "$@" "${path}"
@@ -1586,6 +1647,7 @@ estimate_candidate_jffs_need_kb() {
 	local jq_source="$3"
 	local has_curl_proxy="$4"
 	local data_avail="$5"
+	local has_sys_entropy="${6:-0}"
 	local entry="" bin_name="" bin_size="" keep=1 moved_to_data=" "
 	local need_kb=0 margin_kb=0
 	set --
@@ -1598,7 +1660,10 @@ estimate_candidate_jffs_need_kb() {
 	done
 	if [ -d "${pkg_dir}/bin" ]; then
 		if [ -n "${data_avail}" ] && [ -d /data ]; then
-			for bin_name in xray v2ray hysteria2 naive anytls-zig sslocal rss-local rss-tunnel rss-redir; do
+			for bin_name in ${FSS_DATA_OFFLOAD_BINS}; do
+				[ "${has_curl_proxy}" = 1 ] && [ "${bin_name}" = "curl-fancyss" ] && continue
+				[ "${jq_source}" = "/usr/bin/jq" ] && [ "${bin_name}" = "jq" ] && continue
+				[ "${has_sys_entropy}" = 1 ] && [ "${bin_name}" = "haveged" ] && continue
 				entry="${pkg_dir}/bin/${bin_name}"
 				[ -f "${entry}" ] || continue
 				bin_size=$(du -sk "${entry}" 2>/dev/null | awk '{print $1 + 0}')
@@ -1614,6 +1679,7 @@ estimate_candidate_jffs_need_kb() {
 			keep=1
 			[ "${has_curl_proxy}" = 1 ] && [ "${bin_name}" = "curl-fancyss" ] && keep=0
 			[ "${jq_source}" = "/usr/bin/jq" ] && [ "${bin_name}" = "jq" ] && keep=0
+			[ "${has_sys_entropy}" = 1 ] && [ "${bin_name}" = "haveged" ] && keep=0
 			case "${moved_to_data}" in
 				*" ${bin_name} "*) keep=0 ;;
 			esac
@@ -1712,7 +1778,7 @@ install_now(){
 	}
 
 	# Non-destructive pre-flight JFFS space check before stopping plugin or deleting old files.
-	local PRE_SPACE_AVAL="" PRE_JFFS_FS_TYPE="" PRE_HAS_CURL_PROXY=0 PRE_DATA_AVAL="" PRE_DATA_FS_TYPE="" PRE_DATA_RECLAIM=0 PRE_SPACE_RECLAIM=0 PRE_SPACE_NEED=0
+	local PRE_SPACE_AVAL="" PRE_JFFS_FS_TYPE="" PRE_HAS_CURL_PROXY=0 PRE_HAS_SYS_ENTROPY=0 PRE_DATA_AVAL="" PRE_DATA_FS_TYPE="" PRE_DATA_RECLAIM=0 PRE_SPACE_RECLAIM=0 PRE_SPACE_NEED=0
 	PRE_SPACE_AVAL=$(mount_available_kb /jffs)
 	if [ -z "${PRE_SPACE_AVAL}" ];then
 		echo_date "无法读取/jffs挂载点的可用空间，退出安装！"
@@ -1720,6 +1786,7 @@ install_now(){
 	fi
 	PRE_JFFS_FS_TYPE=$(mount | awk '$3 == "/jffs" {print $5; exit}')
 	[ -n "$(curl -V 2>/dev/null | grep -Eo proxy)" ] && PRE_HAS_CURL_PROXY=1
+	system_has_entropy_daemon && PRE_HAS_SYS_ENTROPY=1
 	PRE_DATA_AVAL=$(mount_available_kb /data)
 	if [ -n "${PRE_DATA_AVAL}" ];then
 		PRE_DATA_FS_TYPE=$(mount | awk '$3 == "/data" {print $5; exit}')
@@ -1727,7 +1794,7 @@ install_now(){
 		PRE_DATA_AVAL=$((PRE_DATA_AVAL + PRE_DATA_RECLAIM))
 	fi
 	PRE_SPACE_RECLAIM=$(estimate_reclaimable_jffs_kb "${PRE_JFFS_FS_TYPE}")
-	PRE_SPACE_NEED=$(estimate_candidate_jffs_need_kb "${PRE_JFFS_FS_TYPE}" "${DIR}" "${jq_source}" "${PRE_HAS_CURL_PROXY}" "${PRE_DATA_AVAL}")
+	PRE_SPACE_NEED=$(estimate_candidate_jffs_need_kb "${PRE_JFFS_FS_TYPE}" "${DIR}" "${jq_source}" "${PRE_HAS_CURL_PROXY}" "${PRE_DATA_AVAL}" "${PRE_HAS_SYS_ENTROPY}")
 	if [ "$((PRE_SPACE_AVAL + PRE_SPACE_RECLAIM))" -le "${PRE_SPACE_NEED}" ];then
 		echo_date "当前/jffs可用${PRE_SPACE_AVAL}KB（可释放旧插件约${PRE_SPACE_RECLAIM}KB），预计需要约${PRE_SPACE_NEED}KB，空间不足，保留现有配置与文件并退出安装！"
 		exit_install 1
@@ -1773,6 +1840,11 @@ install_now(){
 		# only restore backup node when upgrade fancyss from lite to full
 		echo_date "当前版本：lite，即将安装：full"
 		lite2full
+	fi
+
+	# lite 升级/重装时，自动恢复旧版 full→lite 遗留备份中的 AnyTLS 节点
+	if [ "${PKG_TYPE}" == "lite" ];then
+		restore_anytls_backup_for_lite
 	fi
 
 	# check empty node
@@ -1823,18 +1895,10 @@ install_now(){
 
 	# some file may exist in /data
 	if [ -d "/data" ];then
-		rm -rf /data/xray >/dev/null 2>&1
-		rm -rf /data/v2ray >/dev/null 2>&1
-		rm -rf /data/hysteria2 >/dev/null 2>&1
-		rm -rf /data/naive >/dev/null 2>&1
-		rm -rf /data/anytls-zig >/dev/null 2>&1
-		rm -rf /data/sslocal >/dev/null 2>&1
-		rm -rf /data/rss-local >/dev/null 2>&1
-		rm -rf /data/rss-redir >/dev/null 2>&1
-		# legacy since 3.3.6
-		rm -rf /data/ss-local >/dev/null 2>&1
-		rm -rf /data/ss-redir >/dev/null 2>&1
-		rm -rf /data/ss-tunnel >/dev/null 2>&1
+		local _old_data_bin=""
+		for _old_data_bin in ${FSS_DATA_CLEANUP_BINS}; do
+			rm -rf "/data/${_old_data_bin}" >/dev/null 2>&1
+		done
 	fi
 	
 	# legacy files should be removed
@@ -1918,6 +1982,11 @@ install_now(){
 		rm -rf /tmp/shadowsocks/bin/uredir
 	fi
 
+	# haveged is not needed when firmware already provides entropy daemon or Linux >= 4.19 ChaCha20 CRNG
+	if [ "${PRE_HAS_SYS_ENTROPY}" = "1" ];then
+		rm -rf /tmp/shadowsocks/bin/haveged
+	fi
+
 	prepare_websocketd_package
 
 	# 将一些较大的二进制文件安装到/data分区，以节约jffs分区空间
@@ -1930,7 +1999,7 @@ install_now(){
 		# 检测data分区剩余空间
 		echo_date "检测/data分区剩余空间..."
 		echo_date "/data分区剩余空间为：${SPACE_DATA_AVAL1}KB"
-		local _BINS="xray v2ray hysteria2 naive anytls-zig sslocal rss-local rss-tunnel rss-redir"
+		local _BINS="${FSS_DATA_OFFLOAD_BINS}"
 		for _BIN in ${_BINS}
 		do
 			if [ -f "/tmp/shadowsocks/bin/${_BIN}" ];then

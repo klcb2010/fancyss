@@ -14,26 +14,31 @@ run_bg(){
 XRAY_CONFIG_FILE="/koolshare/ss/xray.json"
 url_main="https://raw.githubusercontent.com/klcb2010/fancyss/security/xray-mptcp-2026/binaries/xray"
 
-# arm hnd hnd_v8 qca mtk
-pkg_arch=$(dbus get ss_basic_pkg_arch)
-[ -n "${pkg_arch}" ] || pkg_arch=$(cat /koolshare/webs/Module_shadowsocks.asp | tr -d '\r' | grep -Eo "PKG_ARCH=.+" | awk -F"=" '{print $2}' |sed 's/"//g')
-case $pkg_arch in
-arm)
-	ARCH=armv5
-	;;
-hnd)
-	ARCH=armv7
-	;;
-hnd_v8)
-	ARCH=arm64
-	;;
-qca)
-	ARCH=armv7
-	;;
-mtk)
-	ARCH=arm64
-	;;
-esac
+# Parse latest_2.txt ref: v<ver>, v<ver>-<commit>, or v<ver>-<commit>-<variant> (lite|minimal).
+xray_parse_ref() {
+	local ref="$1" ver commit="" variant=""
+	case "$ref" in v*) ver=${ref#v} ;; *) return 1 ;; esac
+	case "$ver" in *-*)
+		commit=${ver#*-}; ver=${ver%%-*}
+		case "$commit" in *-*)
+			variant=${commit#*-}; commit=${commit%%-*}
+			case "$variant" in lite|minimal) ;; *) return 1 ;; esac ;;
+		esac
+		case "$commit" in ''|*[!0-9a-f]*) return 1 ;; esac
+		[ "${#commit}" -ge 7 ] && [ "${#commit}" -le 40 ] || return 1 ;;
+	esac
+	[ -n "$ver" ] || return 1
+	printf '%s%s\n' "$ver" "${commit:+ $commit}"
+}
+
+# Xray banners can abbreviate a longer commit from the release directory.
+xray_same_commit() {
+	local left="$1" right="$2"
+	case "$left$right" in *[!0-9a-f]*) return 1 ;; esac
+	[ "${#left}" -ge 7 ] && [ "${#right}" -ge 7 ] || return 1
+	case "$left" in "$right"*) return 0 ;; esac
+	case "$right" in "$left"*) return 0 ;; *) return 1 ;; esac
+}
 
 # get xray location
 _TARGET_FILE=$(readlink /koolshare/bin/xray)
@@ -87,9 +92,41 @@ get_latest_version(){
 	fi
 }
 
-failed_warning_xray(){
-	echo_date "获取Xray最新版本信息失败！请检查到你的网络！"
-	exit 1
+update_xray() {
+	local ref online commit="" installed local_commit="" info cmp arch target digest candidate
+	local url candidate_commit=""
+	arch=$(xray_arch "$(get_pkg_arch)") || { update_log "未知 Xray 平台。"; return 1; }
+	target=$(readlink -f /koolshare/bin/xray) || return 1
+	update_fetch "$url_main/latest_2.txt" "$work/latest" || return 1
+	ref=$(cat "$work/latest")
+	info=$(xray_parse_ref "$ref") || { update_log "Xray 版本或提交标识无效。"; return 1; }
+	online=${info%% *}; [ "$info" = "$online" ] || commit=${info#* }
+	installed=0.0.0
+	if [ -e "$target" ]; then
+		info=$(xray_info "$target") || { update_log "无法读取已安装 Xray 版本。"; return 1; }
+		installed=${info%% *}; [ "$info" = "$installed" ] || local_commit=${info#* }
+	fi
+	cmp=$(update_compare "$online" "$installed") || { update_log "Xray 版本信息无效。"; return 1; }
+	update_log "Xray 本地版本 $installed${local_commit:+-$local_commit}，在线版本 $ref。"
+	case "$cmp" in
+	0) if [ -n "$commit" ] && ! xray_same_commit "$local_commit" "$commit"; then
+			update_log "版本相同，构建不同或未知，保留当前构建。"
+		else update_log "版本相同，保留当前安装。"; fi
+		return 0 ;;
+	-1) update_log "在线版本较旧，保留当前安装。"; return 0 ;;
+	esac
+	url="$url_main/$ref"
+	update_fetch "$url/sha256sum.txt" "$work/sums" || return 1
+	digest=$(awk -v name="xray_$arch" '$2==name {
+		if(NF!=2 || length($1)!=64 || $1 !~ /^[0-9a-f]+$/) exit 1
+		sum=$1; count++
+	} END {if(count!=1) exit 1; print sum}' "$work/sums") || { update_log "Xray 架构 SHA-256 清单无效。"; return 1; }
+	update_fetch "$url/xray_$arch" "$work/xray" && update_verify "$work/xray" "$digest" || return 1
+	chmod 755 "$work/xray" && candidate=$(xray_info "$work/xray") || { update_log "新核心无法在本机运行。"; return 1; }
+	case "$candidate" in *" "*) candidate_commit=${candidate#* } ;; esac
+	[ "${candidate%% *}" = "$online" ] && { [ -z "$commit" ] || xray_same_commit "$candidate_commit" "$commit"; } ||
+		{ update_log "二进制版本或提交与发布清单不符。"; return 1; }
+	install_xray "$target" "$digest"
 }
 
 update_now(){

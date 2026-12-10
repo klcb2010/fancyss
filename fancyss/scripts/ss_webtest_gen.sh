@@ -143,44 +143,42 @@ wt_get_value_congestion() {
 			echo \"${_cg}\"
 		fi
 	elif [ -z "${_up}" -a -z "${_down}" ]; then
-		echo \"bbr\"
+		if [ "${_cg}" = "reno" ]; then
+			echo \"reno\"
+		else
+			echo \"bbr\"
+		fi
 	else
 		echo \"${_cg}\"
 	fi
 }
 
 wt_get_hy2_port() {
-	local _match1=$(echo $1 | grep -Eo ",")
-	local _match2=$(echo $1 | grep -Eo "-")
-	if [ -z "${_match1}" -a -z "${_match2}" ]; then
-		echo "$1"
-	else
-		echo null
-	fi
+	fss_hy2_first_port "$1"
 }
 
 wt_get_hy2_udphop_port() {
-	local _match1=$(echo $1 | grep -Eo ",")
-	local _match2=$(echo $1 | grep -Eo "-")
-	if [ -z "${_match1}" -a -z "${_match2}" ]; then
+	local spec=$(fss_hy2_normalize_port_spec "$1")
+	case "${spec}" in
+	*,*|*-*)
+		echo "\"${spec}\""
+		;;
+	*)
 		echo \"\"
-	else
-		echo \"$1\"
-	fi
+		;;
+	esac
 }
 
 wt_get_hy2_quic_params() {
 	local up="$1"
 	local down="$2"
 	local cg="$3"
-	local port="$4"
 	local congestion="$(wt_get_value_congestion "${up}" "${down}" "${cg}")"
 	local brutal_up="$(wt_get_value_speed "${up}")"
 	local brutal_down="$(wt_get_value_speed "${down}")"
-	local hop_ports="$(wt_get_hy2_udphop_port "${port}")"
 	local need_comma=""
 
-	if [ "${congestion}" = "null" -a "${brutal_up}" = "null" -a "${brutal_down}" = "null" -a "${hop_ports}" = "\"\"" ]; then
+	if [ "${congestion}" = "null" -a "${brutal_up}" = "null" -a "${brutal_down}" = "null" ]; then
 		echo "null"
 		return 0
 	fi
@@ -196,15 +194,6 @@ wt_get_hy2_quic_params() {
 	fi
 	if [ "${brutal_down}" != "null" ]; then
 		echo "						${need_comma}\"brutalDown\": ${brutal_down}"
-		need_comma=","
-	fi
-	if [ "${hop_ports}" != "\"\"" ]; then
-		local interval
-		interval=$(fss_hy2_hop_seconds "${5:-30}") || return 1
-		echo "						${need_comma}\"udpHop\": {"
-		echo "							\"ports\": ${hop_ports},"
-		echo "							\"interval\": ${interval}"
-		echo "						}"
 	fi
 	echo "					}"
 }
@@ -217,35 +206,64 @@ wt_append_hy2_finalmask() {
 	local port="$5"
 	local obfs_enable="$6"
 	local obfs_pass="$7"
-	local quic_params
-	quic_params=$(wt_get_hy2_quic_params "${up}" "${down}" "${cg}" "${port}" "$8") || return 1
+	local hop_raw="$8"
+	local quic_params hop_ports has_hop=0 has_obfs=0 need_comma="" interval=""
+	quic_params=$(wt_get_hy2_quic_params "${up}" "${down}" "${cg}") || return 1
+	hop_ports=$(wt_get_hy2_udphop_port "${port}")
+	if [ "${hop_ports}" != "\"\"" ]; then
+		interval=$(fss_hy2_hop_seconds "${hop_raw:-30}") || return 1
+		has_hop=1
+	fi
+	if [ "${obfs_enable}" = "1" -a -n "${obfs_pass}" ]; then
+		has_obfs=1
+	fi
 
-	if [ "${quic_params}" = "null" -a ! \( "${obfs_enable}" = "1" -a -n "${obfs_pass}" \) ]; then
+	if [ "${quic_params}" = "null" -a "${has_hop}" = "0" -a "${has_obfs}" = "0" ]; then
 		return 0
 	fi
 
 	cat >>"${target_file}" <<-EOF
 					,"finalmask": {
 	EOF
-	if [ "${quic_params}" != "null" ]; then
+	if [ "${has_hop}" = "1" -o "${has_obfs}" = "1" ]; then
 		cat >>"${target_file}" <<-EOF
-						"quicParams": ${quic_params}
+						"udp": [
 		EOF
-	fi
-	if [ "${obfs_enable}" = "1" -a -n "${obfs_pass}" ]; then
+		if [ "${has_hop}" = "1" ]; then
+			cat >>"${target_file}" <<-EOF
+						{
+							"type": "udphop",
+							"settings": {
+								"mode": "intervalLocal,intervalRemote",
+								"remotePorts": ${hop_ports},
+								"interval": ${interval}
+							}
+						}
+			EOF
+			need_comma=","
+		fi
+		if [ "${has_obfs}" = "1" ]; then
+			cat >>"${target_file}" <<-EOF
+						${need_comma}{
+							"type": "salamander",
+							"settings": {
+								"password": "${obfs_pass}"
+							}
+						}
+			EOF
+		fi
+		cat >>"${target_file}" <<-EOF
+						]
+		EOF
 		if [ "${quic_params}" != "null" ]; then
 			cat >>"${target_file}" <<-EOF
 						,
 			EOF
 		fi
+	fi
+	if [ "${quic_params}" != "null" ]; then
 		cat >>"${target_file}" <<-EOF
-						"udp": [
-						{
-							"type": "salamander",
-							"settings": {
-								"password": "${obfs_pass}"
-							}
-						}]
+						"quicParams": ${quic_params}
 		EOF
 	fi
 	cat >>"${target_file}" <<-EOF
@@ -501,6 +519,9 @@ wt_gen_ss_outbound() {
 	if [ "${LINUX_VER}" == "26" ]; then
 		sed -i '/tcpFastOpen/d' "${out_file}" 2>/dev/null
 	fi
+	if [ -n "${hy2_fm}" ]; then
+		fss_xray_apply_hy2_finalmask "${out_file}" "${hy2_fm}" || return 1
+	fi
 }
 
 wt_gen_vmess_outbound() {
@@ -546,26 +567,21 @@ wt_gen_vmess_outbound() {
 
 		if [ "${v2ray_network_security}" == "none" ];then
 			local v2ray_network_security_ai=""
+			local v2ray_network_security_alpn_h3=""
 			local v2ray_network_security_alpn_h2=""
 			local v2ray_network_security_alpn_http=""
 			local v2ray_network_security_sni=""
 		else
 			local v2ray_network_security_ai=$(wt_node_get_plain v2ray_network_security_ai ${nu})
+			local v2ray_network_security_alpn_h3=$(wt_node_get_plain v2ray_network_security_alpn_h3 ${nu})
 			local v2ray_network_security_alpn_h2=$(wt_node_get_plain v2ray_network_security_alpn_h2 ${nu})
 			local v2ray_network_security_alpn_http=$(wt_node_get_plain v2ray_network_security_alpn_http ${nu})
 			local v2ray_network_security_sni=$(wt_node_get_plain v2ray_network_security_sni ${nu})
 		fi
 
 		if [ "${v2ray_network_security}" == "tls" ];then
-			if [ "${v2ray_network_security_alpn_h2}" == "1" -a "${v2ray_network_security_alpn_http}" == "1" ];then
-				local apln="[\"h2\",\"http/1.1\"]"
-			elif [ "${v2ray_network_security_alpn_h2}" != "1" -a "${v2ray_network_security_alpn_http}" == "1" ];then
-				local apln="[\"http/1.1\"]"
-			elif [ "${v2ray_network_security_alpn_h2}" == "1" -a "${v2ray_network_security_alpn_http}" != "1" ];then
-				local apln="[\"h2\"]"
-			else
-				local apln="null"
-			fi
+			local apln
+			apln=$(fss_build_alpn_json_array "${v2ray_network_security_alpn_h3}" "${v2ray_network_security_alpn_h2}" "${v2ray_network_security_alpn_http}")
 
 			if [ -z "${v2ray_network_security_sni}" ];then
 				if [ -n "${v2ray_network_host_raw}" ];then
@@ -759,17 +775,11 @@ wt_gen_vless_outbound() {
 
 		if [ "${xray_network_security}" == "tls" -o "${xray_network_security}" == "xtls" ];then
 			local xray_network_security_ai=$(wt_node_get_plain xray_network_security_ai ${nu})
+			local xray_network_security_alpn_h3=$(wt_node_get_plain xray_network_security_alpn_h3 ${nu})
 			local xray_network_security_alpn_h2=$(wt_node_get_plain xray_network_security_alpn_h2 ${nu})
 			local xray_network_security_alpn_ht=$(wt_node_get_plain xray_network_security_alpn_http ${nu})
-			if [ "${xray_network_security_alpn_h2}" == "1" -a "${xray_network_security_alpn_ht}" == "1" ];then
-				local apln="[\"h2\",\"http/1.1\"]"
-			elif [ "${xray_network_security_alpn_h2}" != "1" -a "${xray_network_security_alpn_ht}" == "1" ];then
-				local apln="[\"http/1.1\"]"
-			elif [ "${xray_network_security_alpn_h2}" == "1" -a "${xray_network_security_alpn_ht}" != "1" ];then
-				local apln="[\"h2\"]"
-			else
-				local apln="null"
-			fi
+			local apln
+			apln=$(fss_build_alpn_json_array "${xray_network_security_alpn_h3}" "${xray_network_security_alpn_h2}" "${xray_network_security_alpn_ht}")
 
 			local _tmp="{
 					\"alpn\": ${apln}
@@ -984,6 +994,9 @@ wt_gen_trojan_outbound() {
 		local _trojan_ws=null
 	fi
 
+	local _trojan_alpn
+	_trojan_alpn=$(fss_build_alpn_json_array "$(wt_node_get_plain trojan_alpn_h3 ${nu})" "$(wt_node_get_plain trojan_alpn_h2 ${nu})" "$(wt_node_get_plain trojan_alpn_http ${nu})")
+
 	cat >"${out_file}" <<-EOF
 		{
 			"tag": "proxy${nu}",
@@ -1000,6 +1013,7 @@ wt_gen_trojan_outbound() {
 				"network": "${_trojan_network}",
 				"security": "tls",
 				"tlsSettings": {
+					"alpn": ${_trojan_alpn},
 					"serverName": $(wt_get_value_null ${trojan_sni}),
 					"pinnedPeerCertSha256": $(wt_get_value_empty ${trojan_pcs}),
 					"verifyPeerCertByName": $(wt_get_value_empty ${trojan_vcn})
@@ -1012,6 +1026,9 @@ wt_gen_trojan_outbound() {
 
 	if [ "${LINUX_VER}" == "26" ]; then
 		sed -i '/tcpFastOpen/d' "${out_file}" 2>/dev/null
+	fi
+	if [ -n "${hy2_fm}" ]; then
+		fss_xray_apply_hy2_finalmask "${out_file}" "${hy2_fm}" || return 1
 	fi
 }
 
@@ -1033,6 +1050,7 @@ wt_gen_hy2_outbound() {
 	local hy2_ai=$(wt_node_get_plain hy2_ai ${nu})
 	local hy2_tfo=$(wt_node_get_plain hy2_tfo ${nu})
 	local hy2_cg=$(wt_node_get_plain hy2_cg ${nu})
+	local hy2_fm=$(wt_node_get_plain hy2_fm ${nu})
 
 	if [ -z "${hy2_sni}" ];then
 		__valid_ip_silent "${hy2_server}"
@@ -1082,6 +1100,9 @@ wt_gen_hy2_outbound() {
 
 	if [ "${LINUX_VER}" == "26" ]; then
 		sed -i '/tcpFastOpen/d' "${out_file}" 2>/dev/null
+	fi
+	if [ -n "${hy2_fm}" ]; then
+		fss_xray_apply_hy2_finalmask "${out_file}" "${hy2_fm}" || return 1
 	fi
 }
 

@@ -12,7 +12,7 @@ update_v2ray:
 	v2ray/make_latest.sh
 
 update_xray:
-	xray/get_latest.sh
+	APPLY_LATEST=1 xray/make_latest_lite.sh
 
 update_vray-plugin:
 	vray-plugin/make_latest.sh
@@ -24,7 +24,7 @@ update_ipt2socks:
 	ipt2socks/get_latest.sh
 
 update_tuic_client:
-	tuic-client/get_latest.sh
+	APPLY_LATEST=1 tuic-client/make_latest_minimal.sh
 
 update_geotool:
 	cd ../tool/geotool && bash scripts/build-release.sh x86_64 armv5te armv7a armv7hf aarch64

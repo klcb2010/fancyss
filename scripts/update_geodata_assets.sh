@@ -72,7 +72,7 @@ reject_bad_download() {
 		echo "downloaded empty file: ${label}" >&2
 		return 1
 	fi
-	if LC_ALL=C grep -q "$(printf '\0')" "$file" 2>/dev/null; then
+	if [ "$(LC_ALL=C tr -cd '\0' < "$file" | wc -c)" -gt 0 ]; then
 		echo "downloaded binary/corrupt payload: ${label}" >&2
 		return 1
 	fi
@@ -161,10 +161,25 @@ verify_geodata_artifacts() {
 }
 
 pick_host_geotool() {
-	local host_bin="${REPO_ROOT}/binaries/geotool/geotool-v$(cat "${REPO_ROOT}/tool/geotool/VERSION")-linux-x86_64"
-	if [ "$(uname -m)" = x86_64 ] && [ -x "${host_bin}" ]; then
-		printf '%s\n' "${host_bin}"
-		return 0
+	local ver="" host_bin="" cand=""
+	if [ "$(uname -m)" = x86_64 ]; then
+		if [ -r "${REPO_ROOT}/tool/geotool/VERSION" ]; then
+			ver="$(cat "${REPO_ROOT}/tool/geotool/VERSION" 2>/dev/null || true)"
+			host_bin="${REPO_ROOT}/binaries/geotool/geotool-v${ver}-linux-x86_64"
+			if [ -x "${host_bin}" ]; then
+				printf '%s\n' "${host_bin}"
+				return 0
+			fi
+		fi
+		for cand in "${REPO_ROOT}"/binaries/geotool/geotool-v*-linux-x86_64; do
+			if [ -x "${cand}" ]; then
+				host_bin="${cand}"
+			fi
+		done
+		if [ -n "${host_bin}" ] && [ -x "${host_bin}" ]; then
+			printf '%s\n' "${host_bin}"
+			return 0
+		fi
 	fi
 	if [ -x "${REPO_ROOT}/tool/geotool/zig-out/bin/geotool" ]; then
 		printf '%s\n' "${REPO_ROOT}/tool/geotool/zig-out/bin/geotool"
@@ -399,6 +414,41 @@ normalize_site_domain_list_custom() {
 	}'
 }
 
+normalize_site_v2fly_dlc() {
+	awk '
+	function emit(prefix, value, key) {
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+		gsub(/^[*.]+/, "", value)
+		if (value == "") return
+		key = prefix ":" value
+		if (!seen[key]++) print key
+	}
+	{
+		line = $0
+		gsub(/\r/, "", line)
+		sub(/#.*/, "", line)
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+		if (line == "") next
+		line = tolower(line)
+		if (line ~ /^include:/ || line ~ /^regexp:/ || line ~ /^regex:/) next
+		if (line ~ /(^|[[:space:]])@(telemetry|ads)([[:space:]]|$)/) next
+		sub(/[[:space:]]+@.*$/, "", line)
+		gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+		if (line == "") next
+		if (line ~ /^full:/) {
+			emit("full", substr(line, 6))
+		} else if (line ~ /^domain:/) {
+			emit("domain", substr(line, 8))
+		} else if (line ~ /^keyword:/) {
+			value = substr(line, 9)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+			if (value ~ /^[a-z0-9._-]+$/ && !seen["keyword:" value]++) print "keyword:" value
+		} else if (line ~ /^[a-z0-9._-]+(\.[a-z0-9._-]+)+$/) {
+			emit("domain", line)
+		}
+	}'
+}
+
 normalize_site_666os() {
 	awk '
 	function emit(prefix, value, key) {
@@ -479,10 +529,15 @@ emit_source() {
 		fetch_url "$url" "${TMP_DIR}/source.raw" || return 1
 		normalize_site_domain_list_custom < "${TMP_DIR}/source.raw"
 		;;
-	site:remote_666os_site)
+	site:remote_666os_site|site:remote_metacubex_site)
 		url=$(printf '%s' "$source_json" | jq -r '.url')
 		fetch_url "$url" "${TMP_DIR}/source.raw" || return 1
 		normalize_site_666os < "${TMP_DIR}/source.raw"
+		;;
+	site:remote_v2fly_dlc)
+		url=$(printf '%s' "$source_json" | jq -r '.url')
+		fetch_url "$url" "${TMP_DIR}/source.raw" || return 1
+		normalize_site_v2fly_dlc < "${TMP_DIR}/source.raw"
 		;;
 	site:local_gzip_domain_suffix)
 		path=$(printf '%s' "$source_json" | jq -r '.path')

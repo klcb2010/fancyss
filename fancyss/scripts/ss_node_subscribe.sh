@@ -986,10 +986,11 @@ sub_airport_profile_get_node_domain_dns_value(){
 	' "${FSS_AIRPORT_PROFILE_FILE}" 2>/dev/null | sed -n '1p'
 }
 
-sub_extract_clash_nameserver_lines(){
+sub_extract_clash_dns_section_lines(){
 	local file_path="$1"
+	local target_key="${2:-nameserver}"
 	[ -f "${file_path}" ] || return 1
-	awk '
+	awk -v target_key="${target_key}" '
 		function ltrim(s){ sub(/^[ \t]+/, "", s); return s }
 		function rtrim(s){ sub(/[ \t]+$/, "", s); return s }
 		function trim(s){ s = ltrim(s); s = rtrim(s); return s }
@@ -1015,38 +1016,118 @@ sub_extract_clash_nameserver_lines(){
 			if (state == "dns" && indent <= dns_indent && trimmed != "dns:") {
 				state = ""
 			}
+			if (state == "section" && indent <= dns_indent) {
+				state = ""
+			}
 			if (state == "") next
 
-			if (state == "dns") {
-				if (trimmed ~ /^nameserver:[[:space:]]*\[/) {
-					inline = trimmed
-					sub(/^nameserver:[[:space:]]*\[/, "", inline)
-					sub(/\][[:space:]]*$/, "", inline)
-					n = split(inline, arr, /,/)
-					for (i = 1; i <= n; i++) emit(arr[i])
-					next
-				}
-				if (trimmed == "nameserver:") {
-					state = "nameserver"
-					ns_indent = indent
-					next
-				}
-				next
-			}
-
-			if (state == "nameserver") {
-				if (indent <= ns_indent) {
+			if (state == "section") {
+				if (indent < sec_indent || (indent == sec_indent && trimmed !~ /^-[[:space:]]*/)) {
 					state = "dns"
-				}
-				if (state == "nameserver" && trimmed ~ /^-[[:space:]]*/) {
+				} else if (trimmed ~ /^-[[:space:]]*/) {
 					item = trimmed
 					sub(/^-[[:space:]]*/, "", item)
 					emit(item)
 					next
 				}
 			}
+
+			if (state == "dns") {
+				if (index(trimmed, target_key ":") == 1) {
+					rest = trim(substr(trimmed, length(target_key) + 2))
+					if (rest ~ /^\[.*\]$/) {
+						inline = substr(rest, 2, length(rest) - 2)
+						n = split(inline, arr, /,/)
+						for (i = 1; i <= n; i++) emit(arr[i])
+						next
+					}
+					if (rest == "") {
+						state = "section"
+						sec_indent = indent
+						next
+					}
+				}
+				next
+			}
 		}
 	' "${file_path}" 2>/dev/null
+}
+
+sub_extract_clash_nameserver_lines(){
+	sub_extract_clash_dns_section_lines "$1" "nameserver"
+}
+
+sub_filter_private_airport_dns_urls(){
+	awk '
+		BEGIN {
+			pub["223.5.5.5"]=1; pub["223.6.6.6"]=1
+			pub["119.29.29.29"]=1; pub["119.28.28.28"]=1
+			pub["114.114.114.114"]=1; pub["114.114.115.115"]=1
+			pub["180.76.76.76"]=1; pub["180.184.1.1"]=1; pub["180.184.2.2"]=1
+			pub["1.2.4.8"]=1; pub["210.2.4.8"]=1
+			pub["1.1.1.1"]=1; pub["1.0.0.1"]=1
+			pub["8.8.8.8"]=1; pub["8.8.4.4"]=1
+			pub["9.9.9.9"]=1; pub["149.112.112.112"]=1
+			pub["208.67.222.222"]=1; pub["208.67.220.220"]=1
+			pub["dns.alidns.com"]=1; pub["alidns.com"]=1
+			pub["doh.pub"]=1; pub["dns.pub"]=1; pub["dot.pub"]=1; pub["sm2.doh.pub"]=1
+			pub["dns.google"]=1; pub["dns.google.com"]=1
+			pub["cloudflare-dns.com"]=1; pub["one.one.one.one"]=1; pub["dns.cloudflare.com"]=1
+			pub["dns.quad9.net"]=1; pub["doh.360.cn"]=1; pub["dns.opendns.com"]=1
+			pub["dns.adguard.com"]=1; pub["dns.adguard-dns.com"]=1; pub["dns.nextdns.io"]=1
+		}
+		{
+			raw = $0
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", raw)
+			gsub(/^["'\'']+|["'\'']+$/, "", raw)
+			if (raw == "" || raw ~ /[[:space:]]/) next
+			# Strip Clash interface/policy fragments like #DIRECT or #PROXY
+			sub(/#.*$/, "", raw)
+			low = tolower(raw)
+			if (low == "system" || low ~ /^dhcp:\/\// || low ~ /^rcode:\/\//) next
+
+			proto = "udp"
+			def_port = 53
+			rest = raw
+			if (low ~ /^https:\/\//) { proto = "https"; def_port = 443; rest = substr(raw, 9) }
+			else if (low ~ /^quic:\/\//) { proto = "quic"; def_port = 853; rest = substr(raw, 8) }
+			else if (low ~ /^tls:\/\//) { proto = "tls"; def_port = 853; rest = substr(raw, 7) }
+			else if (low ~ /^tcp:\/\//) { proto = "tcp"; def_port = 53; rest = substr(raw, 7) }
+			else if (low ~ /^udp:\/\//) { proto = "udp"; def_port = 53; rest = substr(raw, 7) }
+			else if (low !~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]+)?$/) { next }
+
+			authority = rest
+			path = ""
+			slash = index(rest, "/")
+			if (slash > 0) {
+				authority = substr(rest, 1, slash - 1)
+				path = substr(rest, slash)
+			}
+			host = authority
+			port = def_port
+			if (host ~ /^\[.*\]:[0-9]+$/) {
+				sub(/^\[/, "", host)
+				idx = index(host, "]:")
+				port = substr(host, idx + 2) + 0
+				host = substr(host, 1, idx - 1)
+			} else if (host ~ /^[^:]+:[0-9]+$/) {
+				idx = index(host, ":")
+				port = substr(host, idx + 1) + 0
+				host = substr(host, 1, idx - 1)
+			}
+			host_low = tolower(host)
+			sub(/\.$/, "", host_low)
+			if (host_low == "" || host_low == "127.0.0.1" || host_low == "localhost") next
+
+			# Well-known public DNS on standard port & standard path -> skip
+			is_pub = (host_low in pub)
+			has_custom_port = (port != def_port)
+			has_token_path = (path != "" && path != "/" && path != "/dns-query" && path != "/resolve")
+			if (is_pub && !has_custom_port && !has_token_path) next
+
+			if (!seen[raw]++) print raw
+		}
+	'
 }
 
 sub_extract_airport_dns_urls_to_file(){
@@ -1058,6 +1139,9 @@ sub_extract_airport_dns_urls_to_file(){
 	case "${extractor}" in
 	clash.nameserver)
 		sub_extract_clash_nameserver_lines "${payload_file}" | sed '/^$/d' | sort -u > "${output_file}"
+		;;
+	clash.proxy-server-nameserver)
+		sub_extract_clash_dns_section_lines "${payload_file}" "proxy-server-nameserver" | sub_filter_private_airport_dns_urls | sed '/^$/d' | sort -u > "${output_file}"
 		;;
 	*)
 		rm -f "${output_file}"
@@ -1106,14 +1190,14 @@ sub_refresh_airport_special_conf(){
 	local after_sig=""
 	[ -n "${airport_identity}" ] || return 0
 	before_sig="$(fss_airport_special_conf_signature "${airport_identity}" 2>/dev/null)"
-	if ! sub_airport_profile_match_node_domain_dns "${airport_identity}" "${payload_kind}";then
-		fss_remove_airport_special_conf "${airport_identity}" >/dev/null 2>&1 || true
-		after_sig="$(fss_airport_special_conf_signature "${airport_identity}" 2>/dev/null)"
-		[ "${before_sig}" != "${after_sig}" ] && SUB_AIRPORT_SPECIAL_CHANGED=1
-		return 0
+	if sub_airport_profile_match_node_domain_dns "${airport_identity}" "${payload_kind}";then
+		extractor="$(sub_airport_profile_get_node_domain_dns_value "${airport_identity}" "${payload_kind}" "extractor" 2>/dev/null)"
+		preferred_dns_plan="$(sub_airport_profile_get_node_domain_dns_value "${airport_identity}" "${payload_kind}" "preferred_dns_plan" 2>/dev/null)"
+	elif [ "${payload_kind}" = "clash-yaml" ];then
+		# Generic auto-detection: extract private/custom dns.proxy-server-nameserver from any Clash YAML
+		extractor="clash.proxy-server-nameserver"
+		preferred_dns_plan="smartdns"
 	fi
-	extractor="$(sub_airport_profile_get_node_domain_dns_value "${airport_identity}" "${payload_kind}" "extractor" 2>/dev/null)"
-	preferred_dns_plan="$(sub_airport_profile_get_node_domain_dns_value "${airport_identity}" "${payload_kind}" "preferred_dns_plan" 2>/dev/null)"
 	[ -n "${extractor}" ] || {
 		fss_remove_airport_special_conf "${airport_identity}" >/dev/null 2>&1 || true
 		after_sig="$(fss_airport_special_conf_signature "${airport_identity}" 2>/dev/null)"
@@ -1895,6 +1979,9 @@ sub_fancyss_type_prefix(){
 		vless)
 			echo "🟣vless节点："
 			;;
+		socks)
+			echo "🔹SOCKS5节点："
+			;;
 		*)
 			echo "🟣xray节点："
 			;;
@@ -2025,6 +2112,7 @@ sub_log_fancyss_parse_summary_json(){
 	local tuic=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "tuic")
 	local hy2=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "hysteria2")
 	local anytls=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "anytls")
+	local socks5=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "socks5")
 	[ -n "${ss}" ] || ss=0
 	[ -n "${ssr}" ] || ssr=0
 	[ -n "${vmess}" ] || vmess=0
@@ -2034,6 +2122,7 @@ sub_log_fancyss_parse_summary_json(){
 	[ -n "${tuic}" ] || tuic=0
 	[ -n "${hy2}" ] || hy2=0
 	[ -n "${anytls}" ] || anytls=0
+	[ -n "${socks5}" ] || socks5=0
 	[ "${ss}" -gt "0" ] && echo_date "🟢SS节点：${ss}个"
 	[ "${ssr}" -gt "0" ] && echo_date "🔵SSR节点：${ssr}个"
 	[ "${vmess}" -gt "0" ] && echo_date "🟠vmess节点：${vmess}个"
@@ -2043,15 +2132,16 @@ sub_log_fancyss_parse_summary_json(){
 	[ "${tuic}" -gt "0" ] && echo_date "🟫tuic节点：${tuic}个"
 	[ "${hy2}" -gt "0" ] && echo_date "🟤hysteria2节点：${hy2}个"
 	[ "${anytls}" -gt "0" ] && echo_date "🟨AnyTLS节点：${anytls}个"
+	[ "${socks5}" -gt "0" ] && echo_date "🔹SOCKS5节点：${socks5}个"
 	return 0
 }
 
 sub_collect_protocol_counts_from_decoded_file(){
 	local file="$1"
 	local pkg_type="$2"
-	local raw=0 ss=0 ssr=0 vmess=0 vless=0 trojan=0 hy2=0 tuic=0 naive=0 anytls=0 total=0
+	local raw=0 ss=0 ssr=0 vmess=0 vless=0 trojan=0 hy2=0 tuic=0 naive=0 anytls=0 socks5=0 total=0
 	[ -f "${file}" ] || {
-		echo "0 0 0 0 0 0 0 0 0 0 0"
+		echo "0 0 0 0 0 0 0 0 0 0 0 0"
 		return 1
 	}
 	raw=$(grep -c "://" "${file}" 2>/dev/null)
@@ -2064,19 +2154,20 @@ sub_collect_protocol_counts_from_decoded_file(){
 	tuic=$(grep -Ec "^tuic://" "${file}" 2>/dev/null)
 	naive=$(grep -Ec "^naive\\+https://|^naive\\+quic://" "${file}" 2>/dev/null)
 	anytls=$(grep -Ec "^anytls://" "${file}" 2>/dev/null)
-	total=$((ss + ssr + vmess + vless + trojan + hy2))
+	socks5=$(grep -Eic "^socks5?://" "${file}" 2>/dev/null)
+	total=$((ss + ssr + vmess + vless + trojan + hy2 + anytls + socks5))
 	if [ "${pkg_type}" = "full" ];then
-		total=$((total + tuic + naive + anytls))
+		total=$((total + tuic + naive))
 	fi
-	echo "${raw} ${ss} ${ssr} ${vmess} ${vless} ${trojan} ${hy2} ${tuic} ${naive} ${anytls} ${total}"
+	echo "${raw} ${ss} ${ssr} ${vmess} ${vless} ${trojan} ${hy2} ${tuic} ${naive} ${anytls} ${socks5} ${total}"
 }
 
 sub_collect_protocol_counts_from_summary(){
 	local file="$1"
 	local pkg_type="$2"
-	local raw=0 ss=0 ssr=0 vmess=0 vless=0 trojan=0 hy2=0 tuic=0 naive=0 anytls=0 total=0
+	local raw=0 ss=0 ssr=0 vmess=0 vless=0 trojan=0 hy2=0 tuic=0 naive=0 anytls=0 socks5=0 total=0
 	[ -f "${file}" ] || {
-		echo "0 0 0 0 0 0 0 0 0 0 0"
+		echo "0 0 0 0 0 0 0 0 0 0 0 0"
 		return 1
 	}
 	raw=$(sub_get_parse_summary_value "${file}" "uri_lines")
@@ -2090,6 +2181,7 @@ sub_collect_protocol_counts_from_summary(){
 	tuic=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "tuic")
 	naive=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "naive")
 	anytls=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "anytls")
+	socks5=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "socks5")
 	[ -n "${raw}" ] || raw=0
 	[ -n "${ss}" ] || ss=0
 	[ -n "${ssr}" ] || ssr=0
@@ -2100,11 +2192,12 @@ sub_collect_protocol_counts_from_summary(){
 	[ -n "${tuic}" ] || tuic=0
 	[ -n "${naive}" ] || naive=0
 	[ -n "${anytls}" ] || anytls=0
-	total=$((ss + ssr + vmess + vless + trojan + hy2))
+	[ -n "${socks5}" ] || socks5=0
+	total=$((ss + ssr + vmess + vless + trojan + hy2 + anytls + socks5))
 	if [ "${pkg_type}" = "full" ];then
-		total=$((total + tuic + naive + anytls))
+		total=$((total + tuic + naive))
 	fi
-	echo "${raw} ${ss} ${ssr} ${vmess} ${vless} ${trojan} ${hy2} ${tuic} ${naive} ${anytls} ${total}"
+	echo "${raw} ${ss} ${ssr} ${vmess} ${vless} ${trojan} ${hy2} ${tuic} ${naive} ${anytls} ${socks5} ${total}"
 }
 
 sub_log_protocol_counts(){
@@ -2118,13 +2211,15 @@ sub_log_protocol_counts(){
 	local tuic="$8"
 	local naive="$9"
 	local anytls="${10}"
-	local total="${11}"
-	local pkg_type="${12}"
+	local socks5="${11}"
+	local total="${12}"
+	local pkg_type="${13}"
 	[ -n "${raw}" ] || raw=0
+	[ -n "${socks5}" ] || socks5=0
 	[ -n "${total}" ] || total=0
 	echo_date "😀初步解析成功！共获得${raw}个节点！"
-	if [ "${total}" -eq "0" ] && [ "${pkg_type}" != "full" ] && [ $((tuic + naive + anytls)) -gt "0" ];then
-		echo_date "⚠️当前插件为lite版本，订阅中的TUIC/NaïveProxy/AnyTLS节点均为full版专属，无法导入！"
+	if [ "${total}" -eq "0" ] && [ "${pkg_type}" != "full" ] && [ $((tuic + naive)) -gt "0" ];then
+		echo_date "⚠️当前插件为lite版本，订阅中的TUIC/NaïveProxy节点均为full版专属，无法导入！"
 		return 1
 	fi
 	if [ "${total}" -lt "${raw}" ];then
@@ -2140,8 +2235,9 @@ sub_log_protocol_counts(){
 	[ "${tuic}" -gt "0" ] && echo_date "🟫tuic节点：${tuic}个"
 	[ "${naive}" -gt "0" ] && echo_date "🟧Naïve节点：${naive}个"
 	[ "${anytls}" -gt "0" ] && echo_date "🟨AnyTLS节点：${anytls}个"
-	if [ "${pkg_type}" != "full" ] && [ $((tuic + naive + anytls)) -gt "0" ];then
-		echo_date "⚠️当前插件为lite版本，TUIC/NaïveProxy/AnyTLS节点会被跳过。"
+	[ "${socks5}" -gt "0" ] && echo_date "🔹SOCKS5节点：${socks5}个"
+	if [ "${pkg_type}" != "full" ] && [ $((tuic + naive)) -gt "0" ];then
+		echo_date "⚠️当前插件为lite版本，TUIC/NaïveProxy节点会被跳过。"
 	fi
 	return 0
 }
@@ -2301,7 +2397,7 @@ sub_prepare_decoded_file(){
 		cp -f "${encoded_file}" "${decoded_file}"
 		return 0
 	fi
-	head_count=$(grep -Ec "^ss://|^ssr://|^vmess://|^vless://|^trojan://|^hysteria2://|^hy2://|^tuic://|^naive\\+https://|^naive\\+quic://|^anytls://" "${encoded_file}")
+	head_count=$(grep -Eic "^ss://|^ssr://|^vmess://|^vless://|^trojan://|^hysteria2://|^hy2://|^tuic://|^naive\\+https://|^naive\\+quic://|^anytls://|^socks5?://" "${encoded_file}")
 	if [ "${head_count}" -gt "0" ];then
 		echo_date "📄检测到明文的订阅格式，无需解码，继续！"
 		cp -f "${encoded_file}" "${decoded_file}"
@@ -4107,6 +4203,16 @@ sub_apply_existing_ids_by_identity(){
 	return 0
 }
 
+sub_sync_chain_shadows_from_plan() {
+	local plan_file="$1"
+	local updated_ids=""
+
+	if [ -n "${plan_file}" ] && [ -f "${plan_file}" ];then
+		updated_ids="$(awk -F '\t' '$1 == "update" && $2 != "" {print $2}' "${plan_file}" 2>/dev/null | tr '\n' ' ')"
+	fi
+	fss_chain_sync_identity_shadows "${updated_ids}" >/dev/null 2>&1 || true
+}
+
 sub_write_nodes_schema2(){
 	local input_file="$1"
 	local node_tool=""
@@ -4134,7 +4240,8 @@ sub_write_nodes_schema2(){
 			fi
 			[ -f "${plan_tmp}" ] && SUB_NODE_TOOL_PLAN_FILE_CURRENT="${plan_tmp}"
 			fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-			fss_clear_webtest_runtime_results
+			sub_sync_chain_shadows_from_plan "${plan_tmp}"
+			fss_prune_webtest_runtime_stale_nodes
 			return 0
 		fi
 		rm -f "${plan_tmp}" "${normalized_tmp}" >/dev/null 2>&1
@@ -4282,7 +4389,8 @@ sub_write_nodes_schema2(){
 	fss_set_storage_schema_cache 2 >/dev/null 2>&1 || true
 	dbus set fss_node_next_id="$((max_id + 1))"
 	fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-	[ "${touched_any}" = "1" ] && fss_clear_webtest_runtime_results
+	[ "${touched_any}" = "1" ] && fss_prune_webtest_runtime_stale_nodes
+	fss_chain_sync_identity_shadows >/dev/null 2>&1 || true
 	fss_touch_node_catalog_ts >/dev/null 2>&1
 	fss_touch_node_config_ts >/dev/null 2>&1
 	mv "${mapped_file}" "${input_file}"
@@ -4343,7 +4451,8 @@ sub_append_nodes_schema2(){
 				fi
 				[ -f "${plan_tmp}" ] && SUB_NODE_TOOL_PLAN_FILE_CURRENT="${plan_tmp}"
 				fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-				fss_clear_webtest_runtime_results
+				sub_sync_chain_shadows_from_plan "${plan_tmp}"
+				fss_prune_webtest_runtime_stale_nodes
 				return 0
 			fi
 		else
@@ -4355,7 +4464,8 @@ sub_append_nodes_schema2(){
 				fi
 				[ -f "${plan_tmp}" ] && SUB_NODE_TOOL_PLAN_FILE_CURRENT="${plan_tmp}"
 				fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-				fss_clear_webtest_runtime_results
+				sub_sync_chain_shadows_from_plan "${plan_tmp}"
+				fss_prune_webtest_runtime_stale_nodes
 				return 0
 			fi
 		fi
@@ -4504,7 +4614,8 @@ sub_append_nodes_schema2(){
 	fss_set_storage_schema_cache 2 >/dev/null 2>&1 || true
 	dbus set fss_node_next_id="$((max_id + 1))"
 	fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-	[ "${touched_any}" = "1" ] && fss_clear_webtest_runtime_results
+	[ "${touched_any}" = "1" ] && fss_prune_webtest_runtime_stale_nodes
+	fss_chain_sync_identity_shadows >/dev/null 2>&1 || true
 	fss_touch_node_catalog_ts >/dev/null 2>&1
 	fss_touch_node_config_ts >/dev/null 2>&1
 	mv -f "${assigned_file}" "${input_file}"
@@ -4534,6 +4645,8 @@ sub_sync_single_source_schema2(){
 		fi
 		[ -f "${plan_tmp}" ] && SUB_NODE_TOOL_PLAN_FILE_CURRENT="${plan_tmp}"
 		fss_mark_native_schema2_storage >/dev/null 2>&1 || true
+		sub_sync_chain_shadows_from_plan "${plan_tmp}"
+		fss_prune_webtest_runtime_stale_nodes
 		sub_refresh_node_state
 		return 0
 	fi
@@ -4883,7 +4996,7 @@ json2skipd(){
 			local first_id=$(sub_list_node_ids | sed -n '1p')
 			[ -n "${first_id}" ] && fss_set_current_node_id "${first_id}"
 		fi
-		fss_clear_webtest_runtime_results
+		fss_prune_webtest_runtime_stale_nodes
 		echo_date "😀节点信息写入成功！"
 		sub_schedule_background_sync
 		sub_refresh_node_state
@@ -5513,8 +5626,9 @@ remove_sub_node(){
 		fss_set_failover_node_id "${restore_failover}"
 		dbus set fss_node_next_id="$((max_keep + 1))"
 		fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-		fss_clear_webtest_runtime_results
-		fss_touch_node_catalog_ts >/dev/null 2>&1
+		fss_prune_webtest_runtime_stale_nodes
+		fss_chain_sync_identity_shadows >/dev/null 2>&1 || true
+	fss_touch_node_catalog_ts >/dev/null 2>&1
 		fss_touch_node_config_ts >/dev/null 2>&1
 		for conf1 in $(dbus list ss_online_group|awk -F"=" '{print $1}')
 		do
@@ -5951,7 +6065,7 @@ add_vmess_node(){
 	local action="$2"
 	unset decrypt_info v_remark_tmp v_ps v_add v_port v_id v_aid v_scy v_net v_type
 	unset v_headerType_tmp v_headtype_tcp v_headtype_kcp v_headtype_quic v_grpc_mode v_grpc_authority v_tls v_kcp_seed
-	unset v_ai_tmp v_ai v_alpn v_alpn_h2_tmp v_alpn_http_tmp v_alpn_h2 v_alpn_http v_sni v_v v_host v_path v_group v_group_hash
+	unset v_ai_tmp v_ai v_alpn v_alpn_h3_tmp v_alpn_h2_tmp v_alpn_http_tmp v_alpn_h3 v_alpn_h2 v_alpn_http v_sni v_v v_host v_path v_group v_group_hash
 	decrypt_info=$(dec64 ${urllink} | run jq -c '.')
 	# node name, could be ps/remark in sub json，必须项
 	
@@ -6041,10 +6155,16 @@ add_vmess_node(){
 			v_ai="1"
 		fi
 
-		# alpn: h2; http/1.1; h2,http/1.1，此处在底层传输安全（network_security）为tls时使用
+		# alpn: h3; h2; http/1.1; h2,http/1.1，此处在底层传输安全（network_security）为tls时使用
 		v_alpn=$(json_query alpn "${decrypt_info}")
+		v_alpn_h3_tmp=$(echo "${v_alpn}" | grep "h3")
 		v_alpn_h2_tmp=$(echo "${v_alpn}" | grep "h2")
 		v_alpn_http_tmp=$(echo "${v_alpn}" | grep "http/1.1")
+		if [ -n "${v_alpn_h3_tmp}" ];then
+			v_alpn_h3="1"
+		else
+			v_alpn_h3=""
+		fi
 		if [ -n "${v_alpn_h2_tmp}" ];then
 			v_alpn_h2="1"
 		else
@@ -6062,6 +6182,7 @@ add_vmess_node(){
 	else
 		v_tls="none"
 		v_ai=""
+		v_alpn_h3=""
 		v_alpn_h2=""
 		v_alpn_http=""
 		v_sni=""
@@ -6151,6 +6272,7 @@ add_vmess_node(){
 	json_add_string v2ray_network_path "${v_path}"
 	json_add_string v2ray_network_security "${v_tls}"
 	json_add_string v2ray_network_security_ai "${v_ai}"
+	json_add_string v2ray_network_security_alpn_h3 "${v_alpn_h3}"
 	json_add_string v2ray_network_security_alpn_h2 "${v_alpn_h2}"
 	json_add_string v2ray_network_security_alpn_http "${v_alpn_http}"
 	json_add_string v2ray_network_security_sni "${v_sni}"
@@ -6204,6 +6326,11 @@ sub_log_unsupported_scheme_once(){
 sub_log_unsupported_scheme_summary(){
 	local file="$1"
 	[ -s "${file}" ] || return 0
+	case "${SUB_PAYLOAD_KIND}" in
+	clash-yaml|sing-box-json|xray-json|v2ray-json)
+		return 0
+		;;
+	esac
 	awk -F '://' '
 		BEGIN {
 			supported["ss"] = 1
@@ -6217,10 +6344,19 @@ sub_log_unsupported_scheme_summary(){
 			supported["naive+https"] = 1
 			supported["naive+quic"] = 1
 			supported["anytls"] = 1
+			supported["socks5"] = 1
+			supported["socks"] = 1
+			ignored["http"] = 1
+			ignored["https"] = 1
 		}
 		NF >= 2 {
 			scheme = $1
-			if (!(scheme in supported)) {
+			gsub(/^[ \t]+|[ \t\r]+$/, "", scheme)
+			if (scheme !~ /^[A-Za-z][A-Za-z0-9+.-]*$/) {
+				next
+			}
+			scheme_lc = tolower(scheme)
+			if (!(scheme_lc in supported) && !(scheme_lc in ignored)) {
 				cnt[scheme]++
 			}
 		}
@@ -6338,7 +6474,7 @@ add_vless_node(){
 	local decode_link="$1"
 	local action="$2" strtype="$3" authority query="" rest hostinfo x_aid="" x_xhttp_mode=""
 	local x_server x_server_port x_remarks="" x_uuid x_headtype_tcp="" x_headtype_kcp="" x_headtype_quic=""
-	local x_grpc_mode="" x_alpn_h2="" x_alpn_http="" x_group_hash="" x_kcp_seed="" x_extra="" x_fm=""
+	local x_grpc_mode="" x_alpn_h3="" x_alpn_h2="" x_alpn_http="" x_group_hash="" x_kcp_seed="" x_extra="" x_fm=""
 	rest="${decode_link%%#*}"
 	authority="${rest%%\?*}"; authority="${authority%/}"
 	[ "${rest#*\?}" = "$rest" ] || query=$(printf '%s' "${rest#*\?}" | tr '+' ' ')
@@ -6479,10 +6615,16 @@ add_vless_node(){
 
 	# 底层传输安全：none, tls, xtls, reality
 	if [ "${x_security}" == "tls" -o "${x_security}" == "xtls" ];then
-		# alpn: h2; http/1.1; h2,http/1.1，此处在底层传输安全（network_security）为tls时使用
+		# alpn: h3; h2; http/1.1; h2,http/1.1，此处在底层传输安全（network_security）为tls时使用
 		x_alpn=$(sub_uri_decoded_param "$query" alpn)
+		x_alpn_h3_tmp=$(echo "${x_alpn}" | grep "h3")
 		x_alpn_h2_tmp=$(echo "${x_alpn}" | grep "h2")
 		x_alpn_http_tmp=$(echo "${x_alpn}" | grep "http/1.1")
+		if [ -n "${x_alpn_h3_tmp}" ];then
+			x_alpn_h3="1"
+		else
+			x_alpn_h3=""
+		fi
 		if [ -n "${x_alpn_h2_tmp}" ];then
 			x_alpn_h2="1"
 		else
@@ -6591,6 +6733,7 @@ add_vless_node(){
 		--arg xray_network_path "${x_path}" \
 		--arg xray_network_security "${x_security}" \
 		--arg xray_network_security_ai "${x_ai}" \
+		--arg xray_network_security_alpn_h3 "${x_alpn_h3}" \
 		--arg xray_network_security_alpn_h2 "${x_alpn_h2}" \
 		--arg xray_network_security_alpn_http "${x_alpn_http}" \
 		--arg xray_network_security_sni "${x_sni}" \
@@ -6612,7 +6755,7 @@ add_vless_node(){
 			xray_xhttp_mode:$xray_xhttp_mode, xray_headtype_kcp:$xray_headtype_kcp, xray_headtype_quic:$xray_headtype_quic,
 			xray_headtype_tcp:$xray_headtype_tcp, xray_kcp_seed:$xray_kcp_seed, xray_network:$xray_network,
 			xray_network_host:$xray_network_host, xray_network_path:$xray_network_path, xray_network_security:$xray_network_security,
-			xray_network_security_ai:$xray_network_security_ai, xray_network_security_alpn_h2:$xray_network_security_alpn_h2, xray_network_security_alpn_http:$xray_network_security_alpn_http,
+			xray_network_security_ai:$xray_network_security_ai, xray_network_security_alpn_h3:$xray_network_security_alpn_h3, xray_network_security_alpn_h2:$xray_network_security_alpn_h2, xray_network_security_alpn_http:$xray_network_security_alpn_http,
 			xray_network_security_sni:$xray_network_security_sni, xray_pcs:$xray_pcs, xray_prot:$xray_prot,
 			xray_vcn:$xray_vcn, xray_publickey:$xray_publickey, xray_shortid:$xray_shortid,
 			xray_show:$xray_show, xray_spiderx:$xray_spiderx, xray_uuid:$xray_uuid,
@@ -6667,6 +6810,12 @@ add_trojan_node(){
 		t_obfsuri=$(sub_uri_query_value "${decode_link}" "path" | urldecode)
 	fi
 
+	t_alpn=$(sub_uri_query_value "${decode_link}" "alpn" | urldecode)
+	t_alpn_h3=""; t_alpn_h2=""; t_alpn_http=""
+	echo "${t_alpn}" | grep -q "h3" && t_alpn_h3="1"
+	echo "${t_alpn}" | grep -q "h2" && t_alpn_h2="1"
+	echo "${t_alpn}" | grep -q "http/1.1" && t_alpn_http="1"
+
 	[ "${SUB_AI}" == "1" ] && t_ai="1"
 	
 	if [ "${action}" == "1" ];then
@@ -6716,6 +6865,9 @@ add_trojan_node(){
 	json_add_string port "${t_server_port}"
 	json_add_string server "${t_server}"
 	json_add_string trojan_ai "${t_ai}"
+	json_add_string trojan_alpn_h3 "${t_alpn_h3}"
+	json_add_string trojan_alpn_h2 "${t_alpn_h2}"
+	json_add_string trojan_alpn_http "${t_alpn_http}"
 	json_add_string trojan_pcs "${t_pcs}"
 	json_add_string trojan_sni "${t_sni}"
 	json_add_string trojan_tfo "${t_tfo}"
@@ -6826,6 +6978,87 @@ add_naive_node(){
 	') || return 1
 	if [ "$action" = "1" ]; then output="${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt"
 	else output="${DIR}/offline_node_new.txt"; fi
+	json_write_object "$output" "$node_json"
+}
+
+add_socks5_node(){
+	local link="$1" action="$2" main authority auth="" hostport hostinfo server port username="" password="" name="" group="" output xray_raw xray_b64 node_json decoded=""
+	main="${link%%#*}"
+	authority="${main%%\?*}"; authority="${authority%/}"
+	if [ -z "$authority" ]; then
+		echo_date "⚠️SOCKS5 节点缺少地址，已跳过。"
+		return 1
+	fi
+	hostport="${authority##*@}"
+	if [ "$hostport" != "$authority" ]; then
+		auth="${authority%@*}"
+		if [ -n "$auth" ]; then
+			case "$auth" in
+			*:*)
+				username=$(sub_uri_percent_decode "${auth%%:*}") || return 1
+				password=$(sub_uri_percent_decode "${auth#*:}") || return 1
+				;;
+			*)
+				decoded=$(decode_url_link "$auth" 2>/dev/null)
+				case "$decoded" in
+				*:*)
+					username="${decoded%%:*}"
+					password="${decoded#*:}"
+					;;
+				*)
+					username=$(sub_uri_percent_decode "$auth") || return 1
+					;;
+				esac
+				;;
+			esac
+		fi
+	else
+		decoded=$(decode_url_link "$authority" 2>/dev/null)
+		case "$decoded" in
+		*@*)
+			auth="${decoded%@*}"
+			hostport="${decoded##*@}"
+			case "$auth" in
+			*:*)
+				username="${auth%%:*}"
+				password="${auth#*:}"
+				;;
+			*)
+				username="$auth"
+				;;
+			esac
+			;;
+		esac
+	fi
+	hostinfo=$(sub_uri_split_host_port "$hostport")
+	server=$(printf '%s' "$hostinfo" | cut -f1)
+	port=$(printf '%s' "$hostinfo" | cut -f2)
+	if [ -z "$server" ] || [ -z "$port" ]; then
+		echo_date "⚠️SOCKS5 节点缺少服务器或端口，已跳过。"
+		return 1
+	fi
+	port=$(fss_anytls_uint "$port" 1 65535 count) || {
+		echo_date "⚠️SOCKS5 节点端口无效，已跳过。"
+		return 1
+	}
+	[ "$link" = "${link#*#}" ] || name=$(sub_uri_percent_decode "${link#*#}") || return 1
+	name=${name:-$server}
+	output="${DIR}/offline_node_new.txt"
+	if [ "$action" = 1 ]; then
+		filter_nodes socks5 "$name" "$server" || return 1
+		group="${DOMAIN_NAME}_${SUB_SOURCE_TAG}"
+		output="${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt"
+	fi
+	xray_raw=$(run jq -cn --arg addr "$server" --argjson port "$port" --arg user "$username" --arg pass "$password" '
+		({address:$addr, port:$port} + (if ($user != "" or $pass != "") then {users:[{user:$user, pass:$pass}]} else {} end)) as $srv
+		| {outbounds:[{protocol:"socks", settings:{servers:[$srv]}}]}
+	') || return 1
+	xray_b64=$(printf '%s' "$xray_raw" | base64_encode)
+	node_json=$(run jq -cn --arg name "$name" --arg group "$group" --arg mode "$SUB_MODE" --arg xj "$xray_b64" '
+		{type:"4", name:$name, group:$group, mode:$mode, xray_prot:"socks", xray_use_json:"1", xray_json:$xj}
+		| with_entries(select(.value!=""))
+	') || return 1
+	sub_log_node_success "🔹SOCKS5节点：${name}"
 	json_write_object "$output" "$node_json"
 }
 
@@ -7006,13 +7239,17 @@ add_tuic_node(){
 }
 
 sub_hy2_ports(){
-	printf '%s\n' "$1" | awk -F, '
+	printf '%s\n' "$1" | awk '
 		NR != 1 { exit 1 }
 		{
-			if (!NF) exit 1
-			for (i=1; i<=NF; i++) {
-				if ($i !~ /^[0-9]+(-[0-9]+)?$/) exit 1
-				n=split($i,p,"-")
+			gsub(/[ \t\r\n]+/, "", $0)
+			if ($0 == "") exit 1
+			gsub(/\//, ",", $0)
+			m=split($0,items,",")
+			for (i=1; i<=m; i++) {
+				if (items[i] !~ /^[0-9]+([-:][0-9]+)?$/) exit 1
+				gsub(/:/, "-", items[i])
+				n=split(items[i],p,"-")
 				if (p[1]+0 < 1 || p[1]+0 > 65535 || (n==2 && (p[2]+0 < p[1]+0 || p[2]+0 > 65535))) exit 1
 				out=out (i==1 ? "" : ",") (p[1]+0) (n==2 ? "-" (p[2]+0) : "")
 			}
@@ -7191,7 +7428,7 @@ add_hy2_node(){
 get_fancyss_running_status(){
 	local STATUS_1=$(dbus get ss_basic_enable 2>/dev/null)
 	local STATUS_2=$(iptables --t nat -S|grep SHADOWSOCKS|grep -w "3333" 2>/dev/null)
-	local STATUS_3=$(fss_named_listener any 3333 'ss-redir rss-redir sslocal v2ray koolgame xray ipt2socks')
+	local STATUS_3=$(fss_named_listener any 3333 'ss-redir sslocal v2ray koolgame xray ipt2socks')
 	local STATUS_4=$(fss_named_listener any 7913 'chinadns-ng smartdns')
 	# 当插件状态为开启，iptables状态正常，透明端口进程正常，DNS端口正常，DNS配置文件正常
 	if [ "${STATUS_1}" == "1" -a -n "${STATUS_2}" -a -n "${STATUS_3}" -a -n "${STATUS_4}" -a -f "/jffs/configs/dnsmasq.d/wblist.conf" ];then
@@ -7322,6 +7559,15 @@ get_ua(){
 	default)
 		echo -n "${FW_TYPE}|${FW_MOD}|${MODEL}|${fw_version}|${pkg_name}|${pkg_arch}|${pkg_type}|${pkg_vers}|curl|v2rayN"
 		;;
+	mihomo)
+		echo -n "mihomo/1.19.10"
+		;;
+	clash_verge)
+		echo -n "clash-verge/v2.4.0"
+		;;
+	singbox)
+		echo -n "sing-box/1.11.0"
+		;;
 	curl)
 		echo -n ""
 		;;
@@ -7342,9 +7588,268 @@ get_ua(){
 	#&flag=v2rayn
 }
 
+sub_auto_ua_cache_path(){
+	local cache_dir="/koolshare/configs/fancyss/subscribe_cache"
+	mkdir -p "${cache_dir}" >/dev/null 2>&1 || true
+	printf '%s/ua_%s.txt' "${cache_dir}" "${SUB_LINK_HASH}"
+}
+
+sub_http_status_is_ok(){
+	local header_file="$1"
+	local code=""
+	[ -s "${header_file}" ] || return 1
+	code="$(tr -d '\r' < "${header_file}" 2>/dev/null | awk '/^HTTP\/[0-9.]*[[:space:]]+[0-9][0-9][0-9]/ {c=$2} END {print c}')"
+	case "${code}" in
+	2??) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+sub_probe_payload_score(){
+	local body_file="$1"
+	local header_file="$2"
+	local size=0
+	local sample=""
+	local decoded=""
+	local sub_tool_bin=""
+	local summary=""
+	local node_count=""
+	[ -s "${body_file}" ] || { echo 0; return 1; }
+	sub_http_status_is_ok "${header_file}" || { echo 0; return 1; }
+	size="$(wc -c < "${body_file}" 2>/dev/null | tr -d '[:space:]')"
+	[ -n "${size}" ] && [ "${size}" -ge 16 ] || { echo 0; return 1; }
+	sample="$(head -c 4096 "${body_file}" 2>/dev/null | tr -d '\000')"
+	if printf '%s' "${sample}" | grep -Eiq '<!DOCTYPE|<html|<head|<body'; then
+		echo 0
+		return 1
+	fi
+	sub_tool_bin="$(pick_sub_tool 2>/dev/null || true)"
+	if [ -n "${sub_tool_bin}" ]; then
+		summary="$("${sub_tool_bin}" summary --input "${body_file}" 2>/dev/null || true)"
+		if [ -n "${summary}" ]; then
+			node_count="$(printf '%s' "${summary}" | sed -n 's/.*"node_count":\([0-9][0-9]*\).*/\1/p')"
+			if [ -n "${node_count}" ] && [ "${node_count}" -gt 0 ]; then
+				echo $((100 + node_count))
+				return 0
+			fi
+			echo 0
+			return 1
+		fi
+		# sub-tool returned UnsupportedInputKind: allow JSON outbounds (e.g. Xray/XDRIVE/sing-box JSON)
+		if printf '%s' "${sample}" | grep -q '"outbounds"'; then
+			echo 2
+			return 0
+		fi
+		echo 0
+		return 1
+	fi
+	if printf '%s' "${sample}" | grep -Eq '^[[:space:]]*(ss|ssr|vmess|vless|trojan|hysteria2|hy2|tuic|naive\+https|naive\+quic|anytls)://'; then
+		echo 3
+		return 0
+	fi
+	decoded="$(head -c 4096 "${body_file}" 2>/dev/null | tr -d '\r\n[:space:]' | sed 's/-/+/g;s/_/\//g' | base64 -d 2>/dev/null | tr -d '\000')"
+	if [ -n "${decoded}" ] && printf '%s' "${decoded}" | grep -Eq '(ss|ssr|vmess|vless|trojan|hysteria2|hy2|tuic|naive\+https|naive\+quic|anytls)://|STATUS='; then
+		echo 3
+		return 0
+	fi
+	if grep -Eq '^[[:space:]]*proxies[[:space:]]*:' "${body_file}" 2>/dev/null && grep -Eq 'server[[:space:]]*:' "${body_file}" 2>/dev/null; then
+		echo 2
+		return 0
+	fi
+	if printf '%s' "${sample}" | grep -q '"outbounds"'; then
+		echo 2
+		return 0
+	fi
+	echo 0
+	return 1
+}
+
+sub_curl_fetch_with_ua(){
+	local url_encode="$1"
+	local ua="$2"
+	local net_mode="$3"
+	local out_body="$4"
+	local out_hdr="$5"
+	local max_time="${6:-8}"
+	rm -f "${out_body}" "${out_hdr}" >/dev/null 2>&1
+	set -- -sSk -L -D "${out_hdr}" --connect-timeout 5 -m "${max_time}"
+	[ -n "${ua}" ] && set -- "$@" --user-agent "${ua}"
+	[ "${net_mode}" = "proxy" ] && set -- "$@" -x socks5h://127.0.0.1:23456
+	run /tmp/curl-subscribe "$@" "${url_encode}" 2>/dev/null >"${out_body}"
+	return $?
+}
+
+sub_auto_ua_try_pass(){
+	local url_encode="$1"
+	local net_mode="$2"
+	local header_file="$(sub_header_file_path "${SUB_LINK_HASH:0:4}")"
+	local target_body="${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt"
+	local cache_file="$(sub_auto_ua_cache_path)"
+	local cached_ua=""
+	local first_ua="v2rayN/7.12.0"
+	local used_cache="0"
+	local probe_dir="/tmp/fss_sub_ua_probe.$$"
+	local rc=1
+	local score=0
+
+	rm -rf "${probe_dir}" >/dev/null 2>&1
+	mkdir -p "${probe_dir}" >/dev/null 2>&1
+
+	if [ -s "${cache_file}" ]; then
+		cached_ua="$(head -n1 "${cache_file}" 2>/dev/null | tr -d '\r\n')"
+	fi
+	if [ -n "${cached_ua}" ]; then
+		first_ua="${cached_ua}"
+		used_cache="1"
+		echo_date "🪧自动检测优先复用上次成功 UA：${first_ua}"
+	else
+		echo_date "🪧自动检测首选 UA：${first_ua}"
+	fi
+
+	sub_curl_fetch_with_ua "${url_encode}" "${first_ua}" "${net_mode}" "${probe_dir}/0.body" "${probe_dir}/0.hdr" 8
+	rc=$?
+	score="$(sub_probe_payload_score "${probe_dir}/0.body" "${probe_dir}/0.hdr")"
+	if [ "${rc}" = "0" ] && [ "${score}" -gt 0 ]; then
+		mv -f "${probe_dir}/0.body" "${target_body}"
+		mv -f "${probe_dir}/0.hdr" "${header_file}"
+		SUB_LAST_DOWNLOAD_UA="${first_ua}"
+		printf '%s\n' "${first_ua}" > "${cache_file}" 2>/dev/null || true
+		rm -rf "${probe_dir}" >/dev/null 2>&1
+		return 0
+	fi
+
+	# If we received no HTTP header at all, the network path itself failed; don't fan out 8 probes on a dead route.
+	if [ "${rc}" != "0" ] && [ ! -s "${probe_dir}/0.hdr" ]; then
+		rm -rf "${probe_dir}" >/dev/null 2>&1
+		return 2
+	fi
+
+	if [ "${used_cache}" = "1" ]; then
+		echo_date "🔍上次缓存 UA 未获取到有效订阅，启动多 UA 并发探测..."
+	else
+		echo_date "🔍首选 UA 未获取到有效订阅，启动多 UA 并发探测..."
+	fi
+
+	local pids="" idx=0 cand=""
+	local cand_list="mihomo/1.19.10
+v2rayN/7.12.0
+Shadowrocket/2400
+clash-verge/v2.4.0
+sing-box/1.11.0
+v2rayNG/1.9.35
+ClashMetaForAndroid/2.11.0
+mihomo/1.19.10 clash.meta
+mihomo/1.19.10 clash.meta v2rayN/7.12.0 Shadowrocket/2400"
+
+	local old_ifs="${IFS}"
+	IFS='
+'
+	for cand in ${cand_list}; do
+		[ -n "${cand}" ] || continue
+		[ "${cand}" = "${first_ua}" ] && continue
+		idx=$((idx + 1))
+		printf '%s\n' "${cand}" > "${probe_dir}/${idx}.ua"
+		(
+			exec >/dev/null 2>&1
+			sub_curl_fetch_with_ua "${url_encode}" "${cand}" "${net_mode}" "${probe_dir}/${idx}.body" "${probe_dir}/${idx}.hdr" 8
+			printf '%s\n' "$?" > "${probe_dir}/${idx}.rc"
+		) 8>&- 9>&- &
+		pids="${pids} $!"
+	done
+	IFS="${old_ifs}"
+
+	local p=""
+	for p in ${pids}; do
+		wait "${p}" >/dev/null 2>&1 || true
+	done
+
+	local best_idx=0 best_score=0 best_size=0 i=1 c_rc=1 c_score=0 c_size=0
+	while [ "${i}" -le "${idx}" ]; do
+		c_rc=1
+		[ -f "${probe_dir}/${i}.rc" ] && read -r c_rc < "${probe_dir}/${i}.rc"
+		if [ "${c_rc}" = "0" ]; then
+			c_score="$(sub_probe_payload_score "${probe_dir}/${i}.body" "${probe_dir}/${i}.hdr")"
+			if [ "${c_score}" -gt 0 ]; then
+				c_size="$(wc -c < "${probe_dir}/${i}.body" 2>/dev/null | tr -d '[:space:]')"
+				[ -n "${c_size}" ] || c_size=0
+				if [ "${c_score}" -gt "${best_score}" ] || { [ "${c_score}" -eq "${best_score}" ] && [ "${c_size}" -gt "${best_size}" ]; }; then
+					best_idx="${i}"
+					best_score="${c_score}"
+					best_size="${c_size}"
+				fi
+			fi
+		fi
+		i=$((i + 1))
+	done
+
+	if [ "${best_idx}" -gt 0 ]; then
+		local win_ua=""
+		win_ua="$(head -n1 "${probe_dir}/${best_idx}.ua" 2>/dev/null | tr -d '\r\n')"
+		mv -f "${probe_dir}/${best_idx}.body" "${target_body}"
+		mv -f "${probe_dir}/${best_idx}.hdr" "${header_file}"
+		SUB_LAST_DOWNLOAD_UA="${win_ua}"
+		printf '%s\n' "${win_ua}" > "${cache_file}" 2>/dev/null || true
+		echo_date "🪧自动检测并发探测命中 UA：${win_ua}"
+		rm -rf "${probe_dir}" >/dev/null 2>&1
+		return 0
+	fi
+
+	rm -rf "${probe_dir}" >/dev/null 2>&1
+	return 1
+}
+
+download_by_curl_auto_ua(){
+	local url_encode="$1"
+	local pass_rc=1
+	echo_date "⬇️使用curl下载订阅（UA自动检测）..."
+	SUB_LAST_DOWNLOAD_TOOL="curl"
+	SUB_LAST_DOWNLOAD_PATH="shell"
+	if [ ! -L "/tmp/curl-update" ];then
+		ln -sf /koolshare/bin/curl-fancyss /tmp/curl-subscribe
+	fi
+	if [ "${SUB_BY_PROXY}" == "0" ]; then
+		SUB_LAST_DOWNLOAD_MODE="direct"
+		echo_date "➡️通过本地网络直连探测订阅..."
+		sub_auto_ua_try_pass "${url_encode}" "direct"
+		pass_rc=$?
+		[ "${pass_rc}" = "0" ] && return 0
+		echo_date "❌️直连探测未获取到有效订阅！尝试使用当前节点代理探测..."
+		if fss_socks_listener >/dev/null; then
+			SUB_LAST_DOWNLOAD_MODE="proxy"
+			echo_date "✈️使用当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点：[$(sub_get_node_field_plain "${CURR_NODE}" name)]提供的网络下载..."
+			sub_auto_ua_try_pass "${url_encode}" "proxy"
+			return $?
+		else
+			echo_date "⚠️当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点工作异常，结束curl订阅下载！"
+			return 1
+		fi
+	elif [ "${SUB_BY_PROXY}" == "1" ]; then
+		if fss_socks_listener >/dev/null; then
+			SUB_LAST_DOWNLOAD_MODE="proxy"
+			echo_date "✈️使用当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点：[$(sub_get_node_field_plain "${CURR_NODE}" name)]提供的网络下载..."
+			sub_auto_ua_try_pass "${url_encode}" "proxy"
+			return $?
+		else
+			echo_date "⚠️当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点工作异常，改用常规网络下载..."
+			return 1
+		fi
+	elif [ "${SUB_BY_PROXY}" == "2" ]; then
+		SUB_LAST_DOWNLOAD_MODE="direct"
+		echo_date "⬇️使用常规网络探测订阅..."
+		sub_auto_ua_try_pass "${url_encode}" "direct"
+		return $?
+	fi
+	return 1
+}
+
 download_by_curl(){
 	local url_encode="$1"
 	local header_file="$(sub_header_file_path "${SUB_LINK_HASH:0:4}")"
+
+	if [ "${SUB_ACTIVE_UA_MODE}" = "auto" ]; then
+		download_by_curl_auto_ua "${url_encode}"
+		return $?
+	fi
 	
 	echo_date "⬇️使用curl下载订阅..."
 	local UA=$(get_ua)
@@ -7447,28 +7952,34 @@ download_by_wget(){
 		echo_date "❌️直连下载订阅失败！尝试使用当前节点代理下载订阅！"
 		proxy_rule add "${DOMAIN_NAME}"
 		if [ "$?" == "0" ];then
+			local wget_rc=1
 			SUB_LAST_DOWNLOAD_MODE="proxy"
 			echo_date "✈️使用当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点：[$(sub_get_node_field_plain "${CURR_NODE}" name)]提供的网络下载..."
 			rm -f "${header_file}" >/dev/null 2>&1
 			run5 wget -S -t 3 "$@" -q "${url_encode}" -O ${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt 2>"${header_file}"
+			wget_rc=$?
+			proxy_rule del "${DOMAIN_NAME}"
+			return "${wget_rc}"
 		else
 			echo_date "⚠️当前订阅链接域名：${DOMAIN_NAME}解析失败，结束wget订阅下载！"
 			return 1
 		fi
-		proxy_rule del "${DOMAIN_NAME}"
 	elif [ "${SUB_BY_PROXY}" == "1" ]; then
 		# 代理下载
 		proxy_rule add "${DOMAIN_NAME}"
 		if [ "$?" == "0" ];then
+			local wget_rc=1
 			SUB_LAST_DOWNLOAD_MODE="proxy"
 			echo_date "✈️使用当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点：[$(sub_get_node_field_plain "${CURR_NODE}" name)]提供的网络下载..."
 			rm -f "${header_file}" >/dev/null 2>&1
 			run5 wget -S -t 3 "$@" -q "${url_encode}" -O ${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt 2>"${header_file}"
+			wget_rc=$?
+			proxy_rule del "${DOMAIN_NAME}"
+			return "${wget_rc}"
 		else
 			echo_date "⚠️当前订阅链接域名：${DOMAIN_NAME}解析失败，结束wget订阅下载！"
 			return 1
 		fi
-		proxy_rule del "${DOMAIN_NAME}"
 	elif [ "${SUB_BY_PROXY}" == "2" ]; then
 		# 直连下载
 		SUB_LAST_DOWNLOAD_MODE="direct"
@@ -7666,17 +8177,18 @@ get_online_rule_now(){
 		echo_date "🧩检测到sub-tool，尝试使用新解析器..."
 		if sub_try_parse_uri_lines_with_tool "${parser_input}" "${ONLINE_PARSED_FILE}" "${DOMAIN_MAPPED_GROUP}" "${SUB_SOURCE_TAG}" "${pkg_type}" "${bucket}";then
 			PARSED_NODES_READY="1"
-			read NODE_NU_RAW NODE_NU_SS NODE_NU_SR NODE_NU_VM NODE_NU_VL NODE_NU_TJ NODE_NU_H2 NODE_NU_TC NODE_NU_NV NODE_NU_AT NODE_NU_TT <<-EOF
+			read NODE_NU_RAW NODE_NU_SS NODE_NU_SR NODE_NU_VM NODE_NU_VL NODE_NU_TJ NODE_NU_H2 NODE_NU_TC NODE_NU_NV NODE_NU_AT NODE_NU_SK NODE_NU_TT <<-EOF
 			$(sub_collect_protocol_counts_from_summary "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}" "${pkg_type}")
 			EOF
 			if [ "${NODE_NU_TT}" = "0" ] && [ "${NODE_NU_RAW}" = "0" ];then
-				echo_date "⚠️订阅中不包含任何ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls节点，退出！"
+				SUB_LAST_DOWNLOAD_ERROR="no nodes"
+				echo_date "⚠️订阅中不包含任何ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls/socks5节点，退出！"
 				return 1
 			fi
 			if [ -f "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}" ];then
-				sub_log_fancyss_parse_summary_json "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}" || sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_TT}" "${pkg_type}" || return 1
+				sub_log_fancyss_parse_summary_json "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}" || sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_SK}" "${NODE_NU_TT}" "${pkg_type}" || return 1
 			else
-				sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_TT}" "${pkg_type}" || return 1
+				sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_SK}" "${NODE_NU_TT}" "${pkg_type}" || return 1
 			fi
 			sub_log_unsupported_scheme_summary "${DIR}/sub_file_decode_${SUB_LINK_HASH:0:4}.txt"
 			echo_date "-------------------------------------------------------------------"
@@ -7690,14 +8202,15 @@ get_online_rule_now(){
 	if [ "${PARSED_NODES_READY}" != "1" ];then
 		local shell_input="${decoded_file}"
 		[ "${parser_input}" = "${filtered}" ] && shell_input="${filtered}"
-		read NODE_NU_RAW NODE_NU_SS NODE_NU_SR NODE_NU_VM NODE_NU_VL NODE_NU_TJ NODE_NU_H2 NODE_NU_TC NODE_NU_NV NODE_NU_AT NODE_NU_TT <<-EOF
+		read NODE_NU_RAW NODE_NU_SS NODE_NU_SR NODE_NU_VM NODE_NU_VL NODE_NU_TJ NODE_NU_H2 NODE_NU_TC NODE_NU_NV NODE_NU_AT NODE_NU_SK NODE_NU_TT <<-EOF
 		$(sub_collect_protocol_counts_from_decoded_file "${shell_input}" "${pkg_type}")
 		EOF
 		if [ "${NODE_NU_TT}" = "0" ] && [ "${NODE_NU_RAW}" = "0" ];then
-			echo_date "⚠️订阅中不包含任何ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls节点，退出！"
+			SUB_LAST_DOWNLOAD_ERROR="no nodes"
+			echo_date "⚠️订阅中不包含任何ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls/socks5节点，退出！"
 			return 1
 		fi
-		sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_TT}" "${pkg_type}" || return 1
+		sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_SK}" "${NODE_NU_TT}" "${pkg_type}" || return 1
 		sub_log_unsupported_scheme_summary "${shell_input}"
 		echo_date "-------------------------------------------------------------------"
 		while IFS= read -r node || [ -n "${node}" ]; do
@@ -7744,11 +8257,10 @@ get_online_rule_now(){
 				fi
 				;;
 			anytls)
-				if [ "${pkg_type}" == "full" ];then
-					add_anytls_node "${node_info}" 1
-				else
-					echo_date "⛔当前为lite版本，跳过AnyTLS节点！"
-				fi
+				add_anytls_node "${node_info}" 1
+				;;
+			socks5|socks)
+				add_socks5_node "${node_info}" 1
 				;;
 			*)
 				if [ -n "${node_type}" ];then
@@ -7778,11 +8290,13 @@ get_online_rule_now(){
 	fi
 	sub_register_source_identity "${RAW_SOURCE_TAG}" "${SUB_SOURCE_TAG}" "${ONLINE_GROUP}" >/dev/null 2>&1
 	sub_mark_active_source_tag "${bucket}"
-	sub_refresh_airport_special_conf "${SUB_AIRPORT_IDENTITY}" "${ONLINE_GROUP}" "${SUB_PAYLOAD_KIND}" "${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt"
+	sub_refresh_airport_special_conf "${SUB_AIRPORT_IDENTITY}" "${SUB_ACTIVE_PROFILE_NAME:-${ONLINE_GROUP}}" "${SUB_PAYLOAD_KIND}" "${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt"
 	if [ -f "${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt" ];then
 		echo_date "ℹ️在线节点解析完毕，开始将订阅节点和和本地节点进行对比！"
 	else
+		SUB_LAST_DOWNLOAD_ERROR="parse failed"
 		echo_date "ℹ️在线节点解析失败！跳过此订阅！"
+		return 1
 	fi
 
 	# 14. print INFO
@@ -7957,6 +8471,30 @@ start_node_subscribe(){
 	# 5. 用拆分文件统计节点
 	nodes_stats
 	
+	local pending_ok_file="${DIR}/pending_profile_success.tsv"
+	rm -f "${pending_ok_file}" >/dev/null 2>&1
+
+	subprof_flush_pending_profile_success() {
+		local _pid="" _uh="" _grp="" _tool="" _path="" _uam="" _uap=""
+		[ -s "${pending_ok_file}" ] || return 0
+		while IFS="$(printf '\037')" read -r _pid _uh _grp _tool _path _uam _uap; do
+			[ -n "${_pid}" ] || continue
+			subprof_mark_state_success "${_pid}" "${_uh}" "${_grp}" "${_tool}" "${_path}" "${_uam}" "${_uap}" >/dev/null 2>&1 || true
+		done < "${pending_ok_file}"
+		rm -f "${pending_ok_file}" >/dev/null 2>&1
+	}
+
+	subprof_flush_pending_profile_failure() {
+		local _err="${1:-节点写入失败}"
+		local _pid="" _uh="" _grp="" _tool="" _path="" _uam="" _uap=""
+		[ -s "${pending_ok_file}" ] || return 0
+		while IFS="$(printf '\037')" read -r _pid _uh _grp _tool _path _uam _uap; do
+			[ -n "${_pid}" ] || continue
+			subprof_mark_state_failure "${_pid}" "${_err}" "${_uh}" "${_grp}" "${_tool}" "${_path}" "${_uam}" "${_uap}" >/dev/null 2>&1 || true
+		done < "${pending_ok_file}"
+		rm -f "${pending_ok_file}" >/dev/null 2>&1
+	}
+
 	# 6. 下载/解析订阅节点
 	sub_count=0
 	if [ "${use_profiles}" = "1" ]; then
@@ -7987,6 +8525,7 @@ start_node_subscribe(){
 			sub_apply_active_profile_context "${profile_id}" "${profile_name}" "${subscribe_mode}" "${download_policy}" "${ua_mode}" "${ua_preset}" "${ua_custom}" "${exclude_raw}" "${include_raw}" "${allow_insecure}" "${node_log}" "${keep_info_node}" "${hy2_up}" "${hy2_dl}" "${hy2_tfo_switch}" "${hy2_cg_opt}"
 			SUB_LAST_ONLINE_GROUP=""
 			SUB_LAST_URL_HASH=""
+			SUB_LAST_DOWNLOAD_ERROR=""
 			echo_date "➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖➖"
 			[ "${online_url_nu}" -gt "1" ] && echo_date "📢开始第【${sub_count}】个订阅配置：【${profile_name}】"
 			[ "${online_url_nu}" -eq "1" ] && echo_date "📢开始同步订阅配置：【${profile_name}】"
@@ -7995,7 +8534,8 @@ start_node_subscribe(){
 			get_online_rule_now "${url}"
 			case $? in
 			0)
-				subprof_mark_state_success "${profile_id}" "${SUB_LAST_URL_HASH}" "${SUB_LAST_ONLINE_GROUP}" "${SUB_LAST_DOWNLOAD_TOOL}" "${SUB_LAST_DOWNLOAD_PATH}" "${SUB_ACTIVE_UA_MODE}" "${SUB_ACTIVE_UA_PRESET}" >/dev/null 2>&1 || true
+				printf '%s\037%s\037%s\037%s\037%s\037%s\037%s\n' \
+					"${profile_id}" "${SUB_LAST_URL_HASH}" "${SUB_LAST_ONLINE_GROUP}" "${SUB_LAST_DOWNLOAD_TOOL}" "${SUB_LAST_DOWNLOAD_PATH}" "${SUB_ACTIVE_UA_MODE}" "${SUB_ACTIVE_UA_PRESET}" >> "${pending_ok_file}"
 				continue
 				;;
 			*)
@@ -8042,6 +8582,7 @@ start_node_subscribe(){
 
 	# 5. 写入所有节点
 	if [ "${SUB_LOCAL_CHANGED}" != "1" ];then
+		subprof_flush_pending_profile_success
 		echo_date "ℹ️本次订阅没有任何节点发生变化，不进行写入，继续！"
 		sub_refresh_runtime_dns_after_airport_special_change
 		echo_date "🧹一点点清理工作..."
@@ -8053,6 +8594,7 @@ start_node_subscribe(){
 	if [ -n "${ISNEW}" ];then
 		echo_date "ℹ️正在评估本次写入方式..."
 		if [ "${SUB_STORAGE_SCHEMA}" = "2" ] && sub_try_sync_single_source_fast_path;then
+			subprof_flush_pending_profile_success
 			return 0
 		fi
 		echo_date "🧭未命中单来源快路径，回退全量写入流程..."
@@ -8062,6 +8604,7 @@ start_node_subscribe(){
 		if [ "${md5sum_new}" != "${md5sum_old}" ];then
 			if [ "${SUB_STORAGE_SCHEMA}" = "2" ];then
 				if ! sub_validate_jsonl_file "$DIR/ss_nodes_new.txt"; then
+					subprof_flush_pending_profile_failure "节点写入校验失败"
 					echo_date "❌节点写入文件校验失败，已终止本次订阅，原有节点保持不变！"
 					exit_sub
 				fi
@@ -8075,6 +8618,7 @@ start_node_subscribe(){
 			clear_nodes
 			echo_date "ℹ️开始写入节点..."
 			if ! json2skipd "ss_nodes_new"; then
+				subprof_flush_pending_profile_failure "节点信息写入失败"
 				echo_date "❌节点信息写入失败！"
 				exit_sub
 			fi
@@ -8082,10 +8626,12 @@ start_node_subscribe(){
 		else
 			echo_date "ℹ️本次订阅没有任何节点发生变化，不进行写入，继续！"
 		fi
+		subprof_flush_pending_profile_success
 		cp -f "$DIR/ss_nodes_new.txt" "${LOCAL_NODES_BAK}"
 		echo_date "🧹一点点清理工作..."
 		echo_date "🎉所有订阅任务完成，请等待6秒，或者手动关闭本窗口！"
 	else
+		subprof_flush_pending_profile_failure "未找到节点写入文件"
 		echo_date "⚠️出错！未找到节点写入文件！"
 		echo_date "⚠️退出订阅！"
 	fi
@@ -8098,10 +8644,10 @@ subscribe_failed(){
 	#echo ""
 }
 
-# 添加ss:// ssr:// vmess:// vless:// trojan:// hysteria2:// hy2:// tuic:// naive+https:// naive+quic:// anytls://离线节点
+# 添加ss:// ssr:// vmess:// vless:// trojan:// hysteria2:// hy2:// tuic:// naive+https:// naive+quic:// anytls:// socks5:// socks://离线节点
 start_offline_update() {
 	echo_date "==================================================================="
-	echo_date "ℹ️通过ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls链接添加节点..."
+	echo_date "ℹ️通过ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls/socks5链接添加节点..."
 	mkdir -p $DIR
 	rm -rf $DIR/*
 	UNSUPPORTED_PROTO_LOG_FILE="${DIR}/unsupported_proto_offline.txt"
@@ -8162,11 +8708,10 @@ start_offline_update() {
 			fi
 			;;
 		anytls)
-			if [ "${pkg_type}" == "full" ];then
-				add_anytls_node "${node_info}" 2
-			else
-				echo_date "⚠️当前为lite版本，跳过AnyTLS离线节点。"
-			fi
+			add_anytls_node "${node_info}" 2
+			;;
+		socks5|socks)
+			add_socks5_node "${node_info}" 2
 			;;
 		*)
 			sub_log_unsupported_scheme_once "${node_type}"

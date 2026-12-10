@@ -210,7 +210,9 @@ function pop_help() {
 			、<a target="_blank" href="https://github.com/trojan-gfw/trojan"><u>Trojan</u></a>\
 			、<a target="_blank" href="https://github.com/klzgrad/naiveproxy"><u>NaïveProxy</u></a>\
 			、<a target="_blank" href="https://github.com/Itsusinn/tuic"><u>tuic</u></a>\
-			七种客户端的科学上网、游戏加速工具。<br \><br \>\
+			、<a target="_blank" href="https://github.com/apernet/hysteria"><u>Hysteria2</u></a>\
+			、<a target="_blank" href="https://github.com/anytls/anytls-go"><u>AnyTLS</u></a>\
+			九种客户端的科学上网、游戏加速工具。<br \><br \>\
 			本插件支持以Asuswrt、Asuswrt-Merlin为基础的，带软件中心的固件，目前固件均由<a style="color:#e7bd16" target="_blank" href="https://www.koolcenter.com/">https:\/\/www.koolcenter.com/</a>提供。<br \><br \>\
 			使用本插件有任何问题，可以前往<a style="color:#e7bd16" target="_blank" href="https://github.com/hq450/fancyss/issues"><u>github的issue页面</u></a>反馈~<br \><br \>\
 			● 插件交流：<a style="color:#e7bd16" target="_blank" href="https://t.me/+PzdfDBssIIFmMThl"><u>加入telegram群组</u></a><br \><br \>\
@@ -650,7 +652,7 @@ function openssHint(itemNum, flag) {
 		bgcolor = "#CC0066",
 			statusmenu = "<li>插件运行状态会定时请求你在【web延迟测试】中设置的检测网址，只取HTTP响应头，不下载完整网页；显示的延迟是HTTP响应时间，不是传统ping。</li>"
 		statusmenu += "<br /><li><font color='#00F'>未开启IPv6代理：</font>国外检测优先使用 <font color='#669900'>-x socks5://127.0.0.1:23456</font>，主要检查节点可用性和路由器本机DNS解析是否正常，这是当前IPv4场景的默认最佳实践。</li>"
-		statusmenu += "<br /><li><font color='#00F'>开启IPv6代理：</font>国外检测会拆分为【国外IPv4】和【国外IPv6】；两项都会直接走透明代理链路，不再使用 <font color='#669900'>-x socks5</font>，这样才能正确检测IPv6透明代理，同时把DNS、ipset、iptables、透明代理一起覆盖到。</li>"
+		statusmenu += "<br /><li><font color='#00F'>开启IPv6代理：</font>国外检测会拆分为【国外IPv4】和【国外IPv6】；两项均通过本地 <font color='#669900'>socks5://127.0.0.1:23456</font> 分别按 IPv4（A）和 IPv6（AAAA）目标地址探测主节点出站能力，不再受透明代理与 rotlist 限制。</li>"
 		statusmenu += "<br /><li><font color='#00F'>提示：</font>web 延迟测试地址使用插件内置检测网址；开启IPv6代理时，建议优先选择支持 IPv6 的国外检测网址。故障转移中的国外状态历史仍然只记录IPv4结果。</li>"
 		statusmenu += "<br /><li><font color='#00F'>边界说明：</font>这里的检测结果用于判断当前 fancyss 运行链路对测试域名的访问情况，不等同于节点本身可用性检测；节点可用性请结合 web 延迟测试、详细状态和终端实际访问一起判断。</li>"
 		statusmenu += "<br /><br /><b><font color='#CC0066'>常见结果说明：</font></b>"
@@ -751,35 +753,40 @@ function openssHint(itemNum, flag) {
 		_caption = "kcp伪装类型 (type)";
 		return overlib(statusmenu, OFFSETX, -560, OFFSETY, -290, LEFT, STICKY, WIDTH, 'width', CAPTION, _caption, CLOSETITLE, '');
 	} else if (itemNum == 38) {
-		statusmenu = "填入不需要走代理的外网ip/cidr地址，一行一个，格式如下：。"
+		statusmenu = "填入不需要走代理的外网ip/cidr地址，一行一个，格式如下："
 		statusmenu += "<br /><br />2.2.2.2"
 		statusmenu += "<br />3.3.3.3"
 		statusmenu += "<br />4.4.4.4/24"
+		statusmenu += "<br /><br /><font color='#00F'>说明：</font>在 Xray 分流模式下，此处定义的 IP/CIDR 将作为最高优先级内置规则强制直连（优先于所有用户分流规则）。"
 		_caption = "IP/CIDR白名单";
 	} else if (itemNum == 39) {
-		statusmenu = "填入不需要走代理的域名，一行一个，格式如下：。"
+		statusmenu = "填入不需要走代理的域名，一行一个，格式如下："
 		statusmenu += "<br /><br />google.com"
 		statusmenu += "<br />facebook.com"
 		statusmenu += "<br /><br />需要注意的是，这里要填写的一定是网站的一级域名，比如google.com才是正确的，www.google.com，https://www.google.com/这些格式都是错误的！"
+		statusmenu += "<br /><br /><font color='#00F'>说明：</font>在 Xray 分流模式下，此处定义的域名将作为最高优先级内置规则强制直连（优先于所有用户分流规则）。"
 		statusmenu += "<br /><br />需要清空电脑DNS缓存，才能立即看到效果"
 		_caption = "域名白名单";
 	} else if (itemNum == 40) {
-		statusmenu = "填入需要强制走代理的外网ip/cidr地址，，一行一个，格式如下：。"
+		statusmenu = "填入需要强制走代理的外网ip/cidr地址，一行一个，格式如下："
 		statusmenu += "<br /><br />5.5.5.5"
 		statusmenu += "<br />6.6.6.6"
 		statusmenu += "<br />7.7.7.7/8"
+		statusmenu += "<br /><br /><font color='#00F'>说明：</font>在 Xray 分流模式下，此处定义的 IP/CIDR 将作为最高优先级内置规则<b>强制走主节点</b>（不受自定义分流规则或剩余流量直连影响）。"
 		_caption = "IP/CIDR黑名单";
 	} else if (itemNum == 41) {
-		statusmenu = "填入需要强制走代理的域名，，一行一个，格式如下：。"
+		statusmenu = "填入需要强制走代理的域名，一行一个，格式如下："
 		statusmenu += "<br /><br />baidu.com"
 		statusmenu += "<br />taobao.com"
 		statusmenu += "<br /><br />需要注意的是，这里要填写的一定是网站的一级域名，比如google.com才是正确的，www.baidu.com，http://www.baidu.com/这些格式都是错误的！"
+		statusmenu += "<br /><br /><font color='#00F'>说明：</font>在 Xray 分流模式下，此处定义的域名将作为最高优先级内置规则<b>强制走主节点</b>（不受自定义分流规则或剩余流量直连影响）。"
 		statusmenu += "<br /><br />需要清空电脑DNS缓存，才能立即看到效果。"
-		_caption = "IP/CIDR黑名单";
+		_caption = "域名黑名单";
 	} else if (itemNum == 44) {
-		statusmenu = "shadowsocks规则更新包括了gfwlist模式中用到的<a href='https://github.com/hq450/fancyss/blob/master/rules/gfwlist.conf' target='_blank'><font color='#00F'><u>gfwlist</u></font></a>，在大陆白名单模式和游戏模式中用到的<a href='https://github.com/hq450/fancyss/blob/master/rules/chnroute.txt' target='_blank'><u><font color='#00F'>chnroute</font></u></a>和<a href='https://github.com/hq450/fancyss/blob/master/rules/chnlist.txt' target='_blank'><u><font color='#00F'>国内cdn名单</font></u></a>"
-		statusmenu += "<br />建议更新时间在凌晨闲时进行，以避免更新时重启ss服务器造成网络访问问题。"
-		_caption = "shadowsocks规则自动更新";
+		statusmenu = "规则更新会以整批事务方式同步 <a href='https://github.com/hq450/fancyss/tree/3.0/rules_ng2' target='_blank'><font color='#00F'><u>rules_ng2</u></font></a> 中的 <b>geosite.dat</b>（域名规则库）与 <b>geoip.dat</b>（IP 规则库），统一覆盖 gfwlist、chnlist、chnroute 及各分流分类规则，并经 MD5 与 geotool 校验后原子生效。"
+		statusmenu += "<br /><br />支持<b>每天</b>、<b>每周</b>、<b>每月</b>、<b>每隔 N 小时 / N 天</b>以及<b>自定义多时段</b>等多种调度方式。"
+		statusmenu += "<br />上游规则通常在每日北京时间 04:30 自动构建，建议将定时任务设在 05:00 后的闲时，避免更新后重载服务影响正常上网。"
+		_caption = "规则定时更新";
 	} else if (itemNum == 47) {
 		width = "750px";
 		statusmenu = "<br />此参数在客户端json配置文件的【outbound/outbounds → settings → vnext → users → security】位置"
@@ -805,7 +812,7 @@ function openssHint(itemNum, flag) {
 		_caption = "加密（encryption）";
 	} else if (itemNum == 56) {
 		width = "750px";
-		statusmenu = "<br />此参数在客户端json配置文件的【outbound/outbounds → streamSettings → tlsSettings → allowInsecure】位置。<br /><br />勾选后会跳过证书校验，仅建议在自签证书、测试环境，或服务提供方明确要求时使用。<br /><br />Xray-core 计划于 2026 年 6 月 1 日移除 allowInsecure，建议尽快改用 pinnedPeerCertSha256（pcs）/ verifyPeerCertByName（vcn）。";
+		statusmenu = "<br />此参数在客户端json配置文件的【outbound/outbounds → streamSettings → tlsSettings → allowInsecure】位置。<br /><br />勾选后会跳过证书校验，仅建议在自签证书、测试环境，或服务提供方明确要求时使用。<br /><br />Xray-core 已经于 2026 年 6 月 1 日移除 allowInsecure，建议升级服务端配置，并改用 pinnedPeerCertSha256 / verifyPeerCertByName。";
 		_caption = "AllowInsecure";
 	} else if (itemNum == 151) {
 		width = "600px";
@@ -901,7 +908,7 @@ function openssHint(itemNum, flag) {
 		statusmenu += "<br /><br />";
 		statusmenu += "在可信DNS设定中，为了保证DNS解析结果可靠无污染，因此本插件默认会将所有的国外DNS请求都经过代理，即<b>远端DNS解析</b>。经过代理进行解析，相当于DNS请求是国外代理服务器自己发起的解析请求，国外DNS服务器会自动根据代理服务器的位置，返回地理位置最近（速度最快）的解析结果。因此，不论是udp、tcp还是dot协议，只要是远端DNS解析，解析效果理论上都是最佳的。";
 		statusmenu += "<br /><br />";
-		statusmenu += "对于udp DNS服务器而言，需要代理节点和代理软件都支持udp，缺一不可。如果代理节点不支持udp，或者代理软件不支持udp代理，比如NaïveProxy/AnyTLS节点，就无法使用udp DNS。对于tcp DNS和dot DNS而言，两者的解析都会走tcp协议，所以只要代理协议支持tcp代理就能保证解析。而目前几乎所有的代理软件都能代理tcp协议，所以建议至少设置一组tcp/dot协议的DNS作为可信DNS！";
+		statusmenu += "对于udp DNS服务器而言，需要代理节点和代理软件都支持udp，缺一不可。如果代理节点不支持udp，或者代理软件不支持udp代理，比如NaïveProxy节点，就无法使用udp DNS。对于tcp DNS和dot DNS而言，两者的解析都会走tcp协议，所以只要代理协议支持tcp代理就能保证解析。而目前几乎所有的代理软件都能代理tcp协议，所以建议至少设置一组tcp/dot协议的DNS作为可信DNS！";
 		statusmenu += "<br /><br />";
 		statusmenu += "另外，即使你的代理软件和代理服务器都支持udp协议，也不建议在可信DNS中只设置一个udp DNS上游，因为udp协议本身“不可靠”的特点，加上可能存在的QoS等情况，可能会出现某次解析失败的问题，所以在可信DNS设置中，建议至少建议至少设置一组tcp/dot协议的DNS作为可信DNS！";
 		statusmenu += "<br /><br />";
@@ -919,7 +926,7 @@ function openssHint(itemNum, flag) {
 		statusmenu += "-----------------------------------------------------------------------<br />";
 		statusmenu += "1️⃣需要至少开启一组选可信DNS，以保证国外DNS的正常解析。<br />";
 		statusmenu += "2️⃣某些不支持udp的代理服务器，无法使用udp协议，此时可以考虑切换到tcp。<br />";
-		statusmenu += "3️⃣NaïveProxy/AnyTLS由于自身特性，不支持udp代理，所以Naïve/AnyTLS节点的可信DNS-1无法使用udp协议！<br />";
+		statusmenu += "3️⃣NaïveProxy由于自身特性，不支持udp代理，所以Naïve节点的可信DNS-1无法使用udp协议！<br />";
 		statusmenu += "4️⃣为避免udp协议DNS不可用，建议至少设置一组tcp/dot协议的DNS作为可信DNS！！<br />";
 		statusmenu += "</div>";
 		_caption = "说明：";

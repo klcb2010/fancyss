@@ -136,6 +136,9 @@ GET_TYPE_NAME(){
 	9)
 		echo "AnyTLS"
 		;;
+	10)
+		echo "Chain"
+		;;
 	*)
 		echo "未知"
 		;;
@@ -261,11 +264,20 @@ GET_FAILOVER(){
 }
 
 GET_RULE_UPDATE(){
-	if [ "${ss_basic_rule_update}" == "1" ]; then
-		echo "规则定时更新开启，每天${ss_basic_rule_update_time}:00更新规则"
-	else
+	case "${ss_basic_rule_update}" in
+	1|2|3|4|5)
+		local desc=""
+		if [ -r /koolshare/scripts/ss_cron.sh ]; then
+			. /koolshare/scripts/ss_cron.sh
+			desc=$(rule_update_schedule_desc 2>/dev/null)
+		fi
+		[ -n "$desc" ] || desc="每天 ${ss_basic_rule_update_time:-4}:00"
+		echo "规则定时更新开启，${desc} 更新规则"
+		;;
+	*)
 		echo "规则定时更新关闭"
-	fi
+		;;
+	esac
 }
 
 GET_SUBS_UPDATE(){
@@ -346,6 +358,9 @@ GET_CURRENT_NODE_TYPE(){
 		;;
 	9)
 		echo "AnyTLS节点"
+		;;
+	10)
+		echo "链式代理节点"
 		;;
 	*)
 		echo "$(GET_TYPE_NAME "${current_type}")节点"
@@ -624,17 +639,50 @@ GET_PROG_STAT(){
 	echo "程序		状态		作用		PID		内存		运行时长"
 
 	# proxy core program
-if [ "${current_type}" == "1" ]; then
-		# ssr
-		local SSR_REDIR_PID=$(pidof rss-redir)
-		local SSR_REDIR_RSS=$(GET_VM_RSS_MULTI ${SSR_REDIR_PID})
-		local SSR_REDIR_UPTIME=$(GET_PROC_UPTIME_MULTI ${SSR_REDIR_PID})
-		if [ -n "${SSR_REDIR_PID}" ];then
-			echo "ssr-redir	运行中🟢		透明代理		${SSR_REDIR_PID}		${SSR_REDIR_RSS}		${SSR_REDIR_UPTIME}"
+	if [ "${ss_basic_mode}" == "7" ]; then
+		local XRAY_PID=$(pidof xray)
+		local XRAY_RSS=$(GET_VM_RSS_MULTI ${XRAY_PID})
+		local XRAY_UPTIME=$(GET_PROC_UPTIME_MULTI ${XRAY_PID})
+		if [ -n "${XRAY_PID}" ];then
+			echo "Xray		运行中🟢		透明代理		${XRAY_PID}		${XRAY_RSS}		${XRAY_UPTIME}"
 		else
-			echo "ssr-redir	未运行🔴		透明代理"
+			echo "Xray		未运行🔴		透明代理"
 		fi
-	elif [ "${current_type}" == "0" -o "${current_type}" == "3" -o "${current_type}" == "4" -o "${current_type}" == "5" -o "${current_type}" == "8" ]; then
+		local ANYTLS_PID=$(pidof anytls-zig)
+		if [ -n "${ANYTLS_PID}" ]; then
+			echo "anytls-zig	运行中🟢		分流旁路		${ANYTLS_PID}		$(GET_VM_RSS_MULTI ${ANYTLS_PID})		$(GET_PROC_UPTIME_MULTI ${ANYTLS_PID})"
+		fi
+		local TUIC_PID=$(pidof tuic-client)
+		if [ -n "${TUIC_PID}" ]; then
+			echo "tuic-client	运行中🟢		分流旁路		${TUIC_PID}		$(GET_VM_RSS_MULTI ${TUIC_PID})		$(GET_PROC_UPTIME_MULTI ${TUIC_PID})"
+		fi
+		local RSS_LOCAL_PID=$(pidof rss-local)
+		if [ -n "${RSS_LOCAL_PID}" ]; then
+			echo "rss-local	运行中🟢		分流旁路		${RSS_LOCAL_PID}		$(GET_VM_RSS_MULTI ${RSS_LOCAL_PID})		$(GET_PROC_UPTIME_MULTI ${RSS_LOCAL_PID})"
+		fi
+		local SIMPLEOBFS_PID=$(pidof obfs-local)
+		if [ -n "${SIMPLEOBFS_PID}" ]; then
+			echo "obfs-local	运行中🟢		混淆插件		${SIMPLEOBFS_PID}		$(GET_VM_RSS_MULTI ${SIMPLEOBFS_PID})		$(GET_PROC_UPTIME_MULTI ${SIMPLEOBFS_PID})"
+		fi
+	elif [ "${current_type}" == "1" ]; then
+		# ssr (rss-local + ipt2socks)
+		local RSS_LOCAL_PID=$(pidof rss-local)
+		local RSS_LOCAL_RSS=$(GET_VM_RSS_MULTI ${RSS_LOCAL_PID})
+		local RSS_LOCAL_UPTIME=$(GET_PROC_UPTIME_MULTI ${RSS_LOCAL_PID})
+		if [ -n "${RSS_LOCAL_PID}" ];then
+			echo "rss-local	运行中🟢		socks5		${RSS_LOCAL_PID}		${RSS_LOCAL_RSS}		${RSS_LOCAL_UPTIME}"
+		else
+			echo "rss-local	未运行🔴		socks5"
+		fi
+		local IPT2SOCKS_PID=$(pidof ipt2socks)
+		local IPT2SOCKS_RSS=$(GET_VM_RSS_MULTI ${IPT2SOCKS_PID})
+		local IPT2SOCKS_UPTIME=$(GET_PROC_UPTIME_MULTI ${IPT2SOCKS_PID})
+		if [ -n "${IPT2SOCKS_PID}" ]; then
+			echo "ipt2socks	运行中🟢		透明代理		${IPT2SOCKS_PID}		${IPT2SOCKS_RSS}		${IPT2SOCKS_UPTIME}"
+		else
+			echo "ipt2socks	未运行🔴		透明代理"
+		fi
+	elif [ "${current_type}" == "0" -o "${current_type}" == "3" -o "${current_type}" == "4" -o "${current_type}" == "5" -o "${current_type}" == "8" -o "${current_type}" == "10" ]; then
 		# xray
 		local XRAY_PID=$(pidof xray)
 		local XRAY_RSS=$(GET_VM_RSS_MULTI ${XRAY_PID})
@@ -822,7 +870,6 @@ ECHO_VERSION(){
 		fi
 	fi
 	printf '%-16s %-16s %s\n' "obfs-local" "$(run obfs-local -h|sed '/^$/d'|head -n1|awk '{print $NF}')" "https://github.com/shadowsocks/simple-obfs"
-	printf '%-16s %-16s %s\n' "ssr-redir" "$(run rss-redir -h|sed '/^$/d'|head -n1|awk '{print $2}')" "https://github.com/shadowsocksrr/shadowsocksr-libev"
 	printf '%-16s %-16s %s\n' "ssr-local" "$(run rss-local -h|sed '/^$/d'|head -n1|awk '{print $2}')" "https://github.com/shadowsocksrr/shadowsocksr-libev"
 	if [ -x "/koolshare/bin/chinadns-ng" ];then
 		printf '%-16s %-16s %s\n' "chinadns-ng" "$(run chinadns-ng -V | awk '{print $2}')" "https://github.com/zfl9/chinadns-ng"
