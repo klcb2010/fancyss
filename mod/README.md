@@ -81,3 +81,13 @@ bash mod/apply.sh
   （`needs_sync=true` 时取上游版本 + `.1`，否则末位 +1）
 - 页面「升级到 x.y.z.w」的比较：`mod/patch_version_scheme.py` 注入 `fss_version_gt`，
   替换原本依赖外部脚本的 `versionCompare`，保证四段版本能正确比较
+
+## 测速残留锁自愈
+
+`mod/patch_webtest.py` 修改 `fancyss/scripts/ss_webtest.sh` 的 `wt_has_active_test_runner`：
+
+原来的实现只要看到 `/tmp/webtest.lock` 就认为"已有测速在跑"，直接跳过——
+一次异常中断（被杀/重启）留下的锁会让之后每一次定时测速都空跑，页面永远没有延迟数字。
+
+补丁后：锁文件存在时先校验 `/tmp/webtest.pid` 里的进程是否还活着且是 `ss_webtest.sh`；
+没有 pid 文件时以 30 分钟为界；都不满足则删除残留锁并继续测速，同时在 `ss_log.txt` 留一行记录。

@@ -84,4 +84,9 @@ python3 "${MOD_DIR}/patch_upgrade_channel.py" "${REPO_ROOT}"
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_version_scheme.py" "${REPO_ROOT}"
 
+# ---------------------------------------------------------------
+# 6) 测速残留锁自愈（/tmp/webtest.lock 卡住会让定时测速永久跳过）
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_webtest.py" "${REPO_ROOT}"
+
 echo ">>> mod/apply.sh: done"
