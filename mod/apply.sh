@@ -89,4 +89,9 @@ python3 "${MOD_DIR}/patch_version_scheme.py" "${REPO_ROOT}"
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_webtest.py" "${REPO_ROOT}"
 
+# ---------------------------------------------------------------
+# 7) ss_config.sh：未定义的 SCHEMA2_POSTSAVE_IDS_KEY 导致 dbus 打印用法
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_config_fix.py" "${REPO_ROOT}"
+
 echo ">>> mod/apply.sh: done"
