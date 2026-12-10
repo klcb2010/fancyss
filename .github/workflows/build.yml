@@ -1,8 +1,14 @@
 name: FancySS Mod Build by klcb2010
 
 on:
+  # GitHub 的定时任务在高负载时会延迟甚至丢派发（本仓库历史上有延迟数小时、
+  # 以及整天丢失的记录），因此设置多个时间点提高命中率，并避开整点后的拥堵窗口。
+  # 重复运行没有副作用：上游没有新版本时由 Determine build requirement 直接跳过。
   schedule:
-    - cron: "10 15 * * *"
+    - cron: "23 3 * * *"    # 北京时间 11:23
+    - cron: "17 9 * * *"    # 北京时间 17:17
+    - cron: "43 15 * * *"   # 北京时间 23:43
+    - cron: "37 21 * * *"   # 北京时间 05:37
   push:
     branches:
       - "security/xray-mptcp-2026"
@@ -63,8 +69,13 @@ jobs:
         run: |
           set -e
 
-          curl -sL https://raw.githubusercontent.com/hq450/fancyss/3.0/packages/version.json.js \
-            -o /tmp/up_version.json.js
+          if ! curl -fsSL --retry 3 --retry-delay 3 \
+            https://raw.githubusercontent.com/hq450/fancyss/3.0/packages/version.json.js \
+            -o /tmp/up_version.json.js; then
+            echo "获取上游版本文件失败，本次跳过同步检查"
+            echo "needs_sync=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
 
           LOCAL_VERSION=$(jq -r '.version' packages/version.json.js)
           UPSTREAM_VERSION=$(jq -r '.version' /tmp/up_version.json.js)
