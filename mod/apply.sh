@@ -94,4 +94,9 @@ python3 "${MOD_DIR}/patch_webtest.py" "${REPO_ROOT}"
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_config_fix.py" "${REPO_ROOT}"
 
+# ---------------------------------------------------------------
+# 8) 管理会话失效提示节流（升级重启 websocketd 时会反复弹）
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_admin_hint.py" "${REPO_ROOT}"
+
 echo ">>> mod/apply.sh: done"
