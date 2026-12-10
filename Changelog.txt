@@ -1,5 +1,11 @@
 fancyss Changelog
 
+3.6.1.7（20261210）
+   - update	fix(webtest): 1GB 档同时收敛 AnyTLS 与缓存构建并发（修正上一版插错位置）
+   - update	fix(webtest): 1GB 档 AnyTLS 测速并发 2 -> 1
+   - update	feat(update): 升级完成后自动补跑一次延迟测速
+   - update	fix(ui): 管理会话失效提示改为 120 秒一次
+
 3.6.1.6（20261210）
    - update	feat(update): 升级完成后自动补跑一次延迟测速
    - update	fix(ui): 管理会话失效提示改为 120 秒一次
