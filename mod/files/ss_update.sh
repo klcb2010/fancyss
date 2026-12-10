@@ -197,6 +197,12 @@ update_ss() {
     new_ver=$(dbus get ss_basic_version_local 2>/dev/null)
     if [ "${new_ver}" = "${latest_clean}" ]; then
         echo_date "升级完成，当前版本：${new_ver}"
+        # 安装过程会清空测速缓存，这里补跑一次批量延迟测速，
+        # 否则要等下一轮 15 分钟定时任务页面才有数字。
+        if [ -x /koolshare/scripts/ss_webtest.sh ]; then
+            ( sleep 20; /bin/sh /koolshare/scripts/ss_webtest.sh 2 >/dev/null 2>&1 ) >/dev/null 2>&1 &
+            echo_date "已排队一次延迟测速，约半分钟后节点列表会显示延迟"
+        fi
     else
         echo_date "升级未生效：安装后版本为 ${new_ver:-未知}，目标版本 ${latest_clean}（install 返回 ${install_rc}）"
         exit 1
