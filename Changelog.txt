@@ -1,62 +1,117 @@
 fancyss Changelog
 
-3.6.2（20261210）
+3.6.1.7（20261210）
+   - update	fix(webtest): 1GB 档同时收敛 AnyTLS 与缓存构建并发（修正上一版插错位置）
+   - update	fix(webtest): 1GB 档 AnyTLS 测速并发 2 -> 1
+   - update	feat(update): 升级完成后自动补跑一次延迟测速
+   - update	fix(ui): 管理会话失效提示改为 120 秒一次
 
-  节点与协议
-   - add	Xray 分流模式新增支持 TUIC 与 SSR 节点（含分流规则、兜底与热重载）；按机型架构限制参与分流的去重节点数：64 位机型最多 2 个 TUIC、3 个 SSR，32 位机型最多 1 个 TUIC、2 个 SSR（Lite 版本不含 TUIC）。
-   - add	Hysteria2 节点新增可选「FinalMask」JSON 编辑器，打开即按当前表单生成配置，方便自定义高级参数并与表单保持同步。
-   - add	补齐 Xray 协议下 HTTP/3（ALPN h3）支持，VLESS / XHTTP、VMess 与 Trojan 节点均支持在表单、订阅导入与二维码分享中配置 ALPN h3（XHTTP 开启 TLS 且仅勾选 h3 时启用 HTTP/3）。
-   - add	新增链式代理（2 跳中转→落地）节点支持，覆盖单节点模式、Xray 分流模式（含热重载）及真实双跳延迟测速；前置支持全部 Xray 分流协议（含 AnyTLS / TUIC / SSR 旁路），落地支持 Xray 原生协议；前后端强制禁止同机场、同节点、同服务器地址及同解析 IP 节点互链，并在选择框中灰显禁用标注原因。
-   - add	新增 SOCKS5 节点支持（底层复用 Xray 出站 JSON，兼容单节点、Xray 分流及链式代理前置/落地）：添加节点弹窗新增 SOCKS5 标签页并优化标签自适应宽度，支持表单与 JSON 双向同步及快捷粘贴解析，Xray JSON 编辑器新增「插入 SOCKS5 示例」按钮，同时支持 socks5:// / socks:// 二维码分享、离线链接导入与 Clash YAML 订阅导入；为避免明文直连探活风险，纯 SOCKS5 节点不参与批量/单节点直连测速，仅在配置为链式代理后参与测速。
-   - update	TUIC 客户端升级至 v2.2.0，默认支持 ECH 与后量子 TLS。
-   - update	SSR 透明代理改由 rss-local + ipt2socks 统一承接（支持 TCP 与 UDP 代理），移除冗余的 rss-redir 二进制及多核心开关。
-   - update	对 Xray-core、SmartDNS、curl、TUIC、NaïveProxy、obfs-local 与 haveged 等二进制进行全面精简瘦身，并在安装时自动将更多大体积二进制转移至 /data 分区（新内核固件跳过安装 haveged），Full 安装包体积直降约 4.0~5.4 MB，Lite 安装包直降约 2.3~3.8 MB，大幅减轻路由器 /jffs 空间压力。
-   - update	合并批量测速中 Xray 系与 AnyTLS 节点的测速批次，支持统一并发测速，减少混合节点测速耗时。
-   - fix	修复 AnyTLS 节点支持 UDP 后，单节点模式下仍无法启用游戏模式、访问控制 UDP 代理开关置灰且 mangle 透明代理未开启的问题。
+3.6.1.6（20261210）
+   - update	feat(update): 升级完成后自动补跑一次延迟测速
+   - update	fix(ui): 管理会话失效提示改为 120 秒一次
+   - update	fix(apply): 保存&应用改走完整应用，修复"配置操作未执行"
+   - update	fix(config): 修正 ss_config.sh 中未定义的 SCHEMA2_POSTSAVE_IDS_KEY
 
-  订阅与节点管理
-   - add	Clash YAML 订阅与本地导入补齐全协议支持，覆盖插件支持的全部协议与端口跳跃参数。
-   - fix	修复订阅“UA 自动检测”误判空订阅成功的问题，探测阶段会校验真实可导入节点数并自动选用节点最多的 UA。
-   - fix	修复订阅更新失败时，订阅管理卡片仍错误显示“同步成功”的问题。
-   - update	统一节点展示、选择与批量测速顺序，表格视图、账号设置、故障转移、节点分流及批量延迟测速均与卡片视图保持一致，并同步拖拽排序；批量测速按前端展示位次从当前节点附近起测并自动回绕补齐。
-   - fix	修复刷新页面后延迟测试弹窗不显示“上次完成时间”的问题，确保手动、自动与定时测速均持久化记录并在点开按钮时展示；修复单节点测速偶发丢失其他节点延迟结果，以及增删改单个节点或订阅更新清空整份测速缓存导致误触发全量批量测速的问题。
-   - fix	修复在节点管理中点击节点但未点“保存&应用”时，节点分流页的运行节点与兜底出站提前变化的问题。
-   - update	统一各视图、下拉框、分流选择与二维码中的协议名称显示（自定义 JSON 优先显示对应协议名）；精简添加节点弹窗标签，默认关闭 Trojan / Hysteria2 跳过证书验证并更新到期提示。
-   - add	TUIC JSON 编辑器新增 relay、2.x 及 2.x ECH 快捷示例按钮，并将 XDRIVE 示例按钮移至输入框下方；修复 TUIC 与 Xray 的 JSON 配置在编辑与导出时未自动格式化缩进的问题。
-   - update	微调节点卡片样式，优化二维码分享弹窗视觉效果，并修复原始 JSON 导出按钮排版异常的问题。
+3.6.1.5（20261210）
+   - update	fix(apply): 保存&应用改走完整应用，修复"配置操作未执行"
+   - update	fix(config): 修正 ss_config.sh 中未定义的 SCHEMA2_POSTSAVE_IDS_KEY
+   - update	fix(ss_update): 解压前清理误删刚下载的安装包
+
+3.6.1.4（20261210）
+   - update	fix(config): 修正 ss_config.sh 中未定义的 SCHEMA2_POSTSAVE_IDS_KEY
+   - update	fix(ss_update): 解压前清理误删刚下载的安装包
+   - update	fix(webtest): 残留 /tmp/webtest.lock 自愈，避免定时测速永久空跑
+
+3.6.1.3（20261210）
+   - update	fix(ss_update): 解压前清理误删刚下载的安装包
+   - update	fix(webtest): 残留 /tmp/webtest.lock 自愈，避免定时测速永久空跑
+   - update	feat: 版本号改为「上游版本 + 本地序号」（3.6.1 → 3.6.1.1）
+
+3.6.1.2（20261210）
+   - update	fix(webtest): 残留 /tmp/webtest.lock 自愈，避免定时测速永久空跑
+   - update	feat: 版本号改为「上游版本 + 本地序号」（3.6.1 → 3.6.1.1）
+   - update	Update README.md
+
+3.6.1.1（20261210）
+   - update	feat: 版本号改为「上游版本 + 本地序号」（3.6.1 → 3.6.1.1）
+   - update	Update README.md
+   - update	fix: 「检查并更新」改走 ss_admin.sh 的 update-plugin 动作
+
+3.6.13（20261209）
+   - update	fix: 「检查并更新」改走 ss_admin.sh 的 update-plugin 动作
+   - update	fix: 自动更新开关插入位置修正 + 升级脚本加固
+   - update	feat: 更新管理页新增「插件自动更新」开关（默认开启）
+
+3.6.12（20261209）
+   - update	fix: 自动更新开关插入位置修正 + 升级脚本加固
+   - update	feat: 更新管理页新增「插件自动更新」开关（默认开启）
+   - update	fix(ci): 补回 Build packages 中的 mod/apply.sh 调用
+
+3.6.11（20261209）
+   - update	feat: 更新管理页新增「插件自动更新」开关（默认开启）
+   - update	fix(ci): 补回 Build packages 中的 mod/apply.sh 调用
+   - update	refactor: 仓库文件还原上游，定制全部收敛到 mod/
+
+3.6.10（20261209）
+   - update	fix(ci): 补回 Build packages 中的 mod/apply.sh 调用
+   - update	refactor: 仓库文件还原上游，定制全部收敛到 mod/
+   - update	feat(ci): 新增 mod/ 本地定制层，所有改动改为构建前注入
+
+3.6.9（20261209）
+   - update	refactor: 仓库文件还原上游，定制全部收敛到 mod/
+   - update	feat(ci): 新增 mod/ 本地定制层，所有改动改为构建前注入
+   - update	fix(ci): smartdns 刷新脚本改为落盘解析 JSON，避免管道 SIGPIPE
+
+3.6.8（20261209）
+   - update	feat(ci): 新增 mod/ 本地定制层，所有改动改为构建前注入
+   - update	fix(ci): smartdns 刷新脚本改为落盘解析 JSON，避免管道 SIGPIPE
+
+3.6.7（20261209）
+   - update	fix(ci): smartdns 刷新脚本改为落盘解析 JSON，避免管道 SIGPIPE
+   - update	fix(ci): smartdns 刷新脚本写入 latest.txt 并补上现有快照标记
+   - update	fix(ci): GitHub Release 元数据查询带 token 并在 API 不可用时保留现有快照
+
+3.6.6（20261209）
+   - update	fix(ci): smartdns 刷新脚本写入 latest.txt 并补上现有快照标记
+   - update	fix(ci): GitHub Release 元数据查询带 token 并在 API 不可用时保留现有快照
+   - update	fix(ci): 安装 upx-5.0.2/upx-4.2.4 并让 smartdns 刷新脚本容错
+
+3.6.5（20261209）
+   - update	fix(ci): smartdns 刷新脚本写入 latest.txt 并补上现有快照标记
+   - update	fix(ci): GitHub Release 元数据查询带 token 并在 API 不可用时保留现有快照
+   - update	fix(ci): 安装 upx-5.0.2/upx-4.2.4 并让 smartdns 刷新脚本容错
+   - update	fix(ci): 恢复 naive get_latest.sh 自包含版本并加入合并保护
+
+3.6.4（20261209）
+   - update	fix(ci): 安装 upx-5.0.2/upx-4.2.4 并让 smartdns 刷新脚本容错
+   - update	fix(ci): 恢复 naive get_latest.sh 自包含版本并加入合并保护
+   - update	Fix heartbeat patch using function boundary replacement
+
+3.6.3（20261209）
+   - update	fix(ci): 恢复 naive get_latest.sh 自包含版本并加入合并保护
+   - update	Fix heartbeat patch using function boundary replacement
+   - update	Correct heartbeat patch regex escaping
+   - update	Fix failover refresh patch for upstream heartbeat changes
+   - update	sync upstream + auto patch
+
+3.6.2（20261209）
+   - update	Fix heartbeat patch using function boundary replacement
+   - update	Correct heartbeat patch regex escaping
+   - update	Fix failover refresh patch for upstream heartbeat changes
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+   - update	ci(rules): adjust schedule to weekly for rules/rules_ng and daily for rules_ng2
+   - update	ci(rules): add GitHub Actions auto-update workflows and harden rule sync validation
 
 3.6.1（20261209）
-
-  节点与协议
-   - add	fancyss lite 版本新增开放 AnyTLS 协议支持，支持手动添加、订阅导入、本地导入、延迟测速、全模式运行与 Xray 分流，并同步更新顶部与关于页协议文案。
-   - add	Xray 分流模式新增支持 AnyTLS 节点，可作为兜底节点或任意分流规则目标，并支持热重载切换。
-   - update	AnyTLS 客户端升级至 0.1.11，新增单进程多节点运行与 UDP 代理支持，支持多节点批量并发测速，并解除 32 并发连接限制（提升至 256 路）、新增内置 DNS 缓存与空闲连接回收，修复打开网页并发较高时国外连接变红叉的问题。
-   - update	大幅加快节点批量测速速度，消除 AnyTLS 测速前长时间等待的问题，并缩短超时节点的等待时间。实测 75 个 AnyTLS 节点全量测速缩短至约 15 秒，183 个节点全量测速由 108 秒缩短至 36 秒。
-   - fix	修复部分使用自签证书固定的 AnyTLS 与 Trojan 节点在订阅后测速和连接全部超时的问题。
-   - fix	修复 Hysteria2 端口范围不支持冒号（如 `58888:59388`）与斜杠分隔导致订阅导入或手工编辑被丢弃的问题，全链路自动归一化为标准格式。
-   - update	统一节点批量测速与顶部状态检测的延迟探测策略：预热超时自动延长重试一次（3s → 6s）避免冷启动误判超时，预热后在复用连接上连续测速 3 次取最低值，大幅减少测速飘红。
-
-  订阅与节点管理
-   - add	订阅配置新增“UA 自动检测”模式（新建订阅默认启用），并补充 Mihomo、Clash Verge、sing-box 预设；机场拒绝默认 UA 时自动探测并记住可用 UA。
-   - add	新增通用 Clash 机场专属 DNS 自动识别，订阅包含私有节点 DNS 时自动适配，不再局限于固定机场列表。
-   - update	优化节点列表中机场名的显示顺序，优先显示用户订阅时填写的名称，避免显示过长的订阅域名。
-   - add	前端内置轻量级国旗字体，解决 Windows 浏览器下节点国旗图标无法正常显示的问题。
-   - fix	修复部分 Clash 订阅中带国旗或特殊转义的节点名导入后变成乱码的问题。
-   - update	清理延迟测试设置中重复的国内 MIUI 204 与失效的国外 Edge 400 地址，并补齐国内外多组常用 204 及轻量连通性测试网址。
-   - update	升级状态检测工具至 0.1.6，开启 IPv6 代理后国外 IPv4 / IPv6 检测也统一经本地 23456 端口探测主节点，不再受透明代理与 rotlist 限制；Xray 分流模式新增内置高优先级直连/代理规则承接黑白名单与国内 204 域名，修复国内测试域名被误绑代理与无前缀误匹配的问题。
-   - fix	修复新建订阅配置首次同步后，卡片状态仍显示“尚未同步”的问题。
-   - fix	修复 Clash 订阅节点名或配置包含网址时，订阅日志误报大量“不支持节点”的问题。
-
-  DNS、规则与启动性能
-   - update	SmartDNS 升级至 Release48.5，支持 HTTP/2 与 HTTP/3 上游，并降低规则内存占用。
-   - update	ChinaDNS-NG 升级至 2026.12.09，新增原生 DoH 上游支持；遇到支持 DoH / DoT / TCP / UDP 的机场专属 DNS 时可直接处理，不再强制切换主 DNS 到 SmartDNS，仅在遇到暂不支持协议时启用极简旁路转发。
-   - update	所有代理模式和在线更新统一改用精简规则集，不再重复打包旧规则文件与未使用的广告规则，安装包体积减少约 2 MB，路由器 /jffs 占用减少约 4.6 MB。
-   - add	分流规则集新增 Claude、Gemini、巴哈姆特、PayPal、学术科研（scholar）、Microsoft 中国直连（microsoft-cn）与游戏下载直连（games-cn）分类；并将 xAI、Perplexity、Cursor、GitHub Copilot 与 Apple Intelligence 域名合并入 AI 总分类。
-   - update	“更新管理”页面改版为按 geosite.dat 与 geoip.dat 展示规则版本、分类总数、文件大小与核心规则摘要，新增分类明细弹窗支持查看与筛选全部规则分类；规则定时更新支持每天、每周、每月、每隔 N 小时/N 天及自定义多时段调度，并移除已失效的旧规则勾选框。
-   - update	大幅优化插件冷启动与完整重启速度，64 位机型缩短至 7~8 秒，32 位机型也有 20%~30% 的提速。
-   - fix	修复 Xray 分流模式下首次切换到部分旧节点或直连兜底切换主节点时，因表单字段误判变化而回退完整重启、未走热重载的问题。
-   - fix	修复 Xray 分流热重载回退为完整重启时，动态解析场景下 DNS 进程未重新拉起导致代理异常的问题。
-   - fix	修复游戏模式下 `filter` 表 `SHADOWSOCKS_GAM` / `SHADOWSOCKS6_GAM` 链为空导致开启 QUIC 屏蔽（或无 UDP 代理）时海外 UDP 443 仍泄漏直连、引起 Instagram 等图片加载缓慢的问题。
+   - update	Correct heartbeat patch regex escaping
+   - update	Fix failover refresh patch for upstream heartbeat changes
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+   - update	ci(rules): adjust schedule to weekly for rules/rules_ng and daily for rules_ng2
+   - update	ci(rules): add GitHub Actions auto-update workflows and harden rule sync validation
+   - update	docs(rules): document version mapping in rules, rules_ng, and rules_ng2 READMEs
+   - update	refactor(rules): unify 3.6.1 runtime, packaging, and updates on rules_ng2 geodata
 
 3.6.0（20261208）
 
