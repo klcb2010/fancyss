@@ -54,8 +54,12 @@ if asp.exists():
             warn("field list anchor not found")
 
         # 1b) 显隐联动
-        anchor = '\tshowhide("ss_basic_rule_update_time", a);\n'
-        if s.count(anchor) == 1:
+        vis_candidates = [
+            '\tshowhide("ss_basic_rule_update_time", showHour);\n',
+            '\tshowhide("ss_basic_rule_update_time", a);\n',
+        ]
+        anchor = next((c for c in vis_candidates if s.count(c) == 1), None)
+        if anchor:
             s = s.replace(
                 anchor,
                 anchor
@@ -151,40 +155,44 @@ for path, block in targets:
         warn("%s not found" % path.relative_to(ROOT))
         continue
     s = read(path)
+    changed = False
+
     if MARK in s:
-        print("    %s: already patched" % path.name)
-        continue
-
-    anchor = "write_cron_job() {\n"
-    if s.count(anchor) == 1 and block:
-        s = s.replace(anchor, anchor + block)
+        print("    %s: cron block already patched" % path.name)
     else:
-        warn("%s: write_cron_job anchor not found" % path.name)
+        anchor = "write_cron_job() {\n"
+        if s.count(anchor) == 1 and block:
+            s = s.replace(anchor, anchor + block)
+            changed = True
+        else:
+            warn("%s: write_cron_job anchor not found" % path.name)
 
-    anchor_kill = "kill_cron_job() {\n"
-    if s.count(anchor_kill) == 1:
-        s = s.replace(anchor_kill, anchor_kill + "\tcru d ssautoupdate >/dev/null 2>&1\n")
-    else:
-        warn("%s: kill_cron_job anchor not found" % path.name)
+        anchor_kill = "kill_cron_job() {\n"
+        if s.count(anchor_kill) == 1:
+            s = s.replace(anchor_kill, anchor_kill + "\tcru d ssautoupdate >/dev/null 2>&1\n")
+            changed = True
+        else:
+            warn("%s: kill_cron_job anchor not found" % path.name)
 
-    # ss_cron.sh 局部应用时需读取开关字段
+    # ss_cron.sh 局部应用时需读取开关字段。
+    # 独立判断：旧版本可能只插入了 cron 块、没插 key 列表，不能因为 MARK 存在就跳过。
     if path.name == "ss_cron.sh":
-        anchor_keys = (
-            "for key in ss_basic_rule_update ss_basic_rule_update_time "
-            "ss_basic_node_update ss_basic_node_update_day ss_basic_node_update_hr \\\n"
-        )
-        if s.count(anchor_keys) == 1:
+        key_anchor = "for key in ss_basic_rule_update ss_basic_rule_update_time "
+        if "for key in ss_basic_auto_update " in s:
+            print("    ss_cron.sh: key list already patched")
+        elif s.count(key_anchor) == 1:
             s = s.replace(
-                anchor_keys,
-                "for key in ss_basic_rule_update ss_basic_rule_update_time "
-                "ss_basic_auto_update ss_basic_auto_update_time "
-                "ss_basic_node_update ss_basic_node_update_day ss_basic_node_update_hr \\\n",
+                key_anchor,
+                "for key in ss_basic_auto_update ss_basic_auto_update_time "
+                "ss_basic_rule_update ss_basic_rule_update_time ",
             )
+            changed = True
         else:
             warn("ss_cron.sh: read_cron_settings key list not found")
 
-    write(path, s)
-    print("    %s: patched" % path.name)
+    if changed:
+        write(path, s)
+        print("    %s: patched" % path.name)
 
 # --------------------------------------------------------------------------
 # 3) ss_partial_apply.sh：开关字段参与 cron 变更判定
@@ -195,10 +203,16 @@ if partial.exists():
     if "auto_update(_time)?" in s:
         print("    ss_partial_apply.sh: already patched")
     else:
-        old = "(rule_update(_time)?|node_update(_day|_hr)?"
-        new = "(rule_update(_time)?|auto_update(_time)?|node_update(_day|_hr)?"
-        if s.count(old) == 1:
-            s = s.replace(old, new)
+        partial_candidates = [
+            ("ss_basic_(rule_update(_", "ss_basic_(auto_update(_time)?|rule_update(_"),
+            (
+                "(rule_update(_time)?|node_update(_day|_hr)?",
+                "(rule_update(_time)?|auto_update(_time)?|node_update(_day|_hr)?",
+            ),
+        ]
+        hit = next(((o, n) for o, n in partial_candidates if s.count(o) == 1), None)
+        if hit:
+            s = s.replace(hit[0], hit[1])
             write(partial, s)
             print("    ss_partial_apply.sh: patched")
         else:
