@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.6.2.2（20261211）
+   - update	fix(mod): AnyTLS 主代理改用 anytls-zig 原名启动
+   - update	fix(mod): 保留上游 anytls-zig v0.1.11 批量二进制
+   - update	fix(ci): 定时任务同步上游时也要走 Bump，版本号才会带上本地序号
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+
 3.6.2.1（20261211）
    - update	fix(mod): 保留上游 anytls-zig v0.1.11 批量二进制
    - update	fix(ci): 定时任务同步上游时也要走 Bump，版本号才会带上本地序号
