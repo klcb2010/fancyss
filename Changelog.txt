@@ -1,5 +1,14 @@
 fancyss Changelog
 
+3.6.2.1（20261211）
+   - update	fix(mod): 保留上游 anytls-zig v0.1.11 批量二进制
+   - update	fix(ci): 定时任务同步上游时也要走 Bump，版本号才会带上本地序号
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+   - update	release: build fancyss 3.6.2 packages (14 release tarballs)
+   - update	fix(anytls): enable game mode and UDP transparent proxy across all modes
+   - update	feat(webtest): skip direct latency probing for pure SOCKS5 nodes
+
 3.6.1.7（20261210）
    - update	fix(webtest): 1GB 档同时收敛 AnyTLS 与缓存构建并发（修正上一版插错位置）
    - update	fix(webtest): 1GB 档 AnyTLS 测速并发 2 -> 1
