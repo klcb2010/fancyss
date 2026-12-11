@@ -91,3 +91,24 @@ bash mod/apply.sh
 
 补丁后：锁文件存在时先校验 `/tmp/webtest.pid` 里的进程是否还活着且是 `ss_webtest.sh`；
 没有 pid 文件时以 30 分钟为界；都不满足则删除残留锁并继续测速，同时在 `ss_log.txt` 留一行记录。
+
+## AnyTLS 测速二进制（3.6.2 全 failed）
+
+`mod/patch_anytls_bin.py` 修改 `build-custom.sh`，删除这段历史逻辑：
+
+```sh
+local ANYTLS_GO_BIN="${CURR_PATH}/binaries/anytls-go/anytls-client"
+local ANYTLS_ZIG_BIN="${CURR_PATH}/fancyss/bin-hnd_v8/anytls-zig"
+install -m 755 "${ANYTLS_GO_BIN}" "${ANYTLS_ZIG_BIN}"
+```
+
+它会把自编译的 anytls-go **单节点**客户端覆盖到 `anytls-zig` 上。3.6.2 起上游测速脚本改成
+`anytls-zig -c <batch.json>` 批量模式，被覆盖后的二进制只认 `-s/-p/-l`，启动即退出
+（`flag provided but not defined: -c`），`wt_wait_anytls_batch_ready` 的 `kill -0` 失败，
+全部节点被标 `failed`，且因启动命令是 `>/dev/null 2>&1` 而无任何日志。
+
+补丁后保留仓库自带的 `fancyss/bin-*/anytls-zig`（上游 v0.1.11：aarch64 = 199592 字节，
+armv7hf = 230348 字节）。`binaries/anytls-go/build.sh` 仍会在 CI 里编译，但产物不再进入安装包。
+
+验证安装后：`ls -l /koolshare/bin/anytls-zig` 应为 199592/230348 字节级别，
+`/koolshare/bin/anytls-zig -h 2>&1 | grep -- -c` 应能看到 `-c string`。
