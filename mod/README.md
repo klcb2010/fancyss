@@ -112,3 +112,28 @@ armv7hf = 230348 字节）。`binaries/anytls-go/build.sh` 仍会在 CI 里编�
 
 验证安装后：`ls -l /koolshare/bin/anytls-zig` 应为 199592/230348 字节级别，
 `/koolshare/bin/anytls-zig -h 2>&1 | grep -- -c` 应能看到 `-c string`。
+
+## AnyTLS 主代理进程名（3.6.2.1 状态卡「等待」）
+
+`mod/patch_anytls_runtime.py` 修改 `fancyss/ss/ssconfig.sh` 的 `start_anytls`：
+
+原逻辑在 zig 模式下用 `/koolshare/bin/anytls-zig.bak` 启动主代理。而
+`fancyss/scripts/ss_listeners.sh` 的 `fss_socks_listener` 是这样判定的：
+
+```sh
+fss_named_listener tcp 23456 'v2ray xray naive tuic-client anytls-zig rss-local' local4
+...
+IFS= read -r name <"/proc/$pid/comm"
+case " $3 " in *" $name "*) ...      # 名字必须精确等于 anytls-zig
+```
+
+用 `.bak` 启动时进程 comm 是 `anytls-zig.bak`，匹配不到 → `fss_socks_listener` 失败 →
+`ss_status.sh` 的 `prepare()` 第四项失败 → 页面「国外连接 / 国内连接」永远显示「等待...」，
+而端口实际在监听、`statusctl probe-once` 也正常。
+
+补丁后 zig 模式优先用 `${anytls_bin}`（即 `/koolshare/bin/anytls-zig`，v0.1.11 同时支持
+`-server` 单节点和 `-c` 批量），仅在它不存在时才退回 `.bak`；`detect_running_status3`
+的进程名统一为 `anytls-zig`。这样主代理和测速共用同一个二进制，进程名也一致。
+
+验证：重启插件后 `ps w | grep anytls` 应显示 `/koolshare/bin/anytls-zig -server ...`，
+页面状态几秒内变成 `✓ xx ms`。

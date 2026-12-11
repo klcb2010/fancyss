@@ -105,4 +105,11 @@ python3 "${MOD_DIR}/patch_admin_hint.py" "${REPO_ROOT}"
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_anytls_bin.py" "${REPO_ROOT}"
 
+# ---------------------------------------------------------------
+# 10) ssconfig.sh：AnyTLS 主代理以 anytls-zig 原名启动
+#     （用 .bak 启动会让 /proc/<pid>/comm = anytls-zig.bak，
+#       fss_socks_listener 按 comm 名匹配不到，页面状态卡在「等待」）
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_anytls_runtime.py" "${REPO_ROOT}"
+
 echo ">>> mod/apply.sh: done"
