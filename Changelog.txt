@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.6.3.1（20261211）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	merge: reconcile origin/3.0 keeping fancyss 3.6.3 release artifacts
+   - update	release: build fancyss 3.6.3 packages (14 release tarballs)
+   - update	docs(changelog): update 3.6.3 release date and organize sections
+   - update	fix(mod): 适配 3.6.2 的自动更新补丁锚点
+
 3.6.2.3（20261211）
    - update	fix(mod): 适配 3.6.2 的自动更新补丁锚点
    - update	fix(mod): AnyTLS 主代理改用 anytls-zig 原名启动
