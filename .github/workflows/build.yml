@@ -379,7 +379,8 @@ jobs:
       # 12. synchronize version, commit and tag
       # =========================
       - name: Bump version and refresh release tag
-        if: github.event_name == 'push' && steps.build_decision.outputs.needs_build == 'true'
+        # 只要本次要构建就确定版本号：定时任务同步上游时同样需要（否则会用上游原版本号发布）
+        if: steps.build_decision.outputs.needs_build == 'true'
         run: |
           set -euo pipefail
 
