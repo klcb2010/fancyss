@@ -273,6 +273,20 @@ body .shunt-editor-layer .layui-layer-btn a{border-radius:5px !important;}
 .submgr-empty{padding:34px 22px;border:1px dashed rgba(255,255,255,0.1);border-radius:5px;background:rgba(18,24,34,0.44);color:#9fb6d1;line-height:1.9;text-align:center;}
 .submgr-empty-ad{display:block;margin-top:10px;padding:12px 14px;border-radius:5px;background:linear-gradient(135deg,rgba(255,140,0,0.22),rgba(255,62,62,0.2));border:1px solid rgba(255,140,0,0.35);color:#ffd166 !important;font-weight:700;line-height:1.8;text-decoration:none;box-shadow:0 12px 26px rgba(255,94,0,0.12);}
 .submgr-empty-ad strong{color:#ff7b00;}
+.nodemach-promo-row th{padding:8px 6px !important;background:transparent !important;text-align:left !important;font-weight:normal !important;border-top:none !important;}
+.nodemach-promo-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:11px 14px;border-radius:7px;background:linear-gradient(135deg,rgba(255,140,0,0.22),rgba(255,62,62,0.19));border:1px solid rgba(255,152,0,0.45);color:#ffd166 !important;line-height:1.65;box-shadow:0 10px 24px rgba(255,94,0,0.14);text-align:left;}
+.nodemach-promo-card.is-uri{margin-top:12px;}
+.nodemach-promo-main{flex:1 1 320px;min-width:0;}
+.nodemach-promo-title{font-size:13px;font-weight:700;color:#ffd166;line-height:1.55;}
+.nodemach-promo-title strong{color:#ff8a1f;}
+.nodemach-promo-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:linear-gradient(135deg,#ff7b00,#ff3e3e);color:#fff;font-size:11px;font-weight:700;vertical-align:middle;}
+.nodemach-promo-sub{margin-top:3px;font-size:12px;color:#ffe6b3;opacity:.94;line-height:1.55;}
+.nodemach-promo-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto;}
+.nodemach-promo-btn{display:inline-flex;align-items:center;justify-content:center;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none !important;white-space:nowrap;transition:transform .16s ease,box-shadow .16s ease,background .16s ease;}
+.nodemach-promo-btn:hover{transform:translateY(-1px);}
+.nodemach-promo-btn.primary{background:linear-gradient(135deg,#ff8c00,#ff4d4f);color:#fff !important;box-shadow:0 6px 16px rgba(255,94,0,0.28);}
+.nodemach-promo-btn.secondary{background:rgba(255,255,255,0.1);border:1px solid rgba(255,209,102,0.42);color:#ffd166 !important;}
+.nodemach-promo-btn.secondary:hover{background:rgba(255,209,102,0.18);color:#fff !important;}
 .node-card-shell{width:750px;overflow:hidden;}
 .node-card-sections{display:flex;flex-direction:column;gap:10px;padding:12px 10px 4px 2px;box-sizing:border-box;}
 .node-card-sections::-webkit-scrollbar{width:8px;height:8px;}
@@ -326,6 +340,7 @@ body.node-card-drag-active .node-card:not(.is-card-dragging):hover{transform:non
 .chain-preview-box .chain-warn{margin-top:4px;color:#fbbf24;}
 .chain-preview-box .chain-err{margin-top:4px;color:#f87171;}
 .node-card-latency{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:42px;max-width:58px;margin-left:0px;padding:3.5px 5px;border-radius:999px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.06);font-size:11px;line-height:1;}
+.node-card-latency.is-chain-broken{max-width:74px;white-space:nowrap;border-color:rgba(239,68,68,0.45);background:rgba(239,68,68,0.14);}
 .node-card-latency.latency_btn{cursor:pointer;transition:border-color .16s ease,background .16s ease,box-shadow .16s ease;}
 .node-card-latency.latency_btn:hover{border-color:rgba(70,160,255,0.32);background:rgba(70,160,255,0.09);box-shadow:0 0 0 1px rgba(70,160,255,0.08);}
 .node-card-latency-icon{width:11px;height:11px;flex:0 0 11px;opacity:.88;pointer-events:none;}
@@ -2156,7 +2171,7 @@ var Socks5Form = (function() {
 		}
 	}
 	function tryDecodeBase64Creds(raw) {
-		var s = String(raw || "").trim();
+		var s = safeDecodeUriPart(String(raw || "").trim());
 		if (!s || s.indexOf(":") >= 0 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(s)) return null;
 		try {
 			var norm = s.replace(/-/g, "+").replace(/_/g, "/");
@@ -2219,7 +2234,14 @@ var Socks5Form = (function() {
 						user = safeDecodeUriPart(authRaw.substring(0, c2));
 						pass = safeDecodeUriPart(authRaw.substring(c2 + 1));
 					} else {
-						user = safeDecodeUriPart(authRaw);
+						var authUnquoted = safeDecodeUriPart(authRaw);
+						var c3 = authUnquoted.indexOf(":");
+						if (c3 >= 0) {
+							user = authUnquoted.substring(0, c3);
+							pass = authUnquoted.substring(c3 + 1);
+						} else {
+							user = authUnquoted;
+						}
 					}
 				}
 			} else {
@@ -2928,6 +2950,7 @@ var ChainHelper = {
 		var landingId = this.resolveTargetId(c["chain_landing_id"], c["chain_landing_identity"]);
 		var relay = relayId ? confs[relayId] : null;
 		var landing = landingId ? confs[landingId] : null;
+		if (!relay && !landing) return {relayId: "", landingId: "", relay: null, landing: null, valid: false, brokenReason: "前置与落地节点均已失效"};
 		if (!relay) return {relayId: "", landingId: landingId, relay: null, landing: landing, valid: false, brokenReason: "前置节点已失效"};
 		if (!landing) return {relayId: relayId, landingId: "", relay: relay, landing: null, valid: false, brokenReason: "落地节点已失效"};
 		if (!this.isRelaySupported(relayId)) return {relayId: relayId, landingId: landingId, relay: relay, landing: landing, valid: false, brokenReason: "前置节点协议不支持"};
@@ -2983,11 +3006,14 @@ var ChainHelper = {
 				var item = buckets[b].items[j];
 				var disableReason = this.getDisableReason(item.id, otherId);
 				var proto = typeof get_node_display_type_label == "function" ? get_node_display_type_label(item.conf, {includeMigration: false}) : "";
-				var label = "【" + proto + "】" + (item.conf["name"] || ("节点" + item.id));
-				if (disableReason) {
-					label += "（" + disableReason + "）";
+				var baseLabel = "【" + proto + "】" + (item.conf["name"] || ("节点" + item.id));
+				var tailLabel = disableReason ? ("（" + disableReason + "）") : "";
+				var latSuffix = typeof get_node_option_latency_suffix == "function" ? get_node_option_latency_suffix(item.id) : "";
+				var opt = $("<option>", {value: item.id, text: baseLabel + latSuffix + tailLabel});
+				opt.attr("data-base-label", baseLabel);
+				if (tailLabel) {
+					opt.attr("data-tail-label", tailLabel);
 				}
-				var opt = $("<option>", {value: item.id, text: label});
 				if (disableReason) {
 					opt.prop("disabled", true);
 					opt.css("color", "#777");
@@ -3203,8 +3229,34 @@ function check_shunt_protocol_quotas(rules, mainNodeId, fallbackNodeId, silent) 
 	}
 	return true;
 }
+function get_chain_broken_message(nodeId) {
+	var c = confs[nodeId];
+	if (!c || String(c["type"] || "") != "10" || typeof ChainHelper == "undefined") {
+		return "";
+	}
+	var p = ChainHelper.resolveChainPair(c);
+	if (p.valid) {
+		return "";
+	}
+	if (!p.relay && !p.landing) {
+		return "该链式节点的前置/中转节点和出口/落地节点均已经被删除，请编辑该节点添加正确的前置和出口/落地节点！";
+	}
+	if (!p.relay) {
+		return "该链式节点的前置/中转节点已经被删除，请编辑该节点添加正确的前置/中转节点！";
+	}
+	if (!p.landing) {
+		return "该链式节点的出口/落地节点已经被删除，请编辑该节点添加正确的出口/落地节点！";
+	}
+	return "该链式节点当前不可用（" + (p.brokenReason || "配置无效") + "），请编辑该节点修改前置或出口/落地节点！";
+}
 function get_shunt_node_block_message(nodeId) {
 	var c = confs[nodeId] || {};
+	if (String(c["type"] || "") == "10") {
+		var chainMsg = get_chain_broken_message(nodeId);
+		if (chainMsg) {
+			return chainMsg;
+		}
+	}
 	var typeLabel = get_node_display_type_label(c, {includeMigration: false}) || "该";
 	if (String(c["type"] || "") == "0" && String(c["ss_obfs"] || "0") == "tls") {
 		return "SS[tls obfs]协议节点暂不支持xray分流，请选择SS无obfs/http obfs节点或者使用其它分流模式！";
@@ -3578,7 +3630,7 @@ function get_shunt_preset_group(item) {
 	if (id == "networktest" || id == "connectivity-check" || id == "trackerslist") {
 		return "网络与工具";
 	}
-	if (id == "media" || id == "youtube" || id == "netflix" || id == "disney" || id == "max" || id == "primevideo" || id == "appletv" || id == "spotify" || id == "tiktok" || id == "bilibili" || id == "bahamut" || id == "games") {
+	if (id == "media" || id == "youtube" || id == "netflix" || id == "disney" || id == "max" || id == "primevideo" || id == "appletv" || id == "spotify" || id == "tiktok" || id == "bilibili" || id == "bahamut" || id == "games" || id == "pubg") {
 		return "流媒体与娱乐";
 	}
 	return "代理与平台";
@@ -3612,6 +3664,7 @@ function get_shunt_preset_icon(item) {
 	if (id == "bilibili") return "📼";
 	if (id == "bahamut") return "🐉";
 	if (id == "games") return "🎮";
+	if (id == "pubg") return "🎯";
 	if (id == "networktest") return "📈";
 	if (id == "connectivity-check") return "🧭";
 	if (id == "trackerslist") return "🧲";
@@ -4015,7 +4068,8 @@ function render_shunt_target_select(selectedId, includeEmpty, elementId, extraAt
 		if (String(nodes[i].id) == selectedValue) {
 			hasSelected = true;
 		}
-		html += '<option value="' + nodes[i].id + '"' + (String(nodes[i].id) == selectedValue ? ' selected' : '') + '>' + htmlEscape(nodes[i].label) + '</option>';
+		var optLatSuffix = typeof get_node_option_latency_suffix == "function" ? get_node_option_latency_suffix(nodes[i].id) : "";
+		html += '<option value="' + nodes[i].id + '" data-base-label="' + htmlEscape(nodes[i].label) + '"' + (String(nodes[i].id) == selectedValue ? ' selected' : '') + '>' + htmlEscape(nodes[i].label + optLatSuffix) + '</option>';
 	}
 	if (selectedValue && !hasSelected && !is_shunt_direct_target(selectedValue) && !is_shunt_reject_target(selectedValue)) {
 		html = '<option value="' + htmlEscape(selectedValue) + '" selected>' + htmlEscape(get_shunt_target_node_label(selectedValue)) + '（不可用）</option>' + html;
@@ -4086,6 +4140,70 @@ function render_shunt_ingress_select(selectedValue, elementId, extraAttr) {
 		html = '<select id="' + elementId + '" style="width:100%;max-width:100%;box-sizing:border-box;margin:0;" class="input_option"' + (extraAttr ? (' ' + extraAttr) : '') + '>' + html + '</select>';
 	}
 	return html;
+}
+function get_node_option_latency_suffix(nodeId) {
+	nodeId = String(nodeId || "");
+	if (!nodeId || is_shunt_direct_target(nodeId) || is_shunt_reject_target(nodeId)) {
+		return "";
+	}
+	var c = confs && confs[nodeId];
+	if (c && typeof get_chain_broken_badge_info == "function") {
+		var bInfo = get_chain_broken_badge_info(c);
+		if (bInfo && bInfo.shortLabel) {
+			return " [" + bInfo.shortLabel + "]";
+		}
+	}
+	if (typeof is_latency_feature_enabled == "function" && !is_latency_feature_enabled()) {
+		return "";
+	}
+	var raw = typeof get_shunt_node_latency == "function" ? get_shunt_node_latency(nodeId) : "";
+	if (!raw && c && typeof is_pure_socks5_node == "function" && is_pure_socks5_node(c)) {
+		return " [不直测]";
+	}
+	if (!raw) {
+		return "";
+	}
+	if (typeof is_latency_transient_state == "function" && is_latency_transient_state(raw)) {
+		return "";
+	}
+	if (/^(waiting|loading|booting|queued|testing|warming|stopped|canceled)(\.\.\.)?$/i.test(raw)) {
+		return "";
+	}
+	return " [" + raw + "]";
+}
+function sync_all_node_select_latencies(changedIdMap) {
+	var selectIds = [
+		"ssconf_basic_node",
+		"ss_failover_s4_3",
+		"ss_basic_chain_relay_id",
+		"ss_basic_chain_landing_id",
+		"ss_node_table_chain_relay_id",
+		"ss_node_table_chain_landing_id",
+		"shunt_default_target",
+		"shunt_rule_target"
+	];
+	for (var i = 0; i < selectIds.length; i++) {
+		var sel = E(selectIds[i]);
+		if (!sel || !sel.options) {
+			continue;
+		}
+		for (var j = 0; j < sel.options.length; j++) {
+			var opt = sel.options[j];
+			var baseLabel = opt.getAttribute("data-base-label");
+			if (baseLabel === null) {
+				continue;
+			}
+			var nid = String(opt.value || "");
+			if (!nid || (changedIdMap && !changedIdMap[nid])) {
+				continue;
+			}
+			var tailLabel = opt.getAttribute("data-tail-label") || "";
+			var nextText = baseLabel + get_node_option_latency_suffix(nid) + tailLabel;
+			if (opt.textContent !== nextText) {
+				opt.textContent = nextText;
+			}
+		}
+	}
 }
 function get_shunt_node_latency(nodeId) {
 	if (!nodeId || is_shunt_direct_target(nodeId) || is_shunt_reject_target(nodeId)) {
@@ -5258,13 +5376,16 @@ function get_node_persistent_mode(nodeId) {
 	} else if (typeof db_ss["ssconf_basic_mode_" + nodeId] != "undefined") {
 		mode = String(db_ss["ssconf_basic_mode_" + nodeId] || "");
 	}
-	if (mode && mode != "7") {
+	if (mode) {
+		if (mode == "7" && nodeId && !is_shunt_supported_node(nodeId)) {
+			return "2";
+		}
 		return mode;
 	}
 	if ((E("ss_basic_mode") && String(E("ss_basic_mode").value || "") == "7") || String(db_ss["ss_basic_mode"] || "") == "7") {
-		return "2";
+		return (nodeId && !is_shunt_supported_node(nodeId)) ? "2" : "7";
 	}
-	return mode || "1";
+	return "1";
 }
 function get_node_type_title_tag(c) {
 	if (!c || typeof c["type"] == "undefined") {
@@ -6860,6 +6981,25 @@ function adjust_subscription_manager_layer_height() {
 		+ 4
 	);
 }
+var NODEMACH_PROMO_URL = "https://www.nodemach.com/welcome?vcd=f98ee311";
+var NODEMACH_TUTORIAL_URL = "https://github.com/hq450/fancyss/blob/3.0/doc/residential_ip_chain_on_fancyss.md";
+function render_nodemach_promo_html(scene) {
+	var cls = scene == "uri" ? "nodemach-promo-card is-uri" : "nodemach-promo-card";
+	var titleText = scene == "uri"
+		? '🏠 需要纯净美国真实住宅宽带 IP？试试 <strong>NodeMach</strong> 静态家宽 SOCKS5！<span class="nodemach-promo-badge">fancyss 专属终身 95 折</span>'
+		: '🏠 链式代理 / SOCKS5 纯净住宅出口推荐：<strong>NodeMach</strong>（原 VIRCS）美国真实家宽 IP！<span class="nodemach-promo-badge">终身 95 折</span>';
+	var subText = '✨ fancyss 专属邀请注册即享终身 95 折｜原生 ISP 住宅宽带，一键导入 SOCKS5，解锁 ChatGPT / Claude / TikTok / 流媒体';
+	return '<div class="' + cls + '">' +
+		'<div class="nodemach-promo-main">' +
+			'<div class="nodemach-promo-title">' + titleText + '</div>' +
+			'<div class="nodemach-promo-sub">' + subText + '</div>' +
+		'</div>' +
+		'<div class="nodemach-promo-actions">' +
+			'<a class="nodemach-promo-btn primary" target="_blank" rel="noopener noreferrer" href="' + NODEMACH_PROMO_URL + '">🚀 立即获取（95折）</a>' +
+			'<a class="nodemach-promo-btn secondary" target="_blank" rel="noopener noreferrer" href="' + NODEMACH_TUTORIAL_URL + '">📖 配置教程</a>' +
+		'</div>' +
+	'</div>';
+}
 function render_subscription_manager_body() {
 	var html = '<div class="submgr-shell">';
 	html += '<div class="submgr-tabs">';
@@ -6870,6 +7010,7 @@ function render_subscription_manager_body() {
 	if (subscribeManagerActiveTab == "uri") {
 		html += '<div class="submgr-toolbar"><div class="submgr-toolbar-note">粘贴分享链接、完整 XDRIVE 客户端 JSON，或选择 JSON 文件。此处保存为本地节点。</div></div>';
 		html += '<div class="submgr-uri-box"><textarea id="submgr_uri_input" placeholder="粘贴 XDRIVE JSON 或填入 ss://、ssr://、vmess://、vless://、trojan://、hy2://、hysteria2://、tuic://、naive+https://、naive+quic://、anytls://、socks5://、socks:// 等链接，支持多行。"></textarea><label>选择 JSON 文件 <input type="file" accept=".json,application/json" onchange="readXdriveImportFile(this)"></label></div>';
+		html += render_nodemach_promo_html("uri");
 	} else if (subscribeManagerActiveTab == "file") {
 		html += '<div class="submgr-toolbar-note">从 Clash / Mihomo 的 proxies 导入本地节点，重复项跳过。YAML 支持 SS、Trojan、AnyTLS，文本文件支持分享链接。</div>';
 		html += '<label class="submgr-file-drop" ondragover="event.preventDefault();this.classList.add(\'is-over\')" ondragleave="this.classList.remove(\'is-over\')" ondrop="event.preventDefault();this.classList.remove(\'is-over\');select_subscription_file(event.dataTransfer.files)">';
@@ -8095,6 +8236,14 @@ function ss_node_sel() {
 		show_shunt_node_block_layer(node_sel);
 		rollback_shunt_node_selection(prevNodeId);
 	}
+	if (E("ss_basic_mode")) {
+		$("#ss_basic_mode").data("prev-mode", String(E("ss_basic_mode").value || ""));
+		if (E("ACL_table")) {
+			sync_acl_default_mode_follow_option();
+			sync_acl_port_state("ss_acl_default_ports", E("ss_acl_default_mode") ? $('#ss_acl_default_mode').val() : "follow");
+			update_acl_udp_quic_label_pair("ss_acl_default_udp", "ss_acl_default_quic");
+		}
+	}
 }
 function refresh_options() {
 	if (node_max == 0) return false;
@@ -8109,7 +8258,12 @@ function refresh_options() {
 		var field = orderedNodes[i];
 		var c = confs[field];
 		if (!c) continue;
-		option3.append('<option value="' + field + '">' + c["name"] + '</option>');
+		var latSuffix = typeof get_node_option_latency_suffix == "function" ? get_node_option_latency_suffix(field) : "";
+		var failoverBase = String(c["name"] || "");
+		option3.append($("<option>", {
+			value: field,
+			text: failoverBase + latSuffix
+		}).attr("data-base-label", failoverBase));
 		var real_group = get_node_display_group_label(field, c);
 		var group_tag = real_group ? (real_group + " - ") : "";
 
@@ -8118,10 +8272,11 @@ function refresh_options() {
 		if (c.type == "7") allowType = true;																				//fancyss-full
 		if (allowType) {
 			var typeLabel = get_node_display_type_label(c, {includeMigration: false}) || "节点";
+			var mainBase = "【" + typeLabel + "】" + group_tag + c.name;
 			option0.append($("<option>", {
 				value: field,
-				text: "【" + typeLabel + "】" + group_tag + c.name
-			}));
+				text: mainBase + latSuffix
+			}).attr("data-base-label", mainBase));
 		}
 	}
 	option0.val(get_saved_current_node_id() || get_first_node_id());
@@ -8162,6 +8317,10 @@ function save(_chainValidated) {
 		}
 	}
 	var node_type = get_node_type(node_sel);
+	if (node_type == "10" && !saveMainPanelNode && get_chain_broken_message(node_sel)) {
+		show_shunt_node_block_layer(node_sel);
+		return false;
+	}
 	if (E("ss_basic_mode") && E("ss_basic_mode").value == "7") {
 		if (node_sel && !is_shunt_supported_node(node_sel)) {
 			show_shunt_node_block_layer(node_sel);
@@ -9298,8 +9457,57 @@ function updateXrayFormWarnings(prefix) {
 		$("#"+prefix+"_"+kind+"_migration").text(xrayFormWarning(prefix, kind));
 	});
 }
-function applyNodeVisibility() {
+function is_node_table_shunt_supported(flag) {
+	var targetFlag = flag || save_flag;
+	if (targetFlag == "naive") {
+		return false;
+	}
+	if (targetFlag == "tuic" && String(PKG_TYPE || "full").toLowerCase() == "lite") {
+		return false;
+	}
+	if (targetFlag == "shadowsocks" && getFieldValue("ss_node_table_ss_obfs") == "tls") {
+		return false;
+	}
+	return true;
+}
+function get_node_table_shunt_block_message(flag) {
+	var targetFlag = flag || save_flag;
+	if (targetFlag == "naive") {
+		return "Naïve协议节点暂不支持xray分流，请选择其它使用模式！";
+	}
+	if (targetFlag == "tuic") {
+		return "TUIC协议节点暂不支持xray分流，请选择其它使用模式！";
+	}
+	if (targetFlag == "shadowsocks" && getFieldValue("ss_node_table_ss_obfs") == "tls") {
+		return "SS[tls obfs]协议节点暂不支持xray分流，请选择SS无obfs/http obfs或者使用其它使用模式！";
+	}
+	return "当前协议节点暂不支持xray分流，请选择其它使用模式！";
+}
+function sync_node_table_mode_options(changedEl) {
+	var modeEl = E("ss_node_table_mode");
+	if (!modeEl) {
+		return;
+	}
+	if (changedEl && changedEl.id == "ss_node_table_mode") {
+		modeEl.removeAttribute("data-auto-fallback-shunt");
+	}
+	var supported = is_node_table_shunt_supported();
+	for (var i = 0; i < modeEl.options.length; i++) {
+		if (String(modeEl.options[i].value) == "7") {
+			modeEl.options[i].disabled = !supported;
+		}
+	}
+	if (!supported && String(modeEl.value || "") == "7") {
+		modeEl.value = "2";
+		modeEl.setAttribute("data-auto-fallback-shunt", "1");
+	} else if (supported && modeEl.getAttribute("data-auto-fallback-shunt") == "1") {
+		modeEl.value = "7";
+		modeEl.removeAttribute("data-auto-fallback-shunt");
+	}
+}
+function applyNodeVisibility(changedEl) {
 	updateXrayFormWarnings("ss_node_table");
+	sync_node_table_mode_options(changedEl);
 	var ctx = getNodeCtx();
 	if (!ctx) return;
 	applyVisibility("#table_add_nodes", ctx);
@@ -9551,7 +9759,7 @@ function verifyFields(r) {
 	}else{
 		$("#ss_basic_xray_network_path_tr > th > a").html("* 路径 (path)");
 	}
-	applyNodeVisibility();
+	applyNodeVisibility(r);
 	// 插件重启功能
 	var Ti = E("ss_reboot_check").value;
 	var In = E("ss_basic_inter_pre").value;
@@ -9936,7 +10144,19 @@ function tabclickhandler(_type) {
 	return save_flag;
 }
 
+var add_node_submitting = false;
+function set_add_node_submitting(busy) {
+	add_node_submitting = !!busy;
+	var btn = E("add_node");
+	if (btn) {
+		btn.disabled = add_node_submitting;
+		btn.value = add_node_submitting ? "添加中..." : "添加";
+	}
+}
 function add_ss_node_conf(flag, _chainValidated) {
+	if (add_node_submitting && _chainValidated !== true) {
+		return false;
+	}
 	var ns = {};
 	var p = "ssconf_basic";
 	var node_id = get_next_node_id();
@@ -9948,8 +10168,10 @@ function add_ss_node_conf(flag, _chainValidated) {
 			$('#ss_node_table_name').val(((confs[rId]["name"] || "") + " → " + (confs[lId]["name"] || "")).slice(0, 64));
 		}
 		if (_chainValidated !== true) {
+			set_add_node_submitting(true);
 			ChainHelper.validateRemote(rId, lId, function(ok, msg) {
 				if (!ok) {
+					set_add_node_submitting(false);
 					alert(msg);
 					return;
 				}
@@ -9959,7 +10181,13 @@ function add_ss_node_conf(flag, _chainValidated) {
 		}
 	}
 	if(!$.trim($('#ss_node_table_name').val())){
+		set_add_node_submitting(false);
 		alert("节点名不能为空！！");
+		return false;
+	}
+	if ($.trim($("#ss_node_table_mode").val()) == "7" && !is_node_table_shunt_supported(flag)) {
+		set_add_node_submitting(false);
+		alert(get_node_table_shunt_block_message(flag));
 		return false;
 	}
 	if (flag == 'shadowsocks') {
@@ -10130,9 +10358,13 @@ function add_ss_node_conf(flag, _chainValidated) {
 		node_max = parseInt(node_id, 10);
 	}
 	//push data to add new node
+	var addedNodeName = $.trim($("#ss_node_table_name").val() || "");
+	var addedNodeId = String(node_id);
+	var continueAdd = !!(E("continue_add_box") && E("continue_add_box").checked);
 	var filtered_ns = compfilter(get_compare_store(), ns);
 	var id = parseInt(Math.random() * 100000000);
 	var postData = build_schema2_postsave_request(id, filtered_ns) || {"id": id, "method": "dummy_script.sh", "params":[], "fields": filtered_ns };
+	set_add_node_submitting(true);
 	$.ajax({
 		type: "POST",
 		cache:false,
@@ -10140,16 +10372,17 @@ function add_ss_node_conf(flag, _chainValidated) {
 		data: JSON.stringify(postData),
 		dataType: "json",
 		success: function(response) {
+			set_add_node_submitting(false);
 			schedule_schema2_node_direct_refresh();
 			schedule_schema2_webtest_warm();
-			refresh_table();
 			E("ss_node_table_server").value = "";
-			if ((E("continue_add_box").checked) == false) {
+			var tipName = addedNodeName ? ("节点「" + escape_acl_html(addedNodeName) + "」") : "节点";
+			if (!continueAdd) {
 				E("ss_node_table_name").value = "";
 				E("ss_node_table_port").value = "";
 				E("ss_node_table_password").value = "";
 				E("ss_node_table_method").value = "aes-256-cfb";
-				E("ss_node_table_mode").value = "2";
+				E("ss_node_table_mode").value = "7";
 				E("ss_node_table_ss_obfs").value = "0"
 				E("ss_node_table_ss_obfs_host").value = "";
 				E("ss_node_table_rss_protocol").value = "origin";
@@ -10181,6 +10414,28 @@ function add_ss_node_conf(flag, _chainValidated) {
 				E("ss_node_table_tuic_json").value = "";		//fancyss-full
 				Socks5Form.reset("ss_node_table");
 				cancel_add_node();
+				if (E("tablet_1") && $("#tablet_1").is(":hidden") && E("show_btn1")) {
+					$("#show_btn1").trigger("click");
+				}
+				refresh_table(function() {
+					scroll_current_node_into_view(addedNodeId);
+				});
+				if (typeof layer != "undefined" && layer.msg) {
+					layer.msg(tipName + "添加成功！", { icon: 1, shade: [0.15, "#000"], time: 1800 });
+				}
+			} else {
+				refresh_table();
+				if (typeof layer != "undefined" && layer.msg) {
+					layer.msg(tipName + "添加成功，可继续添加", { icon: 1, time: 1600 });
+				}
+			}
+		},
+		error: function() {
+			set_add_node_submitting(false);
+			if (typeof layer != "undefined" && layer.msg) {
+				layer.msg("添加节点失败，请重试", { icon: 2, time: 2200 });
+			} else {
+				alert("添加节点失败，请重试");
 			}
 		}
 	});
@@ -10647,6 +10902,9 @@ function edit_conf_table(o) {
 	for (var i = 0; i < params1_input.length; i++) {
 		set_node_table_field_value(c, params1_input[i]);
 	}
+	if (E("ss_node_table_mode")) {
+		E("ss_node_table_mode").removeAttribute("data-auto-fallback-shunt");
+	}
 	XdriveForm.load("ss_node_table");
 	if (typeof XrayJson !== "undefined" && XrayJson && XrayJson.syncHy2FinalMaskButton) XrayJson.syncHy2FinalMaskButton("ss_node_table");
 	E("cancel_Btn").style.display = "";
@@ -10818,6 +11076,10 @@ function edit_ss_node_conf(flag, _chainValidated) {
 			}
 			edit_ss_node_conf(flag, true);
 		});
+		return false;
+	}
+	if ($.trim($("#ss_node_table_mode").val()) == "7" && !is_node_table_shunt_supported(flag)) {
+		alert(get_node_table_shunt_block_message(flag));
 		return false;
 	}
 	if (flag == 'shadowsocks') {
@@ -11013,7 +11275,7 @@ function edit_ss_node_conf(flag, _chainValidated) {
 			E("ss_node_table_server").value = "";
 			E("ss_node_table_password").value = "";
 			E("ss_node_table_method").value = "aes-256-cfb";
-			E("ss_node_table_mode").value = "2";
+			E("ss_node_table_mode").value = "7";
 			E("ss_node_table_ss_obfs").value = "0"
 			E("ss_node_table_ss_obfs_host").value = "";
 			E("ss_node_table_rss_protocol").value = "origin";
@@ -12268,6 +12530,10 @@ function select_node_card(nodeId) {
 	if (!nodeId) {
 		return false;
 	}
+	if (get_chain_broken_message(nodeId)) {
+		show_shunt_node_block_layer(nodeId);
+		return false;
+	}
 	E("ssconf_basic_node").value = nodeId;
 	ss_node_sel();
 	select_default_node(2, {scroll: false});
@@ -12350,6 +12616,7 @@ function render_node_cards_html(nodeH, noserver, hasLatency) {
 					var typeLabel = get_node_display_type_label(c);
 					var typeClass = get_node_card_protocol_class(c);
 					var isPureSocks = is_pure_socks_node_conf(c);
+					var chainBrokenInfo = get_chain_broken_badge_info(c);
 					html += '<div class="node-card' + (isCurrent ? ' is-current' : '') + '" id="node_' + c["node"] + '" onclick="select_node_card(\'' + c["node"] + '\')">';
 					html += '<a href="javascript:void(0);" class="node-card-delete" id="td_node_' + c["node"] + '" onclick="event.stopPropagation();remove_conf_table(this);return false;" title="删除节点">&times;</a>';
 					html += '<div class="node-card-head">';
@@ -12362,7 +12629,10 @@ function render_node_cards_html(nodeH, noserver, hasLatency) {
 						html += '<div class="node-card-subrow">';
 						html += '<span class="node-card-type ' + typeClass + (isCurrent ? ' current' : '') + '">' + htmlEscape(typeLabel) + '</span>';
 							if (hasLatency) {
-								if (isPureSocks) {
+								if (chainBrokenInfo) {
+									html += '<div id="ss_node_lt_' + c["node"] + '" class="latency node-card-latency latency_btn is-chain-broken" data-node="' + c["node"] + '" title="' + htmlEscape(chainBrokenInfo.tip) + '" onclick="event.stopPropagation();test_latency_single(' + c["node"] + ');return false;">';
+									html += '<span class="latency_val">' + render_chain_broken_latency_html(chainBrokenInfo) + '</span></div>';
+								} else if (isPureSocks) {
 									html += '<div id="ss_node_lt_' + c["node"] + '" class="latency node-card-latency latency_btn" data-node="' + c["node"] + '" title="纯 SOCKS5 节点不建议直连测速，请配置为链式代理后测速" onclick="event.stopPropagation();test_latency_single(' + c["node"] + ');return false;">';
 									html += '<span class="latency_val"><span style="color:#94a3b8;">不直测</span></span></div>';
 								} else {
@@ -12594,13 +12864,17 @@ function refresh_html() {
 		html += '<td style="width:' + width[4] + ';white-space:nowrap;">' + htmlEscape(get_node_display_type_label(c)) + '</td>';
 		//webtest
 		var isPureSocksRow = is_pure_socks_node_conf(c);
+		var chainBrokenRow = get_chain_broken_badge_info(c);
 		if(hasLatency){
-			html += '<td style="width:' + width[5] + ';overflow:hidden;text-overflow:clip;" id="ss_node_lt_' + c["node"] + '" class="latency"><span class="latency_val">' + (isPureSocksRow ? '<span style="color:#94a3b8;" title="纯 SOCKS5 节点不建议直连测速，请配置为链式代理后测速">不直测</span>' : '') + '</span></td>';
+			var initLatencyHtml = chainBrokenRow ? render_chain_broken_latency_html(chainBrokenRow) : (isPureSocksRow ? '<span style="color:#94a3b8;" title="纯 SOCKS5 节点不建议直连测速，请配置为链式代理后测速">不直测</span>' : '');
+			html += '<td style="width:' + width[5] + ';overflow:hidden;text-overflow:clip;" id="ss_node_lt_' + c["node"] + '" class="latency"><span class="latency_val">' + initLatencyHtml + '</span></td>';
 		}
 		//节点操作
 		html += '<td style="width:' + width[6] + ';white-space:nowrap;">'
 		if(hasLatency){
-			if (isPureSocksRow) {
+			if (chainBrokenRow) {
+				html += '<img src="/res/speed.png" class="latency_btn" data-node="' + c["node"] + '" style="width:22px;height:22px;cursor:not-allowed;opacity:0.4;vertical-align:middle;margin:-2px 0px 0px 0px;" title="' + htmlEscape(chainBrokenRow.tip) + '" onclick="test_latency_single(' + c["node"] + ');return false;" />'
+			} else if (isPureSocksRow) {
 				html += '<img src="/res/speed.png" class="latency_btn" data-node="' + c["node"] + '" style="width:22px;height:22px;cursor:not-allowed;opacity:0.4;vertical-align:middle;margin:-2px 0px 0px 0px;" title="纯 SOCKS5 节点不建议直连测速，请配置为链式代理后测速" onclick="test_latency_single(' + c["node"] + ');return false;" />'
 			} else {
 				html += '<img src="/res/speed.png" class="latency_btn" data-node="' + c["node"] + '" style="width:22px;height:22px;cursor:pointer;vertical-align:middle;margin:-2px 0px 0px 0px;" title="点击后将测试此节点的web落地延迟！" onmouseover="this.src=\'/res/speed_blue.png\';" onmouseout="this.src=\'/res/speed.png\';" onclick="test_latency_single(' + c["node"] + ');return false;" />'
@@ -12960,6 +13234,10 @@ function apply_this_ss_node(rowdata) {
 	var enable_id = enable_id.split("_")[3];
 	var $activateItem = $(rowdata);
 	var flag = $activateItem.hasClass("activate_icon") ? "disconnect" : "connect";
+	if (flag != "disconnect" && get_chain_broken_message(enable_id)) {
+		show_shunt_node_block_layer(enable_id);
+		return false;
+	}
 	$(".activate_icon").addClass("deactivate_icon");
 	$(".activate_icon").removeClass("activate_icon");
 	if(flag == "disconnect") {
@@ -13953,9 +14231,47 @@ function is_pure_socks_node_conf(c){
 	var p = String(c["protoc"] || c["xray_prot"] || "").toLowerCase();
 	return p === "socks" || p === "socks5";
 }
+function get_chain_broken_info_by_state(state, reason) {
+	if (state == "broken_both") {
+		return { state: "broken_both", shortText: "⚠️缺双端", tip: "该链式节点的前置/中转节点和出口/落地节点均已经被删除，已跳过测速；请编辑该节点修复" };
+	}
+	if (state == "broken_relay") {
+		return { state: "broken_relay", shortText: "⚠️缺入口", tip: "该链式节点的前置/中转节点已经被删除，已跳过测速；请编辑该节点修复" };
+	}
+	if (state == "broken_landing") {
+		return { state: "broken_landing", shortText: "⚠️缺出口", tip: "该链式节点的出口/落地节点已经被删除，已跳过测速；请编辑该节点修复" };
+	}
+	if (state == "broken_chain") {
+		return { state: "broken_chain", shortText: "⚠️链失效", tip: "该链式节点当前不可用" + (reason ? ("（" + reason + "）") : "") + "，已跳过测速；请编辑该节点修复" };
+	}
+	return null;
+}
+function get_chain_broken_badge_info(c) {
+	if (!c || String(c["type"] || "") !== "10" || typeof ChainHelper === "undefined") {
+		return null;
+	}
+	var p = ChainHelper.resolveChainPair(c);
+	if (p.valid) {
+		return null;
+	}
+	if (!p.relay && !p.landing) {
+		return get_chain_broken_info_by_state("broken_both");
+	}
+	if (!p.relay) {
+		return get_chain_broken_info_by_state("broken_relay");
+	}
+	if (!p.landing) {
+		return get_chain_broken_info_by_state("broken_landing");
+	}
+	return get_chain_broken_info_by_state("broken_chain", p.brokenReason || "");
+}
+function render_chain_broken_latency_html(info) {
+	if (!info) return "";
+	return '<span style="color:#ff4d4f;font-weight:600;white-space:nowrap;" title="' + htmlEscape(info.tip || "") + '">' + htmlEscape(info.shortText || "⚠️链失效") + '</span>';
+}
 function is_latency_terminal_state(value){
 	value = String(value || "");
-	return $.isNumeric(value) || value == "failed" || value == "timeout" || value == "ns" || value == "skip" || value == "stopped" || value == "canceled";
+	return $.isNumeric(value) || value == "failed" || value == "timeout" || value == "ns" || value == "skip" || value == "broken_relay" || value == "broken_landing" || value == "broken_both" || value == "broken_chain" || value == "stopped" || value == "canceled";
 }
 function update_latency_action_links() {
 	if (!is_latency_feature_enabled()) {
@@ -14260,6 +14576,7 @@ function start_single_latency_ws(node) {
 		$("#dropdown").width(150);
 		refresh_table(function() {
 			update_latency_action_links();
+			sync_all_node_select_latencies();
 		});
 	}
 	function post_latency_test_http(test_flag) {
@@ -14323,6 +14640,7 @@ function clear_latency_cache() {
 		$("#ss_wts_show").html("");
 		$("#dropdown").width(150);
 		update_latency_action_links();
+		sync_all_node_select_latencies();
 	});
 }
 	function enable_latency_feature() {
@@ -14344,6 +14662,11 @@ function test_latency_single(node){
 	if(!is_latency_feature_enabled()) return;
 	if(confs && confs[node] && is_pure_socks_node_conf(confs[node])){
 		layer.msg("纯 SOCKS5 节点为明文协议，不建议直连测速；请将其设为链式代理落地节点后再测速", {time: 3000});
+		return;
+	}
+	var chainBrokenSingle = (confs && confs[node]) ? get_chain_broken_badge_info(confs[node]) : null;
+	if(chainBrokenSingle){
+		layer.msg(chainBrokenSingle.tip, {time: 3000});
 		return;
 	}
 	cancel_schema2_postchange_jobs();
@@ -14730,11 +15053,15 @@ function write_webtest(ps){
 	if (!is_latency_feature_enabled()) {
 		return;
 	}
+	var changedLatencyIds = {};
 	for(var i = 0; i<ps.length; i++){
 		var nu = ps[i][0];
 		var lag = ps[i][1];
 		if(nu != "stop" && nu != "refresh" && !/^[0-9]+$/.test(String(nu || ""))){
 			continue;
+		}
+		if (/^[0-9]+$/.test(String(nu || ""))) {
+			changedLatencyIds[String(nu)] = 1;
 		}
 		if(typeof lag === "string"){
 			lag = lag.replace(/\.{3,}/, "");
@@ -14755,6 +15082,23 @@ function write_webtest(ps){
 		var cellElem = document.getElementById('ss_node_lt_' + nu);
 		var $cell = cellElem ? $(cellElem) : $();
 		var $val = $cell.length ? $cell.find(".latency_val") : null;
+		var liveBrokenChain = (confs && confs[nu]) ? get_chain_broken_badge_info(confs[nu]) : null;
+		if (liveBrokenChain) {
+			if ($cell.length) {
+				$cell.addClass("is-chain-broken").attr("title", liveBrokenChain.tip);
+				$cell.find(".node-card-latency-icon").hide();
+				if ($val && $val.length) {
+					$val.html(render_chain_broken_latency_html(liveBrokenChain));
+				} else {
+					$cell.html(render_chain_broken_latency_html(liveBrokenChain));
+				}
+			}
+			continue;
+		}
+		if ($cell.length && $cell.hasClass("is-chain-broken")) {
+			$cell.removeClass("is-chain-broken");
+			$cell.find(".node-card-latency-icon").show();
+		}
 		if(typeof lag === "string" && is_latency_transient_state(lag)){
 			if($val && $val.length){
 				var curr = $val.text().trim();
@@ -14783,6 +15127,13 @@ function write_webtest(ps){
 				test_result = '<font color="#FF0000">不支持!</font>';
 			}else if(lag == "skip"){
 				test_result = '<span style="color:#94a3b8;" title="纯 SOCKS5 节点不建议直连测速，请配置为链式代理后测速">不直测</span>';
+			}else if(lag == "broken_relay" || lag == "broken_landing" || lag == "broken_both" || lag == "broken_chain"){
+				var bInfo = get_chain_broken_info_by_state(lag);
+				test_result = render_chain_broken_latency_html(bInfo);
+				if ($cell.length && bInfo) {
+					$cell.addClass("is-chain-broken").attr("title", bInfo.tip);
+					$cell.find(".node-card-latency-icon").hide();
+				}
 			}else if(lag == "waiting"){
 				test_result = '<font color="#999999">waiting</font>';
 			}else if(lag == "loading"){
@@ -14813,6 +15164,7 @@ function write_webtest(ps){
 		}
 	}
 	update_shunt_latency_chips();
+	sync_all_node_select_latencies(changedLatencyIds);
 }
 function save_row(action) {
 	var dbus_post = {};
@@ -15054,6 +15406,7 @@ var RULE_SITE_LABELS = {
 	"openai": "OpenAI / ChatGPT",
 	"paypal": "PayPal 跨境支付",
 	"primevideo": "Amazon Prime Video",
+	"pubg": "绝地求生海外服 (PUBG / 手游国际服，建议走代理)",
 	"scholar": "海外学术科研",
 	"social-media": "海外社交平台",
 	"spotify": "Spotify",
@@ -17099,6 +17452,9 @@ function reset_node_form() {
 			}
 		}
 	});
+	if (E("ss_node_table_mode")) {
+		E("ss_node_table_mode").removeAttribute("data-auto-fallback-shunt");
+	}
 	$("#ssTitle").html("SS");
 	if (typeof XrayJson !== "undefined" && XrayJson && XrayJson.syncHy2FinalMaskButton) XrayJson.syncHy2FinalMaskButton("ss_node_table");
 	$("#ssrTitle").html("SSR");
@@ -18257,7 +18613,7 @@ function toggleKeyMask(o, show){
 																<script type="text/javascript">
 																	$('#table_add_nodes').forms([
 																		// common
-																		{ title: '使用模式', id:'ss_node_table_mode', type:'select', func:'v', options:option_modes, style:'width:412px;', value: "2"},
+																		{ title: '使用模式', id:'ss_node_table_mode', type:'select', func:'v', options:option_main_modes, style:'width:412px;', value: "7"},
 																		{ title: '使用json配置', data:{show:'v2ray_on'}, id:'ss_node_table_v2ray_use_json', type:'checkbox', func:'v', help:'27', value:false},
 																		{ title: '使用json配置', data:{show:'xray_on'}, id:'ss_node_table_xray_use_json', type:'checkbox', func:'v', help:'25', value:false},
 																		{ title: '节点别名', id:'ss_node_table_name', type:'text', maxlen:'64', style:'width:400px'},
@@ -18383,6 +18739,7 @@ function toggleKeyMask(o, show){
 																		{ title: '前置节点（中转 / 入口）', data:{show:'chain_on'}, suffix:'<select id="ss_node_table_chain_relay_id" class="input_option" style="width:412px;" onchange="on_chain_select_change(\'ss_node_table\')"></select>' },
 																		{ title: '落地节点（出口 / 目标）', data:{show:'chain_on'}, suffix:'<select id="ss_node_table_chain_landing_id" class="input_option" style="width:412px;" onchange="on_chain_select_change(\'ss_node_table\')"></select>' },
 																		{ title: '链路拓扑预览', data:{show:'chain_on'}, suffix:'<div id="ss_node_table_chain_preview" class="chain-preview-box"></div>' },
+																		{ title: render_nodemach_promo_html('modal'), data:{showAny:'socks5_on chain_on'}, th:'2', class:'nodemach-promo-row' },
 																	]);
 																</script>
 																</table>
@@ -18575,7 +18932,7 @@ function toggleKeyMask(o, show){
 																{ suffix:'<lable>&nbsp;以上有一个条件满足，则&nbsp;</lable>' },
 																{ id:'ss_failover_s4_1', type:'select', style:'width:auto', func:'v', options:fa4_1, value:'2'},
 																{ id:'ss_failover_s4_2', type:'select', style:'width:auto', func:'v', options:fa4_2, value:'2'},
-																{ id:'ss_failover_s4_3', type:'select', style:'width:170px', func:'v', options:[]},
+																{ id:'ss_failover_s4_3', type:'select', style:'width:auto;min-width:170px;max-width:400px;', func:'v', options:[]},
 																{ suffix:'</div>' },
 															]},
 															{ title: '状态检测时间间隔', rid:'interval_settings', multi: [

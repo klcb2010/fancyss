@@ -548,7 +548,7 @@ emit_source() {
 		path=$(printf '%s' "$source_json" | jq -r '.path')
 		normalize_site_plain_suffix < "${REPO_ROOT}/${path}"
 		;;
-	ip:remote_666os_ip)
+	ip:remote_666os_ip|ip:remote_plain_cidr)
 		url=$(printf '%s' "$source_json" | jq -r '.url')
 		fetch_url "$url" "${TMP_DIR}/source.raw" || return 1
 		normalize_ip_plain < "${TMP_DIR}/source.raw"
@@ -599,6 +599,12 @@ build_asset_family() {
 			normalize_site_tokens < "$tmp_file" | sort -u > "${tmp_file}.norm"
 		else
 			normalize_ip_plain < "$tmp_file" | sort -u > "${tmp_file}.norm"
+		fi
+		exclude_file="${TMP_DIR}/${family}.${id}.exclude"
+		printf '%s' "$asset" | jq -r '.exclude[]? // empty' > "$exclude_file"
+		if [ -s "$exclude_file" ]; then
+			awk 'NR==FNR{ex[$0]=1; next} !($0 in ex)' "$exclude_file" "${tmp_file}.norm" > "${tmp_file}.filtered"
+			mv -f "${tmp_file}.filtered" "${tmp_file}.norm"
 		fi
 		[ -s "${tmp_file}.norm" ] || { echo "empty category: $family/$id" >&2; exit 1; }
 		check_category_guard "$family" "$id" "${tmp_file}.norm" || exit 1

@@ -229,25 +229,25 @@ wt_append_hy2_finalmask() {
 		cat >>"${target_file}" <<-EOF
 						"udp": [
 		EOF
-		if [ "${has_hop}" = "1" ]; then
+		if [ "${has_obfs}" = "1" ]; then
 			cat >>"${target_file}" <<-EOF
 						{
-							"type": "udphop",
+							"type": "salamander",
 							"settings": {
-								"mode": "intervalLocal,intervalRemote",
-								"remotePorts": ${hop_ports},
-								"interval": ${interval}
+								"password": "${obfs_pass}"
 							}
 						}
 			EOF
 			need_comma=","
 		fi
-		if [ "${has_obfs}" = "1" ]; then
+		if [ "${has_hop}" = "1" ]; then
 			cat >>"${target_file}" <<-EOF
 						${need_comma}{
-							"type": "salamander",
+							"type": "udphop",
 							"settings": {
-								"password": "${obfs_pass}"
+								"mode": "intervalLocal,intervalRemote",
+								"remotePorts": ${hop_ports},
+								"interval": ${interval}
 							}
 						}
 			EOF
@@ -378,19 +378,9 @@ wt_wrap_user_outbound_json() {
 
 wt_get_server_addr() {
 	local server_host="$1"
-	local server_ip=""
 
 	[ -n "${server_host}" ] || return 1
-	if wt_server_resolv_mode_is_dynamic; then
-		printf '%s' "${server_host}"
-		return 0
-	fi
-	server_ip=$(_get_server_ip "${server_host}")
-	if [ -n "${server_ip}" ]; then
-		printf '%s' "${server_ip}"
-	else
-		printf '%s' "${server_host}"
-	fi
+	printf '%s' "${server_host}"
 }
 
 wt_gen_ss_outbound() {

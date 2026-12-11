@@ -7,7 +7,7 @@ type fss_prepare_jq >/dev/null 2>&1 || . "$KSROOT/scripts/ss_jq.sh"
 [ -f "${KSROOT}/scripts/base.sh" ] && source ${KSROOT}/scripts/base.sh
 . "${FSS_INSTALL_SCRIPTS:-$KSROOT/scripts}/ss_log.sh"
 
-FSS_WEBTEST_CACHE_GEN_REV="20261210_hy2_fm_udphop"
+FSS_WEBTEST_CACHE_GEN_REV="20261211_hy2_udphop_last"
 
 # simple-obfs HTTP requires an Upgrade request even though the payload is a
 # Shadowsocks TCP stream. This is Xray's HTTP header, not a WebSocket transport.
@@ -3026,12 +3026,22 @@ fss_sync_reference_identity_shadows() {
 fss_find_node_id_by_identity() {
 	local identity="$1"
 	local schema=""
+	local node_tool=""
 	local node_id=""
 	local current_identity=""
 
 	[ -n "${identity}" ] || return 1
 	schema=$(fss_detect_storage_schema)
 	if [ "${schema}" = "2" ]; then
+		node_tool="$(fss_pick_node_tool 2>/dev/null || true)"
+		if [ -n "${node_tool}" ]; then
+			node_id="$("${node_tool}" list --format jsonl 2>/dev/null | jq -r --arg identity "${identity}" 'select((.identity // "") == $identity) | .id // empty' 2>/dev/null | sed -n '1p')"
+			if [ -n "${node_id}" ]; then
+				printf '%s' "${node_id}"
+				return 0
+			fi
+			return 1
+		fi
 		node_id=$(
 			dbus list fss_node_ 2>/dev/null | while IFS= read -r line
 			do
@@ -3050,6 +3060,7 @@ fss_find_node_id_by_identity() {
 			printf '%s' "${node_id}"
 			return 0
 		fi
+		return 1
 	fi
 	while IFS= read -r node_id
 	do
@@ -3189,23 +3200,67 @@ fss_extract_xray_like_server_field_from_json_text() {
 	local field="$2"
 
 	printf '%s' "${json_text}" | jq -r --arg field "${field}" '
+		def text($v):
+			if $v == null then ""
+			elif ($v | type) == "string" then $v
+			else ($v | tostring)
+			end;
+		def split_host_port($raw):
+			($raw // "") as $s
+			| if $s == "" then ["", ""]
+			  elif ($s | startswith("[")) then
+				[
+					(try ($s | capture("^\\[(?<host>[^\\]]+)\\](?::.*)?$").host) catch ""),
+					(try ($s | capture("^\\[[^\\]]+\\]:(?<port>.*)$").port) catch "")
+				]
+			  elif ($s | contains(":")) then
+				[
+					($s | sub(":.*$"; "")),
+					(try ($s | capture(":(?<port>[^:]*)$").port) catch "")
+				]
+			  else [$s, ""]
+			  end;
+		def url_host_port($raw):
+			($raw // "") as $s
+			| if ($s | test("^https?://"; "i")) then
+				($s | sub("^https?://"; ""; "i") | sub("[/?#].*$"; "") | sub("^.*@"; "")) as $auth
+				| split_host_port($auth)
+			  else ["", ""]
+			  end;
+		def is_loopback($h):
+			($h == "" or $h == "127.0.0.1" or $h == "::1" or $h == "localhost");
+		def xdrive_primary_host_port($ob):
+			($ob.streamSettings.xdriveSettings // {}) as $xd
+			| [
+				$xd.s3.endpoint,
+				$xd.template.put.url,
+				$xd.template.get.url,
+				$xd.template.delete.url,
+				$xd.template.list.url,
+				$xd.template.auth.tokenUrl
+			  ]
+			| map(select(type == "string" and length > 0) | url_host_port(.))
+			| map(select(.[0] != "" and ((.[0] | contains("{")) | not)))
+			| (.[0] // ["", ""]);
 		(.outbound // (.outbounds[0] // {})) as $ob
 		| ($ob.protocol // "") as $protocol
-		| if ($protocol == "vmess" or $protocol == "vless") then
-			if $field == "host" then
-				($ob.settings.vnext[0].address // "")
-			else
-				(($ob.settings.vnext[0].port // "") | tostring)
-			end
-		elif ($protocol == "socks" or $protocol == "shadowsocks" or $protocol == "trojan") then
-			if $field == "host" then
-				($ob.settings.servers[0].address // "")
-			else
-				(($ob.settings.servers[0].port // "") | tostring)
-			end
-		else
-			""
-		end
+		| (if ($protocol == "vmess" or $protocol == "vless") then
+			[text($ob.settings.vnext[0].address), text($ob.settings.vnext[0].port)] as $hp
+			| if is_loopback($hp[0]) and (($ob.streamSettings.network // "") == "xdrive" or (($ob.streamSettings.xdriveSettings | type) == "object")) then
+				xdrive_primary_host_port($ob) as $xdhp
+				| if $xdhp[0] != "" then [$xdhp[0], (if $xdhp[1] != "" then $xdhp[1] else $hp[1] end)] else $hp end
+			  else $hp
+			  end
+		   elif ($protocol == "socks" or $protocol == "shadowsocks" or $protocol == "trojan") then
+			[text($ob.settings.servers[0].address), text($ob.settings.servers[0].port)]
+		   elif ($protocol == "hysteria") then
+			[text($ob.settings.address), text($ob.settings.port)]
+		   elif ($protocol == "wireguard") then
+			split_host_port(text($ob.settings.peers[0].endpoint))
+		   else
+			["", ""]
+		   end) as $res
+		| if $field == "host" then $res[0] else $res[1] end
 	' 2>/dev/null
 }
 
@@ -3233,6 +3288,43 @@ fss_node_json_server_host_port() {
 			else
 				(try ($raw | fromjson) catch {})
 			end;
+		def split_host_port($raw):
+			($raw // "") as $s
+			| if $s == "" then ["", ""]
+			  elif ($s | startswith("[")) then
+				[
+					(try ($s | capture("^\\[(?<host>[^\\]]+)\\](?::.*)?$").host) catch ""),
+					(try ($s | capture("^\\[[^\\]]+\\]:(?<port>.*)$").port) catch "")
+				]
+			  elif ($s | contains(":")) then
+				[
+					($s | sub(":.*$"; "")),
+					(try ($s | capture(":(?<port>[^:]*)$").port) catch "")
+				]
+			  else [$s, ""]
+			  end;
+		def url_host_port($raw):
+			($raw // "") as $s
+			| if ($s | test("^https?://"; "i")) then
+				($s | sub("^https?://"; ""; "i") | sub("[/?#].*$"; "") | sub("^.*@"; "")) as $auth
+				| split_host_port($auth)
+			  else ["", ""]
+			  end;
+		def is_loopback($h):
+			($h == "" or $h == "127.0.0.1" or $h == "::1" or $h == "localhost");
+		def xdrive_primary_host_port($ob):
+			($ob.streamSettings.xdriveSettings // {}) as $xd
+			| [
+				$xd.s3.endpoint,
+				$xd.template.put.url,
+				$xd.template.get.url,
+				$xd.template.delete.url,
+				$xd.template.list.url,
+				$xd.template.auth.tokenUrl
+			  ]
+			| map(select(type == "string" and length > 0) | url_host_port(.))
+			| map(select(.[0] != "" and ((.[0] | contains("{")) | not)))
+			| (.[0] // ["", ""]);
 		def xray_like_host_port($cfg):
 			($cfg.outbound // ($cfg.outbounds[0] // {})) as $ob
 			| ($ob.protocol // "") as $protocol
@@ -3240,12 +3332,25 @@ fss_node_json_server_host_port() {
 				[
 					text($ob.settings.vnext[0].address),
 					text($ob.settings.vnext[0].port)
-				]
+				] as $hp
+				| if is_loopback($hp[0]) and (($ob.streamSettings.network // "") == "xdrive" or (($ob.streamSettings.xdriveSettings | type) == "object")) then
+					xdrive_primary_host_port($ob) as $xdhp
+					| if $xdhp[0] != "" then [$xdhp[0], (if $xdhp[1] != "" then $xdhp[1] else $hp[1] end)] else $hp end
+				  else
+					$hp
+				  end
 			elif ($protocol == "socks" or $protocol == "shadowsocks" or $protocol == "trojan") then
 				[
 					text($ob.settings.servers[0].address),
 					text($ob.settings.servers[0].port)
 				]
+			elif ($protocol == "hysteria") then
+				[
+					text($ob.settings.address),
+					text($ob.settings.port)
+				]
+			elif ($protocol == "wireguard") then
+				split_host_port(text($ob.settings.peers[0].endpoint))
 			else
 				["", ""]
 			end;
@@ -3396,6 +3501,10 @@ fss_get_node_server_host_port() {
 		host="$(fss_get_node_field_plain "${node_id}" "hy2_server")"
 		port="$(fss_get_node_field_plain "${node_id}" "hy2_port")"
 		;;
+	9)
+		host="$(fss_get_node_field_plain "${node_id}" "anytls_server")"
+		port="$(fss_get_node_field_plain "${node_id}" "anytls_port")"
+		;;
 	*)
 		host="$(fss_get_node_field_plain "${node_id}" "server")"
 		port="$(fss_get_node_field_plain "${node_id}" "port")"
@@ -3448,16 +3557,46 @@ fss_list_node_server_domains_v2_fast() {
 			else
 				(try fromjson catch {})
 			end;
-		def xray_like_host($root):
+		def split_host($raw):
+			($raw // "") as $s
+			| if $s == "" then ""
+			  elif ($s | startswith("[")) then
+				(try ($s | capture("^\\[(?<host>[^\\]]+)\\](?::.*)?$").host) catch "")
+			  else
+				($s | sub(":.*$"; ""))
+			  end;
+		def url_host($raw):
+			($raw // "") as $s
+			| if ($s | test("^https?://"; "i")) then
+				($s | sub("^https?://"; ""; "i") | sub("[/?#].*$"; "") | sub("^.*@"; "") | split_host(.))
+			  else ""
+			  end;
+		def xray_like_hosts($root):
 			($root.outbound // ($root.outbounds[0] // {})) as $ob
 			| ($ob.protocol // "") as $protocol
-			| if ($protocol == "vmess" or $protocol == "vless") then
-				($ob.settings.vnext[0].address // "")
-			elif ($protocol == "socks" or $protocol == "shadowsocks" or $protocol == "trojan") then
-				($ob.settings.servers[0].address // "")
-			else
-				""
-			end;
+			| [
+				if ($protocol == "vmess" or $protocol == "vless") then
+					($ob.settings.vnext[0].address // "")
+				elif ($protocol == "socks" or $protocol == "shadowsocks" or $protocol == "trojan") then
+					($ob.settings.servers[0].address // "")
+				elif ($protocol == "hysteria") then
+					($ob.settings.address // "")
+				elif ($protocol == "wireguard") then
+					(($ob.settings.peers // [])[] | split_host(.endpoint // ""))
+				else
+					empty
+				end,
+				if (($ob.streamSettings.network // "") == "xdrive" or (($ob.streamSettings.xdriveSettings | type) == "object")) then
+					($ob.streamSettings.xdriveSettings // {}) as $xd
+					| ($xd.s3.endpoint, $xd.template.put.url, $xd.template.get.url, $xd.template.delete.url, $xd.template.list.url, $xd.template.auth.tokenUrl)
+					| select(type == "string" and length > 0)
+					| url_host(.)
+				else
+					empty
+				end
+			  ]
+			| .[]
+			| select(type == "string" and length > 0);
 		def tuic_host:
 			if . == "" then
 				""
@@ -3482,13 +3621,13 @@ fss_list_node_server_domains_v2_fast() {
 			""
 		elif $type == "3" then
 			if (.v2ray_use_json // "0") == "1" then
-				(.v2ray_json | parse_embedded_json | xray_like_host(.))
+				(.v2ray_json | parse_embedded_json | xray_like_hosts(.))
 			else
 				(.server // "")
 			end
 		elif $type == "4" then
 			if (.xray_use_json // "0") == "1" then
-				(.xray_json | parse_embedded_json | xray_like_host(.))
+				(.xray_json | parse_embedded_json | xray_like_hosts(.))
 			else
 				(.server // "")
 			end
@@ -4906,28 +5045,84 @@ ${ip}"*|*"${ip}
 fss_chain_sync_identity_shadows() {
 	local saved_ids="${1:-}"
 	local node_tool="" chain_ids="" node_id="" node_json="" node_type=""
-	local key="" val="" line=""
+	local key="" val="" line="" map_file=""
 	local r_id="" r_ident="" l_id="" l_ident="" new_r_id="" new_l_id="" new_r_ident="" new_l_ident="" updated=""
 	[ "$(fss_detect_storage_schema)" = "2" ] || return 0
 	node_tool="$(fss_pick_node_tool 2>/dev/null || true)"
 	if [ -n "${node_tool}" ]; then
-		chain_ids="$("${node_tool}" list --protocol chain --format jsonl 2>/dev/null | jq -r '.id // empty' 2>/dev/null || true)"
-		[ -n "${chain_ids}" ] || return 0
-	else
-		chain_ids="$(dbus list fss_node_ 2>/dev/null | while IFS= read -r line; do
-			key="${line%%=*}"
-			val="${line#*=}"
-			case "${key}" in
-			fss_node_[0-9]*) node_id="${key#fss_node_}" ;;
-			*) continue ;;
-			esac
-			node_json="$(fss_b64_decode "${val}" 2>/dev/null || true)"
+		map_file="/tmp/fss_chain_ident_map.$$"
+		"${node_tool}" list --format jsonl 2>/dev/null | jq -r '[(.id // "" | tostring), (.protocol // ""), (.identity // "")] | @tsv' 2>/dev/null > "${map_file}" || : > "${map_file}"
+		chain_ids="$(awk -F '\t' '$2 == "chain" && $1 != "" { print $1 }' "${map_file}" 2>/dev/null)"
+		if [ -z "${chain_ids}" ]; then
+			rm -f "${map_file}" >/dev/null 2>&1
+			return 0
+		fi
+		printf '%s\n' "${chain_ids}" | while IFS= read -r node_id; do
+			[ -n "${node_id}" ] || continue
+			node_json="$(fss_v2_get_node_json_by_id "${node_id}" 2>/dev/null || true)"
 			[ -n "${node_json}" ] || continue
-			node_type="$(printf '%s' "${node_json}" | jq -r '.type // "" | tostring' 2>/dev/null)"
-			[ "${node_type}" = "10" ] && printf '%s\n' "${node_id}"
-		done)"
-		[ -n "${chain_ids}" ] || return 0
+			eval "$(printf '%s' "${node_json}" | jq -r '
+				"r_id=" + ((.chain_relay_id // "" | tostring) | @sh),
+				"r_ident=" + ((.chain_relay_identity // "" | tostring) | @sh),
+				"l_id=" + ((.chain_landing_id // "" | tostring) | @sh),
+				"l_ident=" + ((.chain_landing_identity // "" | tostring) | @sh)
+			' 2>/dev/null)"
+			new_r_ident="${r_ident}"
+			new_l_ident="${l_ident}"
+			if [ -n "${saved_ids}" ]; then
+				case " ${saved_ids} " in *" ${r_id} "*)
+					val="$(awk -F '\t' -v id="${r_id}" '$1 == id { print $3; exit }' "${map_file}")"
+					[ -n "${val}" ] && new_r_ident="${val}"
+					;;
+				esac
+				case " ${saved_ids} " in *" ${l_id} "*)
+					val="$(awk -F '\t' -v id="${l_id}" '$1 == id { print $3; exit }' "${map_file}")"
+					[ -n "${val}" ] && new_l_ident="${val}"
+					;;
+				esac
+			fi
+			if [ -z "${new_r_ident}" ] && [ -n "${r_id}" ]; then
+				new_r_ident="$(awk -F '\t' -v id="${r_id}" '$1 == id { print $3; exit }' "${map_file}")"
+			fi
+			if [ -z "${new_l_ident}" ] && [ -n "${l_id}" ]; then
+				new_l_ident="$(awk -F '\t' -v id="${l_id}" '$1 == id { print $3; exit }' "${map_file}")"
+			fi
+			new_r_id="$(awk -F '\t' -v tid="${r_id}" -v tident="${new_r_ident}" '
+				$1 == tid && tid != "" && (tident == "" || $3 == "" || $3 == tident) { print $1; found=1; exit }
+				tident != "" && $3 == tident && fallback == "" { fallback=$1 }
+				END { if (!found) print (fallback != "" ? fallback : tid) }
+			' "${map_file}")"
+			new_l_id="$(awk -F '\t' -v tid="${l_id}" -v tident="${new_l_ident}" '
+				$1 == tid && tid != "" && (tident == "" || $3 == "" || $3 == tident) { print $1; found=1; exit }
+				tident != "" && $3 == tident && fallback == "" { fallback=$1 }
+				END { if (!found) print (fallback != "" ? fallback : tid) }
+			' "${map_file}")"
+			if [ "${new_r_id}" != "${r_id}" ] || [ "${new_l_id}" != "${l_id}" ] || [ "${new_r_ident}" != "${r_ident}" ] || [ "${new_l_ident}" != "${l_ident}" ]; then
+				updated="$(printf '%s' "${node_json}" | jq -c \
+					--arg rid "${new_r_id}" --arg rident "${new_r_ident}" \
+					--arg lid "${new_l_id}" --arg lident "${new_l_ident}" \
+					'.chain_relay_id = $rid | .chain_relay_identity = $rident | .chain_landing_id = $lid | .chain_landing_identity = $lident' 2>/dev/null || true)"
+				if [ -n "${updated}" ] && [ "${updated}" != "${node_json}" ]; then
+					dbus set "fss_node_${node_id}=$(fss_b64_encode "${updated}")" >/dev/null 2>&1 || true
+				fi
+			fi
+		done
+		rm -f "${map_file}" >/dev/null 2>&1
+		return 0
 	fi
+	chain_ids="$(dbus list fss_node_ 2>/dev/null | while IFS= read -r line; do
+		key="${line%%=*}"
+		val="${line#*=}"
+		case "${key}" in
+		fss_node_[0-9]*) node_id="${key#fss_node_}" ;;
+		*) continue ;;
+		esac
+		node_json="$(fss_b64_decode "${val}" 2>/dev/null || true)"
+		[ -n "${node_json}" ] || continue
+		node_type="$(printf '%s' "${node_json}" | jq -r '.type // "" | tostring' 2>/dev/null)"
+		[ "${node_type}" = "10" ] && printf '%s\n' "${node_id}"
+	done)"
+	[ -n "${chain_ids}" ] || return 0
 	printf '%s\n' "${chain_ids}" | while IFS= read -r node_id; do
 		[ -n "${node_id}" ] || continue
 		node_json="$(fss_v2_get_node_json_by_id "${node_id}" 2>/dev/null || true)"

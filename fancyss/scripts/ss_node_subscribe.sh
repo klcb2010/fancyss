@@ -54,8 +54,11 @@ SUB_NORMALIZE_JSON_JQ='
 	def normalize_json_config:
 		if type != "string" or . == "" then . else
 			. as $raw | try compact_config catch (
-				try ($raw | gsub("\\\\\""; "\"") | compact_config)
-				catch $raw
+				try ($raw | gsub("[[:space:]]+"; "") | @base64d | compact_config)
+				catch (
+					try ($raw | gsub("\\\\\""; "\"") | compact_config)
+					catch $raw
+				)
 			)
 		end;'
 SUB_STORAGE_SCHEMA=""
@@ -6981,8 +6984,33 @@ add_naive_node(){
 	json_write_object "$output" "$node_json"
 }
 
+sub_decode_base64_text(){
+	local raw="$1" clean len mod4 pad="" decoded="" decoded_clean=""
+	clean=$(printf '%s' "$raw" | tr -d '\r\n\t ')
+	case "$clean" in
+	""|*[!A-Za-z0-9+/_=-]*|*=*[!=]*)
+		return 1
+		;;
+	esac
+	clean="${clean%%=*}"
+	[ -n "$clean" ] || return 1
+	len=${#clean}
+	mod4=$((len % 4))
+	[ "$mod4" -eq 1 ] && return 1
+	[ "$mod4" -eq 2 ] && pad="=="
+	[ "$mod4" -eq 3 ] && pad="="
+	decoded=$(printf '%s%s' "$clean" "$pad" | tr -- '-_' '+/' | base64 -d 2>/dev/null) || return 1
+	[ -n "$decoded" ] || return 1
+	if command -v isutf8 >/dev/null 2>&1; then
+		printf '%s' "$decoded" | isutf8 -q || return 1
+	fi
+	decoded_clean=$(printf '%s' "$decoded" | tr -d '\000-\037\177')
+	[ "$decoded_clean" = "$decoded" ] || return 1
+	printf '%s' "$decoded"
+}
+
 add_socks5_node(){
-	local link="$1" action="$2" main authority auth="" hostport hostinfo server port username="" password="" name="" group="" output xray_raw xray_b64 node_json decoded=""
+	local link="$1" action="$2" main authority auth="" auth_unquoted="" hostport hostinfo server port username="" password="" name="" group="" output xray_raw xray_b64 node_json decoded=""
 	main="${link%%#*}"
 	authority="${main%%\?*}"; authority="${authority%/}"
 	if [ -z "$authority" ]; then
@@ -6999,21 +7027,31 @@ add_socks5_node(){
 				password=$(sub_uri_percent_decode "${auth#*:}") || return 1
 				;;
 			*)
-				decoded=$(decode_url_link "$auth" 2>/dev/null)
+				auth_unquoted=$(sub_uri_percent_decode "$auth") || return 1
+				decoded=$(sub_decode_base64_text "$auth_unquoted" 2>/dev/null)
 				case "$decoded" in
 				*:*)
 					username="${decoded%%:*}"
 					password="${decoded#*:}"
 					;;
 				*)
-					username=$(sub_uri_percent_decode "$auth") || return 1
+					case "$auth_unquoted" in
+					*:*)
+						username="${auth_unquoted%%:*}"
+						password="${auth_unquoted#*:}"
+						;;
+					*)
+						username="$auth_unquoted"
+						;;
+					esac
 					;;
 				esac
 				;;
 			esac
 		fi
 	else
-		decoded=$(decode_url_link "$authority" 2>/dev/null)
+		auth_unquoted=$(sub_uri_percent_decode "$authority" 2>/dev/null || printf '%s' "$authority")
+		decoded=$(sub_decode_base64_text "$auth_unquoted" 2>/dev/null)
 		case "$decoded" in
 		*@*)
 			auth="${decoded%@*}"

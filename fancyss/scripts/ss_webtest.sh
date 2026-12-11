@@ -268,6 +268,164 @@ wt_exclude_pure_socks_from_groups() {
 	done
 }
 
+wt_chain_resolve_target_exists() {
+	local tid="$1" tident="$2"
+	local found_id="" cur_ident="" cur_type=""
+
+	if [ -n "${tid}" ]; then
+		cur_type="$(wt_node_get type "${tid}")"
+		if [ -n "${cur_type}" ]; then
+			if [ -z "${tident}" ]; then
+				printf '%s' "${tid}"
+				return 0
+			fi
+			cur_ident="$(wt_node_get_plain _identity "${tid}")"
+			[ -n "${cur_ident}" ] || cur_ident="$(wt_node_get_plain identity "${tid}")"
+			if [ -z "${cur_ident}" ] || [ "${cur_ident}" = "${tident}" ]; then
+				printf '%s' "${tid}"
+				return 0
+			fi
+		fi
+	fi
+	if [ -n "${tident}" ] && type fss_find_node_id_by_identity >/dev/null 2>&1; then
+		found_id="$(fss_find_node_id_by_identity "${tident}" 2>/dev/null)"
+		if [ -n "${found_id}" ]; then
+			printf '%s' "${found_id}"
+			return 0
+		fi
+	fi
+	return 1
+}
+
+wt_chain_broken_state() {
+	local node_id="$1"
+	local ntype="" jq_bin="" json_files="" state=""
+	local r_id="" r_ident="" l_id="" l_ident="" r_res="" l_res=""
+
+	[ -n "${node_id}" ] || return 1
+	ntype="$(wt_node_get type "${node_id}")"
+	[ "${ntype}" = "10" ] || return 1
+
+	if [ -n "${WT_NODE_CACHE_DIR}" ] && [ -d "${WT_NODE_CACHE_DIR}" ] && [ -f "${WT_NODE_CACHE_DIR}/${node_id}.json" ]; then
+		jq_bin="$(wt_pick_jq 2>/dev/null)" || jq_bin="jq"
+		json_files="$(find "${WT_NODE_CACHE_DIR}" -maxdepth 1 -type f -name '*.json' 2>/dev/null)"
+		if [ -n "${json_files}" ]; then
+			state="$("${jq_bin}" -rs --arg nid "${node_id}" '
+				(reduce .[] as $n ({}; .[(($n._id // "") | tostring)] = $n)) as $by_id
+				| (reduce .[] as $n ({}; (($n._identity // $n.identity // "") | tostring) as $idn | if $idn != "" then .[$idn] = (($n._id // "") | tostring) else . end)) as $by_ident
+				| def resolve($tid; $tident):
+				    ($tid // "" | tostring) as $id
+				    | ($tident // "" | tostring) as $idn
+				    | if ($id != "" and ($by_id[$id] != null) and ($idn == "" or (($by_id[$id]._identity // $by_id[$id].identity // "") | tostring) == "" or (($by_id[$id]._identity // $by_id[$id].identity // "") | tostring) == $idn)) then $id
+				      elif ($idn != "" and ($by_ident[$idn] != null)) then $by_ident[$idn]
+				      else "" end;
+				($by_id[$nid] // null) as $c
+				| if ($c == null or (($c.type // "") | tostring) != "10") then ""
+				  else
+				    resolve($c.chain_relay_id; $c.chain_relay_identity) as $r
+				    | resolve($c.chain_landing_id; $c.chain_landing_identity) as $l
+				    | if ($r == "" and $l == "") then "broken_both"
+				      elif ($r == "") then "broken_relay"
+				      elif ($l == "") then "broken_landing"
+				      elif ($r == $l) then "broken_chain"
+				      else "" end
+				  end
+			' ${json_files} 2>/dev/null)"
+			if [ -n "${state}" ]; then
+				printf '%s' "${state}"
+				return 0
+			fi
+			return 1
+		fi
+	fi
+
+	r_id="$(wt_node_get_plain chain_relay_id "${node_id}")"
+	r_ident="$(wt_node_get_plain chain_relay_identity "${node_id}")"
+	l_id="$(wt_node_get_plain chain_landing_id "${node_id}")"
+	l_ident="$(wt_node_get_plain chain_landing_identity "${node_id}")"
+	r_res="$(wt_chain_resolve_target_exists "${r_id}" "${r_ident}" 2>/dev/null || true)"
+	l_res="$(wt_chain_resolve_target_exists "${l_id}" "${l_ident}" 2>/dev/null || true)"
+	if [ -z "${r_res}" ] && [ -z "${l_res}" ]; then
+		printf 'broken_both'
+		return 0
+	elif [ -z "${r_res}" ]; then
+		printf 'broken_relay'
+		return 0
+	elif [ -z "${l_res}" ]; then
+		printf 'broken_landing'
+		return 0
+	elif [ "${r_res}" = "${l_res}" ]; then
+		printf 'broken_chain'
+		return 0
+	fi
+	return 1
+}
+
+wt_exclude_broken_chains_from_groups() {
+	local skip_file="${TMP2}/wt_skip_chains.txt"
+	local skip_ids="${TMP2}/wt_skip_chains_ids.txt"
+	local jq_bin="" json_files="" gf="" tmp_f=""
+	local cand_id="" cstate=""
+
+	rm -f "${skip_file}" "${skip_ids}" >/dev/null 2>&1
+	: > "${skip_file}"
+	if [ -n "${WT_NODE_CACHE_DIR}" ] && [ -d "${WT_NODE_CACHE_DIR}" ]; then
+		jq_bin="$(wt_pick_jq 2>/dev/null)" || jq_bin="jq"
+		json_files="$(find "${WT_NODE_CACHE_DIR}" -maxdepth 1 -type f -name '*.json' 2>/dev/null)"
+		if [ -n "${json_files}" ]; then
+			"${jq_bin}" -rs '
+				(reduce .[] as $n ({}; .[(($n._id // "") | tostring)] = $n)) as $by_id
+				| (reduce .[] as $n ({}; (($n._identity // $n.identity // "") | tostring) as $idn | if $idn != "" then .[$idn] = (($n._id // "") | tostring) else . end)) as $by_ident
+				| def resolve($tid; $tident):
+				    ($tid // "" | tostring) as $id
+				    | ($tident // "" | tostring) as $idn
+				    | if ($id != "" and ($by_id[$id] != null) and ($idn == "" or (($by_id[$id]._identity // $by_id[$id].identity // "") | tostring) == "" or (($by_id[$id]._identity // $by_id[$id].identity // "") | tostring) == $idn)) then $id
+				      elif ($idn != "" and ($by_ident[$idn] != null)) then $by_ident[$idn]
+				      else "" end;
+				.[]
+				| select(((.type // "") | tostring) == "10")
+				| resolve(.chain_relay_id; .chain_relay_identity) as $r
+				| resolve(.chain_landing_id; .chain_landing_identity) as $l
+				| (if ($r == "" and $l == "") then "broken_both"
+				   elif ($r == "") then "broken_relay"
+				   elif ($l == "") then "broken_landing"
+				   elif ($r == $l) then "broken_chain"
+				   else "" end) as $st
+				| select($st != "")
+				| "\((._id // "") | tostring)\t\($st)"
+			' ${json_files} 2>/dev/null | sort -u > "${skip_file}" || : > "${skip_file}"
+		fi
+	elif [ -s "${TMP2}/nodes_index.txt" ]; then
+		awk -F '|' '$2 == "10" { print $1 }' "${TMP2}/nodes_index.txt" | while read -r cand_id
+		do
+			[ -n "${cand_id}" ] || continue
+			cstate="$(wt_chain_broken_state "${cand_id}" 2>/dev/null || true)"
+			[ -n "${cstate}" ] && printf '%s\t%s\n' "${cand_id}" "${cstate}" >> "${skip_file}"
+		done
+	fi
+	[ -s "${skip_file}" ] || {
+		rm -f "${skip_file}" "${skip_ids}" >/dev/null 2>&1
+		return 0
+	}
+	cut -f1 "${skip_file}" > "${skip_ids}" 2>/dev/null
+	for gf in "${TMP2}/wt_xray_group.txt" "${TMP2}"/wt_*_10.txt
+	do
+		[ -f "${gf}" ] || continue
+		tmp_f="${gf}.nochain.$$"
+		awk '
+			NR == FNR { skip[$1] = 1; next }
+			!($1 in skip) { print }
+		' "${skip_ids}" "${gf}" > "${tmp_f}" 2>/dev/null && mv -f "${tmp_f}" "${gf}" || rm -f "${tmp_f}" >/dev/null 2>&1
+		if [ ! -s "${gf}" ]; then
+			rm -f "${gf}" >/dev/null 2>&1
+			if [ -f "${TMP2}/nodes_file_name.txt" ]; then
+				awk -v target="${gf}" '$0 != target { print }' "${TMP2}/nodes_file_name.txt" > "${TMP2}/nodes_file_name.txt.tmp.$$" 2>/dev/null && mv -f "${TMP2}/nodes_file_name.txt.tmp.$$" "${TMP2}/nodes_file_name.txt" || rm -f "${TMP2}/nodes_file_name.txt.tmp.$$" >/dev/null 2>&1
+			fi
+		fi
+	done
+	rm -f "${skip_ids}" >/dev/null 2>&1
+}
+
 wt_prune_xray_group_non_xray_like() {
 	local src_file="${TMP2}/wt_xray_group.txt"
 	local tmp_file="${src_file}.tmp.$$"
@@ -1533,7 +1691,7 @@ wt_latency_state_is_transient() {
 
 wt_latency_state_is_terminal() {
 	case "$1" in
-	failed|timeout|ns|skip|stopped|canceled)
+	failed|timeout|ns|skip|broken_relay|broken_landing|broken_both|broken_chain|stopped|canceled)
 		return 0
 		;;
 	esac
@@ -1866,7 +2024,7 @@ wt_abort_batch_run() {
 		cp -f "${WT_WEBTEST_STATE_FILE}" "${old_state}"
 		awk -F '>' -v reason="${reason}" '
 			function terminal(v) {
-				return (v ~ /^[0-9]+$/ || v == "failed" || v == "timeout" || v == "ns" || v == "skip" || v == "stopped" || v == "canceled")
+				return (v ~ /^[0-9]+$/ || v == "failed" || v == "timeout" || v == "ns" || v == "skip" || v == "broken_relay" || v == "broken_landing" || v == "broken_both" || v == "broken_chain" || v == "stopped" || v == "canceled")
 			}
 			{
 				val = $2
@@ -1925,7 +2083,7 @@ wt_request_stop_batch() {
 		cp -f "${WT_WEBTEST_STATE_FILE}" "${old_state}"
 		awk -F '>' '
 			function terminal(v) {
-				return (v ~ /^[0-9]+$/ || v == "failed" || v == "timeout" || v == "ns" || v == "skip" || v == "stopped" || v == "canceled")
+				return (v ~ /^[0-9]+$/ || v == "failed" || v == "timeout" || v == "ns" || v == "skip" || v == "broken_relay" || v == "broken_landing" || v == "broken_both" || v == "broken_chain" || v == "stopped" || v == "canceled")
 			}
 			{
 				val = $2
@@ -2698,7 +2856,6 @@ wt_show_current_group_preview() {
 wt_ensure_node_direct_dns_ready() {
 	local dns_plan=""
 
-	wt_server_resolv_mode_is_dynamic || return 0
 	fss_refresh_node_direct_cache >/dev/null 2>&1 || return 1
 	if ! fss_node_direct_cache_differs_from_runtime; then
 		return 0
@@ -2722,7 +2879,6 @@ refresh_node_direct_after_schema2_change() {
 	local dns_plan=""
 
 	fss_refresh_node_direct_cache >/dev/null 2>&1 || return 1
-	wt_server_resolv_mode_is_dynamic || return 0
 	if ! fss_node_direct_cache_differs_from_runtime; then
 		return 0
 	fi
@@ -3485,7 +3641,7 @@ get_webtest_usable_count(){
 		return 0
 	}
 	awk -F '>' '
-		$1 != "stop" && ($2 == "failed" || $2 == "timeout" || $2 == "ns" || $2 == "skip" || $2 == "stopped" || $2 == "canceled" || $2 ~ /^[0-9]+$/) {count++}
+		$1 != "stop" && ($2 == "failed" || $2 == "timeout" || $2 == "ns" || $2 == "skip" || $2 == "broken_relay" || $2 == "broken_landing" || $2 == "broken_both" || $2 == "broken_chain" || $2 == "stopped" || $2 == "canceled" || $2 ~ /^[0-9]+$/) {count++}
 		END {print count + 0}
 	' "${webtest_file}" 2>/dev/null
 }
@@ -3595,7 +3751,6 @@ start_webtest(){
 	trap 'wt_batch_signal_handler' HUP INT TERM
 	trap 'wt_batch_exit_guard' EXIT
 	WT_SINGLE=0
-	WT_SKIP_DNS=0
 	WT_PREVIEW_READY=0
 	WT_GROUP_ORDER_PREPARED=0
 	WT_GROUP_CURRENT_TAG=""
@@ -3636,6 +3791,7 @@ sort_nodes(){
 			wt_build_nodes_index || return 1
 			wt_prune_xray_group_non_xray_like
 			wt_exclude_pure_socks_from_groups
+			wt_exclude_broken_chains_from_groups
 			return 0
 		fi
 	fi
@@ -3675,6 +3831,7 @@ sort_nodes(){
 		}
 	' "${TMP2}/nodes_index.txt"
 	wt_exclude_pure_socks_from_groups
+	wt_exclude_broken_chains_from_groups
 }
 
 test_nodes(){
@@ -3721,6 +3878,13 @@ test_nodes(){
 	
 	if [ -s "${TMP2}/wt_skip_socks.txt" ]; then
 		wt_set_batch_state_from_file "${TMP2}/wt_skip_socks.txt" "skip" ""
+	fi
+	if [ -s "${TMP2}/wt_skip_chains.txt" ]; then
+		local _cid="" _cst=""
+		while IFS="$(printf '\t')" read -r _cid _cst
+		do
+			[ -n "${_cid}" ] && [ -n "${_cst}" ] && wt_set_batch_state "${_cid}" "${_cst}"
+		done < "${TMP2}/wt_skip_chains.txt"
 	fi
 
 	local unified_xg_at_done=0
@@ -3866,10 +4030,7 @@ test_07_sr(){
 	while read -r nu
 	do
 		[ -n "${nu}" ] || continue
-		_server_ip=$(_get_server_ip "$(wt_node_get server ${nu})")
-		if [ -z "${_server_ip}" ];then
-			_server_ip=$(wt_node_get server ${nu})
-		fi
+		_server_ip=$(wt_node_get server ${nu})
 		socks5_port=$(wt_get_reserved_port)
 		[ -n "${socks5_port}" ] || {
 			echo -en "${nu}>failed\n" >>${TMP2}/results/${nu}.txt
@@ -4498,10 +4659,7 @@ creat_trojan_json(){
 		local trojan_ai="1"
 	fi
 	local trojan_tfo=$(wt_node_get trojan_tfo ${nu})
-	local _server_ip=$(_get_server_ip ${trojan_server})
-	if [ -z "${_server_ip}" ];then
-		_server_ip=${trojan_server}
-	fi
+	local _server_ip="${trojan_server}"
 
 	
 	# outbounds area
@@ -4584,13 +4742,7 @@ creat_hy2_yaml(){
 		local hy2_sni="$(wt_node_get hy2_sni ${nu})"
 	fi
 
-	local _server_ip=$(_get_server_ip $(wt_node_get hy2_server ${nu}))
-	if [ -z "${_server_ip}" ];then
-		# use domain
-		_server_ip=$(wt_node_get hy2_server ${nu})
-		#echo -en "${nu}:\t解析失败！\n"
-		#continue
-	fi
+	local _server_ip=$(wt_node_get hy2_server ${nu})
 
 	cat >> ${TMP2}/conf_${mark}/${nu}.yaml <<-EOF
 		server: ${_server_ip}:$(wt_node_get hy2_port ${nu})
@@ -4656,7 +4808,6 @@ single_test_node(){
 	fi
 
 	WT_SINGLE=1
-	WT_SKIP_DNS=0
 	WT_SINGLE_FINALIZED=0
 	WT_SINGLE_TARGET_NODE="${test_node}"
 	echo "$$" > "${WT_SINGLE_LOCK}"
@@ -4695,6 +4846,16 @@ single_test_node(){
 		wt_append_webtest_line "${test_node}>skip"
 		WT_SINGLE_FINALIZED=1
 		wt_finalize_single_result "${test_node}" "skip"
+		rm -f "${WT_SINGLE_LOCK}" >/dev/null 2>&1
+		trap - INT TERM EXIT
+		return 0
+	fi
+	local broken_chain_state=""
+	broken_chain_state="$(wt_chain_broken_state "${test_node}" 2>/dev/null || true)"
+	if [ -n "${broken_chain_state}" ]; then
+		wt_append_webtest_line "${test_node}>${broken_chain_state}"
+		WT_SINGLE_FINALIZED=1
+		wt_finalize_single_result "${test_node}" "${broken_chain_state}"
 		rm -f "${WT_SINGLE_LOCK}" >/dev/null 2>&1
 		trap - INT TERM EXIT
 		return 0
@@ -4967,45 +5128,12 @@ update_single_backup(){
 	wt_finalize_single_result "$1" "failed"
 }
 
-_get_server_ip() {
-	local SERVER_IP
-	if [ "${WT_SKIP_DNS}" = "1" ];then
-		SERVER_IP=$(__valid_ip $1)
-		if [ -n "${SERVER_IP}" ]; then
-			echo $SERVER_IP
-		else
-			echo ""
-		fi
-		return 0
-	fi
-	local domain1=$(echo "$1" | grep -E "^https://|^http://|/")
-	local domain2=$(echo "$1" | grep -E "\.")
-	if [ -n "${domain1}" -o -z "${domain2}" ]; then
-		echo "$1 不是域名也不是ip" >>${TMP2}/webtest_log.txt
-		echo ""
-		return 2
-	fi
-
-	SERVER_IP=$(__valid_ip $1)
-	if [ -n "${SERVER_IP}" ]; then
-		echo "$1 已经是ip，跳过解析！" >>${TMP2}/webtest_log.txt
-		echo $SERVER_IP
-		return 0
-	fi
-
-	echo ""
-	return 1
-}
-
 wt_build_tuic_runtime_json() {
 	local node_id="$1"
 	local local_addr="$2"
 	local out_file="$3"
 	local config_mode="$4"
 	local raw_json=""
-	local relay_server_raw=""
-	local relay_host=""
-	local relay_ip=""
 
 	[ -n "${node_id}" ] || return 1
 	[ -n "${local_addr}" ] || return 1
@@ -5013,16 +5141,8 @@ wt_build_tuic_runtime_json() {
 
 	raw_json=$(wt_node_get tuic_json "${node_id}" | base64_decode 2>/dev/null)
 	[ -n "${raw_json}" ] || return 1
-	relay_server_raw=$(printf '%s' "${raw_json}" | run jq -er '.server // .relay.server') || return 1
-	{
-		read -r relay_host
-		read -r _
-	} <<-EOF
-	$(fss_extract_tuic_server_host_port "${relay_server_raw}")
-	EOF
-	relay_ip=$(_get_server_ip "${relay_host}")
 
-	(umask 077; printf '%s' "${raw_json}" | fss_build_tuic_runtime_json "${local_addr}" "${relay_ip}" "${config_mode}" "" >"${out_file}")
+	(umask 077; printf '%s' "${raw_json}" | fss_build_tuic_runtime_json "${local_addr}" "" "${config_mode}" "" >"${out_file}")
 }
 
 wait_program(){
