@@ -11,6 +11,11 @@ admin_ws_snapshot() {
 # next update on an already-open socket) needs a new firmware HTTP authorization.
 follow_updates() {
 	local file="$1" stream="$2" prefix="$3" inode lines from updates
+	if [ -n "$FSS_WS_CURSOR" ] && [ -x /koolshare/bin/webtestctl ]; then
+		/koolshare/bin/webtestctl follow \
+			--file "$file" --stream "$stream" --prefix "$prefix" \
+			--view "$view" --cursor-file "$FSS_WS_CURSOR" && return 0
+	fi
 	inode=$(ls -i "$stream" 2>/dev/null | awk '{print $1}')
 	lines=0
 	[ ! -f "$stream" ] || lines=$(wc -l <"$stream")
@@ -128,7 +133,21 @@ fss_admin_show_view() {
 	history-china-file) [ ! -f "$data/ssc_status.txt" ] || cat "$data/ssc_status.txt" ;;
 	log-import) [ ! -f "$data/ss_import_$2.log" ] || cat "$data/ss_import_$2.log" ;;
 	test-node)
-		[ ! -f "$data/webtest.txt" ] || awk -F '>' -v n="$2" '$1==n{v=$0} END{if(v!="")print v}' "$data/webtest.txt"
+		if [ -f "$data/webtest.txt" ]; then
+			_lock_alive=0
+			if [ -f /tmp/webtest.single.lock ]; then
+				_lpid=$(sed -n '1p' /tmp/webtest.single.lock 2>/dev/null | tr -dc '0-9')
+				[ -n "$_lpid" ] && kill -0 "$_lpid" 2>/dev/null && _lock_alive=1
+			fi
+			awk -F '>' -v n="$2" -v alive="$_lock_alive" '
+				$1 == n { v = $0; stopped = 0; next }
+				$1 == "stop" { if (v != "") stopped = 1 }
+				END {
+					if (v != "") print v
+					if (stopped == 1 && alive == 0) print "stop>stop"
+				}
+			' "$data/webtest.txt"
+		fi
 		;;
 	esac
 }

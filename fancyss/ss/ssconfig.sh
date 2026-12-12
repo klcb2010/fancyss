@@ -1951,11 +1951,10 @@ $(fss_airport_special_iter_active_tsv 2>/dev/null)
 	[ "${ss_basic_block_resov}" = "1" ] && echo "domain-set -name block_list -file /tmp/block_list.txt" >> "${outfile}"
 
 	local shunt_proxy_file=""
-	if [ "$(get_runtime_proxy_mode)" = "7" ] && type fss_shunt_resolve_proxy_domain_file >/dev/null 2>&1; then
-		fss_shunt_resolve_proxy_domain_file >/dev/null 2>&1 || true
-		shunt_proxy_file="${FSS_SHUNT_PROXY_DOMAIN_FILE_RESULT}"
-	elif [ "$(get_runtime_proxy_mode)" = "7" ] && type fss_shunt_get_proxy_domain_file >/dev/null 2>&1; then
-		shunt_proxy_file="$(fss_shunt_get_proxy_domain_file 2>/dev/null)"
+	if [ "$(get_runtime_proxy_mode)" = "7" ]; then
+		shunt_proxy_file="${FSS_SHUNT_RUNTIME_PROXY_FILE:-/tmp/ss_shunt_proxy.txt}"
+		[ -f "${shunt_proxy_file}" ] || : > "${shunt_proxy_file}" || return 1
+		echo "domain-set -name shunt_proxy -file ${shunt_proxy_file}" >> "${outfile}"
 	fi
 	[ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ] && echo "domain-set -name shunt_proxy -file ${shunt_proxy_file}" >> "${outfile}"
 
@@ -3801,8 +3800,10 @@ creat_vmess_json() {
 			ss_basic_v2ray_network_host_list=$(echo $ss_basic_v2ray_network_host_list | sed 's/,/", "/g')
 		fi
 
+		local _v2ray_out_network="$ss_basic_v2ray_network"
 		case "$ss_basic_v2ray_network" in
-		tcp)
+		tcp|raw)
+			_v2ray_out_network="raw"
 			if [ "$ss_basic_v2ray_headtype_tcp" == "http" ]; then
 				local tcp="{
 					\"header\": {
@@ -3932,10 +3933,10 @@ creat_vmess_json() {
 						]
 					},
 					"streamSettings": {
-						"network": "$ss_basic_v2ray_network"
+						"network": "${_v2ray_out_network}"
 						,"security": "$ss_basic_v2ray_network_security"
 						,"tlsSettings": $tls
-						,"tcpSettings": $tcp
+						,"rawSettings": $tcp
 						,"kcpSettings": $kcp
 						,"wsSettings": $ws
 						,"httpSettings": $h2
@@ -4136,10 +4137,10 @@ creat_xray_ss_json() {
 
 	if [ "${ss_basic_ss_obfs}" = "http" ]; then
 		echo_date "检测到SS http obfs，使用Xray原生HTTP伪装运行。"
-		_xray_ss_network="tcp"
+		_xray_ss_network="raw"
 		_xray_ss_uot="true"
-		_xray_ss_tcp_settings="$(get_xray_ss_http_obfs_tcp_settings "${ss_basic_ss_obfs_host}")"
-		_xray_ss_tcp_settings_line=',"tcpSettings": '"${_xray_ss_tcp_settings}"
+		_xray_ss_tcp_settings="$(fss_ss_http_obfs_tcp_settings "${ss_basic_ss_obfs_host}")"
+		_xray_ss_tcp_settings_line=',"rawSettings": '"${_xray_ss_tcp_settings}"
 	elif [ "${ss_basic_ss_obfs}" = "tls" ]; then
 		echo_date "检测到SS tls obfs，生成/koolshare/ss/start-obfs.sh辅助启动脚本。"
 		if [ "${ss_basic_tfo}" == "1" -a "${LINUX_VER}" != "26" ]; then
@@ -4356,8 +4357,10 @@ creat_vless_json() {
 			ss_basic_xray_network_host_list=$(echo ${ss_basic_xray_network_host_list} | sed 's/,/", "/g')
 		fi
 
+		local _xray_out_network="${ss_basic_xray_network}"
 		case "${ss_basic_xray_network}" in
-		tcp)
+		tcp|raw)
+			_xray_out_network="raw"
 			if [ "${ss_basic_xray_headtype_tcp}" == "http" ]; then
 				local tcp="{
 					\"header\": {
@@ -4515,11 +4518,11 @@ ${xray_user_json}
 						]
 					},
 					"streamSettings": {
-						"network": "$ss_basic_xray_network"
+						"network": "${_xray_out_network}"
 						,"security": "$ss_basic_xray_network_security"
 						,"tlsSettings": $tls
 						,"realitySettings": $reali
-						,"tcpSettings": $tcp
+						,"rawSettings": $tcp
 						,"kcpSettings": $kcp
 						,"wsSettings": $ws
 						,"httpSettings": $h2
@@ -4797,7 +4800,7 @@ creat_trojan_json(){
 			\"host\": \"${ss_basic_trojan_obfshost}\"
 		}"
 	else
-		local _trojan_network="tcp"
+		local _trojan_network="raw"
 		local _trojan_ws=null
 	fi
 	
