@@ -1,5 +1,15 @@
 fancyss Changelog
 
+3.6.4.1（20261212）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	release: build fancyss 3.6.4 packages (14 release tarballs)
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
+   - update	docs(changelog): set 3.6.4 release date to 20261212
+   - update	docs(changelog): add 3.6.3 vs 3.6.4 200-node webtest benchmark summary
+   - update	feat(webtest): add per-section group latency test with UI/backend mutual exclusion
+   - update	perf(webtest): fail-fast bad nodes, cut startup/cache overhead, instant single-node WS unlock
+
 3.6.3.1（20261211）
    - update	sync upstream + auto patch
    - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
