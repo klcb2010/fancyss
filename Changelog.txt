@@ -1,44 +1,35 @@
 fancyss Changelog
 
-3.6.5（20261214）
+3.6.4.1（20261212）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	release: build fancyss 3.6.4 packages (14 release tarballs)
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
+   - update	docs(changelog): set 3.6.4 release date to 20261212
+   - update	docs(changelog): add 3.6.3 vs 3.6.4 200-node webtest benchmark summary
+   - update	feat(webtest): add per-section group latency test with UI/backend mutual exclusion
+   - update	perf(webtest): fail-fast bad nodes, cut startup/cache overhead, instant single-node WS unlock
 
-  界面与交互
-   - add	SmartDNS 设定新增「缓存管理」弹窗与「缓存查看器」：支持多档缓存预设、不缓存域名（内置常用 DDNS 快捷添加）、缓存实时解析视图、IP 归属小图标与清空/快照功能，三标签页统一固定高度切换无跳动，保存时仅热重载 SmartDNS 不中断代理。
-   - add	订阅管理新增/编辑订阅配置的「节点模式」新增 Xray 分流模式，并设为新建订阅的默认模式。
-   - add	直接启用独立 SOCKS5 节点（主节点、分流兜底或分流规则）时新增安全提示弹窗，提醒明文直连海外落地的风险并引导搭配链式代理使用。
-   - update	重构链式代理「链路拓扑预览」为纵向步骤卡片，优化协议徽章、延迟展示、图标显示与四套皮肤适配。
-   - fix	优化添加节点弹窗表单对齐、placeholder 对比度与 JSON 编辑区高度，修复离开链式标签页残留默认别名及窄窗推广卡片换行问题。
+3.6.3.1（20261211）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	merge: reconcile origin/3.0 keeping fancyss 3.6.3 release artifacts
+   - update	release: build fancyss 3.6.3 packages (14 release tarballs)
+   - update	docs(changelog): update 3.6.3 release date and organize sections
+   - update	fix(mod): 适配 3.6.2 的自动更新补丁锚点
 
-  节点、DNS 与兼容
-   - update	优化 SmartDNS 策略 3（智能判断）分流解析：误入国内列表的海外域名可自动回落走代理 DNS 获取更优 IP，纯国内域名仍保持直连解析，未开 IPv6 代理时同步防 IPv6 泄漏。
-   - fix	修复 Xray 分流包含旁路协议（TUIC / SSR / AnyTLS / SS-obfs）、自定义 JSON 或链式节点时，修改分流规则出站触发热重载失败的问题。
-   - fix	全面修复 RT-AC88U 等旧内核 `arm` 机型的核心工具兼容性（状态检测、WebSocket 实时推送、AnyTLS 连接与分流旁路、节点缓存）及随机段错误崩溃，并补齐 Xray 分流流量统计与热重载支持。
-   - fix	修复 SmartDNS 转发模式下机场/节点直连域名未能正确写入防回环名单导致局域网客户端被二次代理的问题（#33966）。
-   - fix	修复部分旧内核机型首次启动加载内核模块报错，以及部分单节点协议启动时日志报缺函数的问题（#33969）。
+3.6.2.3（20261211）
+   - update	fix(mod): 适配 3.6.2 的自动更新补丁锚点
+   - update	fix(mod): AnyTLS 主代理改用 anytls-zig 原名启动
+   - update	fix(mod): 保留上游 anytls-zig v0.1.11 批量二进制
+   - update	fix(ci): 定时任务同步上游时也要走 Bump，版本号才会带上本地序号
 
-  规则更新
-   - fix	修复规则切换中途断电或重启后可能找不到原有规则的问题。
-
-  测速与性能
-   - perf	优化全平台自研工具打包策略：`arm` 平台改为未加壳原生运行，其余平台切换为更均衡的快速解压压缩等级，显著加快节点管理、热重载与测速响应速度。
-   - perf	进一步优化各机型批量测速并发策略并提升 AnyTLS 单进程多节点并发能力，RT-AC88U 实测 200 节点混合测速提速约 2 倍、纯 AnyTLS 测速提速超 3 倍且内存占用稳定。
-   - fix	修复插件升级后延迟测试开关被重置为开启的问题，手动关闭后升级与重启均保持关闭。
-   - fix	修复分组测速期间折叠/展开卡片分组后其余节点既有延迟显示丢失，以及折叠分组节点在下拉框与分流标签中不显示延迟的问题。
-   - fix	修复已有测速任务时定时测速冲突、大分组或编号不连续无法测速，以及编辑/删除节点后延迟状态残留的问题。
-
-3.6.4（20261212）
-
-  节点与协议
-   - update	对齐 Xray-core 上游 `raw` 传输协议命名，全面兼容节点生成、前端展示与 VMess / Clash 订阅导入，已有节点与分享链接无缝兼容。
-
-  订阅与节点管理
-   - add	Clash YAML 订阅与本地导入新增支持顶层 `hosts` 域名映射覆写，改写服务器地址时自动保留原域名作为 TLS SNI，适配专线机场区域入口。
-
-  测速与性能
-   - add	节点卡片视图新增「按分组 / 单订阅」局部批量测速，仅测试本组节点并完整保留其余分组延迟，前后端双重防重复点击。
-   - update	全面重构批量测速链路并引入按机型硬件分档并发与弱机内存限制，显著降低测速期间 CPU 占用、闪存写入与启动等待时间，加快坏节点快速失败与单节点实时反馈。
-   - fix	修复机场专属 DNS 分流下测速频繁重启 DNS、节点缓存反复重写闪存、以及链式代理中转节点测速端口冲突导致延迟异常的问题。
-   - perf	200 节点批量测速实测较 3.6.3 显著提速（GS7 总耗时 `36.2s → 18.1s`，BD4 弱机 `38.1s → 26.4s`，首结果提速超 70%）。
+3.6.2.2（20261211）
+   - update	fix(mod): AnyTLS 主代理改用 anytls-zig 原名启动
+   - update	fix(mod): 保留上游 anytls-zig v0.1.11 批量二进制
+   - update	fix(ci): 定时任务同步上游时也要走 Bump，版本号才会带上本地序号
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
 
 3.6.2.1（20261211）
    - update	fix(mod): 保留上游 anytls-zig v0.1.11 批量二进制
@@ -49,24 +40,22 @@ fancyss Changelog
    - update	fix(anytls): enable game mode and UDP transparent proxy across all modes
    - update	feat(webtest): skip direct latency probing for pure SOCKS5 nodes
 
-  规则、分流与动态解析
-   - update	重构 `chnlist` 职责：仅用于国内 DNS 选路，不再直接加入防火墙直连名单，流量直连统一由大陆 IP 段与白名单控制，避免海外业务被误直连。
-   - update	大陆 IP 段（`chnroute` / `chnroute6`）切换为纯中国大陆运营商路由源，规则量精简约 40%，消除海外云 IP 段误判。
-   - add	规则集与 Xray 分流预设新增「绝地求生海外服（pubg）」分类，建议走代理。
-   - update	优化规则导出缓存复用，规则未变化时重启插件跳过重复导出以加快启动。
-   - fix	完善节点动态解析与防回环覆盖，修复机场专属 DNS、XDRIVE / Hysteria / WireGuard 等节点域名提取及分流启动顺序问题。
+3.6.1.7（20261210）
+   - update	fix(webtest): 1GB 档同时收敛 AnyTLS 与缓存构建并发（修正上一版插错位置）
+   - update	fix(webtest): 1GB 档 AnyTLS 测速并发 2 -> 1
+   - update	feat(update): 升级完成后自动补跑一次延迟测速
+   - update	fix(ui): 管理会话失效提示改为 120 秒一次
 
-  节点与协议
-   - fix	修复 Hysteria2 同时启用端口跳跃与混淆时无法拨号的问题。
-   - fix	兼容含 URL 编码字符的 SOCKS5 链接解析，修复离线导入 JSON 节点测速异常。
-   - fix	删除链式代理入口或出口节点后不再误报协议不支持，改为明确提示缺失端并在测速时自动跳过标注。
-   - update	更新国内公网 IP 检测源（移除已失效的 `ip.ddnsto.com`），改为多源并发竞速大幅缩短检测耗时。
+3.6.1.6（20261210）
+   - update	feat(update): 升级完成后自动补跑一次延迟测速
+   - update	fix(ui): 管理会话失效提示改为 120 秒一次
+   - update	fix(apply): 保存&应用改走完整应用，修复"配置操作未执行"
+   - update	fix(config): 修正 ss_config.sh 中未定义的 SCHEMA2_POSTSAVE_IDS_KEY
 
-  订阅与交互体验
-   - fix	修复存在失效链式节点时离线导入或订阅同步明显卡顿的问题，写入耗时降至 1 秒内。
-   - update	添加节点默认使用模式调整为 Xray 分流模式，修复添加后弹窗不自动关闭与列表未即时刷新的问题。
-   - update	全页面节点下拉框（账号设置、链式代理、故障转移、节点分流）统一显示实时延迟结果。
-   - add	新增住宅 IP（NodeMach）配置引导与全屋中转+落地配置教程。
+3.6.1.5（20261210）
+   - update	fix(apply): 保存&应用改走完整应用，修复"配置操作未执行"
+   - update	fix(config): 修正 ss_config.sh 中未定义的 SCHEMA2_POSTSAVE_IDS_KEY
+   - update	fix(ss_update): 解压前清理误删刚下载的安装包
 
 3.6.1.4（20261210）
    - update	fix(config): 修正 ss_config.sh 中未定义的 SCHEMA2_POSTSAVE_IDS_KEY
