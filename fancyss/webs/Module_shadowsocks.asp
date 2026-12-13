@@ -273,18 +273,18 @@ body .shunt-editor-layer .layui-layer-btn a{border-radius:5px !important;}
 .submgr-empty{padding:34px 22px;border:1px dashed rgba(255,255,255,0.1);border-radius:5px;background:rgba(18,24,34,0.44);color:#9fb6d1;line-height:1.9;text-align:center;}
 .submgr-empty-ad{display:block;margin-top:10px;padding:12px 14px;border-radius:5px;background:linear-gradient(135deg,rgba(255,140,0,0.22),rgba(255,62,62,0.2));border:1px solid rgba(255,140,0,0.35);color:#ffd166 !important;font-weight:700;line-height:1.8;text-decoration:none;box-shadow:0 12px 26px rgba(255,94,0,0.12);}
 .submgr-empty-ad strong{color:#ff7b00;}
-.nodemach-promo-row th{padding:8px 6px !important;background:transparent !important;text-align:left !important;font-weight:normal !important;border-top:none !important;}
-.nodemach-promo-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:11px 14px;border-radius:7px;background:linear-gradient(135deg,rgba(255,140,0,0.22),rgba(255,62,62,0.19));border:1px solid rgba(255,152,0,0.45);color:#ffd166 !important;line-height:1.65;box-shadow:0 10px 24px rgba(255,94,0,0.14);text-align:left;}
-.nodemach-promo-card.is-uri{margin-top:12px;}
-.nodemach-promo-main{flex:1 1 320px;min-width:0;}
-.nodemach-promo-title{font-size:13px;font-weight:700;color:#ffd166;line-height:1.55;}
+.nodemach-promo-row th{padding:5px 4px !important;background:transparent !important;text-align:left !important;font-weight:normal !important;border-top:none !important;}
+.nodemach-promo-card{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:nowrap;padding:7px 12px;border-radius:7px;background:linear-gradient(135deg,rgba(255,140,0,0.22),rgba(255,62,62,0.19));border:1px solid rgba(255,152,0,0.45);color:#ffd166 !important;line-height:1.35;box-shadow:0 6px 16px rgba(255,94,0,0.13);text-align:left;}
+.nodemach-promo-card.is-uri{margin-top:8px;}
+.nodemach-promo-main{flex:1 1 auto;min-width:0;}
+.nodemach-promo-title{font-size:12px;font-weight:700;color:#ffd166;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .nodemach-promo-title strong{color:#ff8a1f;}
-.nodemach-promo-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:linear-gradient(135deg,#ff7b00,#ff3e3e);color:#fff;font-size:11px;font-weight:700;vertical-align:middle;}
-.nodemach-promo-sub{margin-top:3px;font-size:12px;color:#ffe6b3;opacity:.94;line-height:1.55;}
-.nodemach-promo-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto;}
-.nodemach-promo-btn{display:inline-flex;align-items:center;justify-content:center;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none !important;white-space:nowrap;transition:transform .16s ease,box-shadow .16s ease,background .16s ease;}
+.nodemach-promo-badge{display:inline-block;margin-left:5px;padding:0 6px;border-radius:999px;background:linear-gradient(135deg,#ff7b00,#ff3e3e);color:#fff;font-size:10px;font-weight:700;line-height:1.55;vertical-align:middle;}
+.nodemach-promo-sub{margin-top:2px;font-size:11px;color:#ffe6b3;opacity:.92;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.nodemach-promo-actions{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;flex:0 0 auto;}
+.nodemach-promo-btn{display:inline-flex;align-items:center;justify-content:center;padding:4px 10px;border-radius:5px;font-size:11px;font-weight:700;line-height:1.45;text-decoration:none !important;white-space:nowrap;transition:transform .16s ease,box-shadow .16s ease,background .16s ease;}
 .nodemach-promo-btn:hover{transform:translateY(-1px);}
-.nodemach-promo-btn.primary{background:linear-gradient(135deg,#ff8c00,#ff4d4f);color:#fff !important;box-shadow:0 6px 16px rgba(255,94,0,0.28);}
+.nodemach-promo-btn.primary{background:linear-gradient(135deg,#ff8c00,#ff4d4f);color:#fff !important;box-shadow:0 4px 12px rgba(255,94,0,0.26);}
 .nodemach-promo-btn.secondary{background:rgba(255,255,255,0.1);border:1px solid rgba(255,209,102,0.42);color:#ffd166 !important;}
 .nodemach-promo-btn.secondary:hover{background:rgba(255,209,102,0.18);color:#fff !important;}
 .node-card-shell{width:750px;overflow:hidden;}
@@ -339,11 +339,43 @@ body.node-card-drag-active .node-card:not(.is-card-dragging):hover{transform:non
 .node-card-type.proto-socks5{background:rgba(14,165,233,0.18);border-color:rgba(56,189,248,0.28);color:#bae6fd;}
 .node-card-type.proto-chain{background:rgba(168,85,247,0.22);border-color:rgba(168,85,247,0.36);color:#f3e8ff;}
 .vpnClientTitle td{white-space:nowrap;padding:0 6px;}
-.chain-preview-box{padding:8px 10px;border-radius:6px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.24);color:#e2e8f0;font-size:12px;line-height:1.6;}
-.chain-preview-box .chain-hop{display:inline-block;padding:1px 6px;border-radius:4px;background:rgba(56,189,248,0.15);border:1px solid rgba(56,189,248,0.30);color:#e0f2fe;}
-.chain-preview-box .chain-arrow{margin:0 5px;color:#94a3b8;}
-.chain-preview-box .chain-warn{margin-top:4px;color:#fbbf24;}
-.chain-preview-box .chain-err{margin-top:4px;color:#f87171;}
+.alpn-check-label{display:inline-flex;align-items:center;gap:4px;margin-right:14px;cursor:pointer;user-select:none;vertical-align:middle;}
+.alpn-check-label input[type="checkbox"]{margin:0;cursor:pointer;}
+#table_add_nodes input::placeholder,#table_add_nodes textarea::placeholder,#table_basic input::placeholder,#table_basic textarea::placeholder{color:rgba(226,232,240,0.56);opacity:1;}
+.chain-preview-box{box-sizing:border-box;width:100%;padding:9px 11px;border-radius:7px;background:linear-gradient(180deg,rgba(16,24,38,0.78),rgba(11,17,28,0.84));border:1px solid rgba(100,148,196,0.28);color:#e2e8f0;font-size:12px;line-height:1.45;box-shadow:inset 0 1px 0 rgba(255,255,255,0.03);}
+#table_add_nodes .chain-preview-box{width:412px;}
+#table_basic .chain-preview-box{width:440px;}
+.chain-preview-empty{display:flex;align-items:flex-start;gap:7px;color:#cbd5e1;font-size:12px;line-height:1.55;}
+.chain-preview-empty svg{flex:0 0 14px;margin-top:2px;color:#38bdf8;}
+.chain-topo-list{display:flex;flex-direction:column;gap:2px;}
+.chain-topo-step{position:relative;display:flex;align-items:center;gap:7px;min-height:24px;padding:2px 0 2px 17px;}
+.chain-topo-step:not(:last-child)::before{content:"";position:absolute;left:5px;top:16px;bottom:-10px;width:1.5px;background:linear-gradient(180deg,rgba(148,163,184,0.52),rgba(148,163,184,0.22));}
+.chain-topo-dot{position:absolute;left:2px;top:50%;transform:translateY(-50%);width:7px;height:7px;border-radius:999px;background:#94a3b8;box-sizing:border-box;}
+.chain-topo-step.is-local .chain-topo-dot{background:#94a3b8;box-shadow:0 0 0 2px rgba(148,163,184,0.18);}
+.chain-topo-step.is-relay .chain-topo-dot{background:#38bdf8;box-shadow:0 0 0 2px rgba(56,189,248,0.22),0 0 8px rgba(56,189,248,0.45);}
+.chain-topo-step.is-landing .chain-topo-dot{background:#a78bfa;box-shadow:0 0 0 2px rgba(167,139,250,0.22),0 0 8px rgba(167,139,250,0.45);}
+.chain-topo-step.is-target .chain-topo-dot{background:#4ade80;box-shadow:0 0 0 2px rgba(74,222,128,0.2);}
+.chain-topo-step.is-empty .chain-topo-dot{background:transparent;border:1.5px solid rgba(148,163,184,0.55);box-shadow:none;}
+.chain-topo-step.is-err .chain-topo-dot{background:#f87171;box-shadow:0 0 0 2px rgba(248,113,113,0.25);}
+.chain-topo-role{flex:0 0 auto;min-width:30px;padding:1px 5px;border-radius:4px;background:rgba(148,163,184,0.14);border:1px solid rgba(148,163,184,0.22);color:#cbd5e1;font-size:10px;font-weight:700;line-height:1.35;text-align:center;}
+.chain-topo-step.is-relay .chain-topo-role{background:rgba(56,189,248,0.14);border-color:rgba(56,189,248,0.3);color:#bae6fd;}
+.chain-topo-step.is-landing .chain-topo-role{background:rgba(167,139,250,0.14);border-color:rgba(167,139,250,0.3);color:#ddd6fe;}
+.chain-topo-step.is-target .chain-topo-role{background:rgba(74,222,128,0.12);border-color:rgba(74,222,128,0.28);color:#bbf7d0;}
+.chain-topo-step.is-empty .chain-topo-role{background:rgba(148,163,184,0.08);border-color:rgba(148,163,184,0.18);color:#94a3b8;}
+.chain-topo-body{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:6px;}
+.chain-topo-proto{min-width:auto !important;padding:1px 6px !important;font-size:10px !important;line-height:1.35 !important;flex:0 0 auto;}
+.chain-topo-proto.is-empty{background:rgba(148,163,184,0.1);border-color:rgba(148,163,184,0.24);color:#94a3b8;}
+.chain-topo-name{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f1f5f9;font-size:12px;font-weight:500;}
+.chain-topo-step.is-local .chain-topo-name,.chain-topo-step.is-target .chain-topo-name{color:#cbd5e1;font-weight:400;}
+.chain-topo-step.is-empty .chain-topo-name{color:#94a3b8;font-style:italic;font-weight:400;}
+.chain-topo-lat{flex:0 0 auto;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);font-size:10px;font-weight:600;line-height:1.35;color:#94a3b8;white-space:nowrap;}
+.chain-topo-lat.lat-fast{color:#4ade80;border-color:rgba(74,222,128,0.25);background:rgba(34,197,94,0.1);}
+.chain-topo-lat.lat-mid{color:#fbbf24;border-color:rgba(251,191,36,0.28);background:rgba(245,158,11,0.1);}
+.chain-topo-lat.lat-slow{color:#f87171;border-color:rgba(248,113,113,0.3);background:rgba(239,68,68,0.12);}
+.chain-preview-box .chain-warn,.chain-preview-box .chain-err{display:flex;align-items:flex-start;gap:6px;margin-top:8px;padding:6px 8px;border-radius:5px;font-size:11px;line-height:1.45;}
+.chain-preview-box .chain-warn svg,.chain-preview-box .chain-err svg{flex:0 0 13px;margin-top:1px;}
+.chain-preview-box .chain-warn{background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.32);color:#fcd34d;}
+.chain-preview-box .chain-err{background:rgba(239,68,68,0.14);border:1px solid rgba(248,113,113,0.36);color:#fca5a5;}
 .node-card-latency{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:42px;max-width:58px;margin-left:0px;padding:3.5px 5px;border-radius:999px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.06);font-size:11px;line-height:1;}
 .node-card-latency.is-chain-broken{max-width:74px;white-space:nowrap;border-color:rgba(239,68,68,0.45);background:rgba(239,68,68,0.14);}
 .node-card-latency.latency_btn{cursor:pointer;transition:border-color .16s ease,background .16s ease,box-shadow .16s ease;}
@@ -376,6 +408,132 @@ body .submgr-editor-layer .layui-layer-btn a{border-radius:5px !important;}
 body .submgr-editor-layer .layui-layer-btn .layui-layer-btn1{background:linear-gradient(135deg,#159957,#38d27a) !important;border-color:#159957 !important;color:#fff !important;box-shadow:0 10px 20px rgba(0,0,0,0.18) !important;font-weight:700 !important;}
 body .submgr-layer .ss_btn{border-radius:5px !important;}
 body .submgr-log-layer .layui-layer-btn a.submgr-log-close-disabled{background:#6b7280 !important;border-color:#6b7280 !important;color:#eef2f7 !important;cursor:not-allowed !important;pointer-events:none !important;opacity:.72 !important;}
+.socks5-warn-body{padding:16px 20px 8px;color:#e2e8f0;font-size:12.5px;line-height:1.6;box-sizing:border-box;}
+.socks5-warn-nodes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;}
+.socks5-warn-node-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 9px;border-radius:6px;background:rgba(14,165,233,0.12);border:1px solid rgba(56,189,248,0.3);color:#e0f2fe;font-size:12px;}
+.socks5-warn-node-role{flex:0 0 auto;padding:1px 5px;border-radius:4px;background:rgba(56,189,248,0.2);color:#bae6fd;font-size:10px;font-weight:700;}
+.socks5-warn-node-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;}
+.socks5-warn-card{padding:11px 13px;border-radius:8px;margin-bottom:10px;}
+.socks5-warn-card.is-danger{background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.36);}
+.socks5-warn-card.is-tip{background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.24);margin-bottom:4px;}
+.socks5-warn-card-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;margin-bottom:6px;}
+.socks5-warn-card.is-danger .socks5-warn-card-title{color:#fcd34d;}
+.socks5-warn-card.is-tip .socks5-warn-card-title{color:#7dd3fc;}
+.socks5-warn-list{margin:0;padding-left:18px;color:#cbd5e1;}
+.socks5-warn-list li{margin:4px 0;}
+.socks5-warn-list strong{color:#f8fafc;}
+body .socks5-warn-layer .layui-layer-btn{text-align:center !important;padding:6px 18px 16px !important;}
+body .socks5-warn-layer .layui-layer-btn a{height:32px !important;line-height:32px !important;padding:0 18px !important;border-radius:6px !important;font-size:12px !important;font-weight:700 !important;}
+body .socks5-warn-layer .layui-layer-btn .layui-layer-btn0{background:rgba(255,255,255,0.1) !important;border-color:rgba(255,255,255,0.22) !important;color:#f1f5f9 !important;}
+body .socks5-warn-layer .layui-layer-btn .layui-layer-btn1{background:linear-gradient(135deg,#d97706,#dc2626) !important;border-color:rgba(248,113,113,0.45) !important;color:#fff !important;box-shadow:0 6px 16px rgba(220,38,38,0.25) !important;}
+.smrt-cache-mgr-ico{width:13px;height:13px;flex:none;opacity:.92;}
+#app[skin] .ss_btn.smrt-cache-mgr-btn,
+#app[skin] .ss_btn.smrt-cache-mgr-btn:hover{display:inline-flex;align-items:center;justify-content:center;gap:5px;box-sizing:border-box;width:auto;min-width:auto;height:26px;padding:0 11px;margin:0;border-radius:5px;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;vertical-align:middle;text-decoration:none;cursor:pointer;color:#fff;transition:background .15s ease,border-color .15s ease,box-shadow .15s ease;}
+#app[skin=ASUSWRT] .ss_btn.smrt-cache-mgr-btn{border:1px solid rgba(56,189,248,0.42);background:linear-gradient(180deg,#1c5163 0%,#0f303c 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.14),0 1px 3px rgba(0,0,0,0.28);}
+#app[skin=ASUSWRT] .ss_btn.smrt-cache-mgr-btn:hover{border:1px solid rgba(56,189,248,0.72);background:linear-gradient(180deg,#25728c 0%,#15495c 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.2),0 2px 8px rgba(56,189,248,0.22);}
+#app[skin=ROG] .ss_btn.smrt-cache-mgr-btn{border:1px solid rgba(255,90,90,0.48);background:linear-gradient(180deg,#a60a24 0%,#700618 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.14),0 1px 3px rgba(0,0,0,0.32);}
+#app[skin=ROG] .ss_btn.smrt-cache-mgr-btn:hover{border:1px solid rgba(255,120,120,0.75);background:linear-gradient(180deg,#cf0a2c 0%,#91071f 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.2),0 2px 8px rgba(220,38,38,0.28);}
+#app[skin=TUF] .ss_btn.smrt-cache-mgr-btn{border:1px solid rgba(251,146,60,0.5);background:linear-gradient(180deg,#a97311 0%,#74500b 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.14),0 1px 3px rgba(0,0,0,0.32);}
+#app[skin=TUF] .ss_btn.smrt-cache-mgr-btn:hover{border:1px solid rgba(251,176,84,0.78);background:linear-gradient(180deg,#c58813 0%,#92650F 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.2),0 2px 8px rgba(234,88,12,0.28);}
+#app[skin=TS] .ss_btn.smrt-cache-mgr-btn{border:1px solid rgba(46,217,195,0.5);background:linear-gradient(180deg,#1aa393 0%,#0a685b 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.16),0 1px 3px rgba(0,0,0,0.3);}
+#app[skin=TS] .ss_btn.smrt-cache-mgr-btn:hover{border:1px solid rgba(94,234,212,0.78);background:linear-gradient(180deg,#2ed9c3 0%,#159485 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.22),0 2px 8px rgba(46,217,195,0.28);}
+.smrt-cache-summary-badge{display:inline-flex;align-items:center;gap:5px;box-sizing:border-box;height:24px;margin-left:8px;padding:0 10px;border-radius:999px;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.28);color:#bae6fd;font-size:11px;line-height:1;vertical-align:middle;white-space:nowrap;}
+.smrt-cache-summary-badge.is-off{background:rgba(148,163,184,0.12);border-color:rgba(148,163,184,0.28);color:#cbd5e1;}
+#smartdns_cache_manager_root{box-sizing:border-box;}
+#smartdns_cache_manager_root.is-fill{height:100%;}
+.smrt-cache-shell{padding:11px 18px 6px;color:#e2e8f0;font-size:12px;box-sizing:border-box;}
+.smrt-cache-shell.is-fill{height:100%;display:flex;flex-direction:column;padding-bottom:12px;}
+.smrt-cache-shell.is-fill .submgr-tabs,
+.smrt-cache-shell.is-fill .smrt-viewer-top,
+.smrt-cache-shell.is-fill .smrt-viewer-filter{flex:0 0 auto;}
+.smrt-cache-card.is-nocache-card{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;margin-bottom:0;}
+.smrt-cache-card.is-nocache-card .smrt-nocache-textarea{flex:1 1 auto;min-height:140px;resize:none;}
+.smrt-cache-shell.is-fill .smrt-viewer-table-wrap{flex:1 1 auto;min-height:180px;max-height:none;}
+.smrt-cache-presets{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:5px;}
+.smrt-cache-preset-desc{font-size:11px;color:#94a3b8;line-height:1.45;margin:0 0 8px 2px;padding-left:2px;}
+.smrt-cache-preset-label{font-size:11px;color:#94a3b8;font-weight:700;margin-right:2px;}
+.smrt-cache-preset{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;border:1px solid rgba(148,163,184,0.24);background:rgba(255,255,255,0.04);color:#cbd5e1;font-size:11px;font-weight:600;cursor:pointer;transition:all .16s ease;user-select:none;}
+.smrt-cache-preset:hover{border-color:rgba(96,165,250,0.45);color:#fff;background:rgba(59,130,246,0.14);}
+.smrt-cache-preset.active{background:linear-gradient(135deg,#2563eb,#38bdf8);border-color:rgba(96,165,250,0.6);color:#fff;box-shadow:0 4px 12px rgba(37,99,235,0.26);}
+.smrt-cache-card{padding:10px 14px;border-radius:8px;background:rgba(15,23,36,0.62);border:1px solid rgba(100,148,196,0.22);margin-bottom:8px;}
+.smrt-cache-card.is-dimmed{opacity:.44;pointer-events:none;}
+.smrt-cache-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;}
+.smrt-cache-card-head.is-compact{margin-bottom:0;}
+.smrt-cache-card-title{font-size:12.5px;font-weight:700;color:#f1f5f9;}
+.smrt-cache-card-desc{font-size:11px;color:#94a3b8;margin-top:2px;line-height:1.45;}
+.smrt-cache-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;}
+.smrt-cache-field{display:flex;flex-direction:column;gap:4px;}
+.smrt-cache-field label{font-size:11.5px;color:#cbd5e1;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:6px;}
+.smrt-cache-field-hint{font-size:10.5px;color:#94a3b8;font-weight:400;}
+.smrt-cache-input-row{display:flex;align-items:center;gap:6px;}
+.smrt-cache-input{flex:1 1 auto;min-width:0;height:28px;padding:0 9px;border-radius:5px;border:1px solid rgba(148,163,184,0.28);background:rgba(0,0,0,0.34);color:#f8fafc;font-size:12px;box-sizing:border-box;outline:none;transition:border-color .15s ease;}
+.smrt-cache-input:focus{border-color:#38bdf8;box-shadow:0 0 0 2px rgba(56,189,248,0.16);}
+.smrt-cache-qchip{flex:0 0 auto;padding:2px 7px;border-radius:4px;border:1px solid rgba(148,163,184,0.24);background:rgba(255,255,255,0.05);color:#cbd5e1;font-size:10.5px;cursor:pointer;transition:all .14s ease;}
+.smrt-cache-qchip:hover{border-color:rgba(56,189,248,0.5);color:#fff;background:rgba(56,189,248,0.16);}
+.smrt-cache-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid rgba(148,163,184,0.12);}
+.smrt-cache-toggle-row:first-child{border-top:none;padding-top:0;}
+.smrt-cache-switch{position:relative;display:inline-block;width:36px;height:20px;flex:0 0 36px;}
+.smrt-cache-switch input{opacity:0;width:0;height:0;position:absolute;}
+.smrt-cache-slider{position:absolute;inset:0;cursor:pointer;border-radius:999px;background:rgba(148,163,184,0.3);border:1px solid rgba(148,163,184,0.32);transition:all .18s ease;}
+.smrt-cache-slider::before{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:999px;background:#e2e8f0;transition:transform .18s ease;}
+.smrt-cache-switch input:checked + .smrt-cache-slider{background:linear-gradient(135deg,#2563eb,#38bdf8);border-color:rgba(56,189,248,0.65);}
+.smrt-cache-switch input:checked + .smrt-cache-slider::before{transform:translateX(16px);background:#fff;}
+.smrt-cache-warn-note{display:flex;align-items:flex-start;gap:6px;margin-top:7px;padding:6px 9px;border-radius:5px;background:rgba(245,158,11,0.11);border:1px solid rgba(245,158,11,0.32);color:#fcd34d;font-size:11px;line-height:1.45;}
+.smrt-cache-warn-note svg{flex:0 0 13px;margin-top:1px;}
+.smrt-nocache-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0;}
+.smrt-nocache-chip{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;border:1px solid rgba(56,189,248,0.28);background:rgba(56,189,248,0.1);color:#bae6fd;font-size:11px;cursor:pointer;transition:all .14s ease;user-select:none;}
+.smrt-nocache-chip:hover{background:rgba(56,189,248,0.22);color:#fff;}
+.smrt-nocache-chip.is-added{background:rgba(34,197,94,0.16);border-color:rgba(74,222,128,0.38);color:#bbf7d0;}
+.smrt-nocache-textarea{width:100%;min-height:210px;box-sizing:border-box;border-radius:6px;background:rgba(0,0,0,0.36);border:1px solid rgba(148,163,184,0.26);color:#f1f5f9;padding:10px 12px;font-size:12px;line-height:1.65;resize:vertical;font-family:Menlo,Monaco,Consolas,"Courier New",monospace;outline:none;}
+.smrt-nocache-textarea:focus{border-color:#38bdf8;box-shadow:0 0 0 2px rgba(56,189,248,0.16);}
+.smrt-nocache-foot{display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-size:11px;color:#94a3b8;}
+.smrt-viewer-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
+.smrt-viewer-subtabs{display:inline-flex;gap:4px;padding:3px;border-radius:7px;background:rgba(0,0,0,0.28);border:1px solid rgba(148,163,184,0.18);}
+.smrt-cache-subtab{padding:4px 10px;border-radius:5px;font-size:11.5px;font-weight:600;color:#94a3b8;cursor:pointer;transition:all .15s ease;user-select:none;}
+.smrt-cache-subtab:hover{color:#e2e8f0;}
+.smrt-cache-subtab.active{background:rgba(56,189,248,0.22);color:#e0f2fe;}
+.smrt-viewer-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.smrt-vbtn{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:5px;border:1px solid rgba(148,163,184,0.28);background:rgba(255,255,255,0.07);color:#e2e8f0;font-size:11.5px;font-weight:600;cursor:pointer;transition:all .15s ease;white-space:nowrap;}
+.smrt-vbtn:hover{background:rgba(255,255,255,0.14);color:#fff;}
+.smrt-vbtn.is-snap{border-color:rgba(56,189,248,0.38);background:rgba(56,189,248,0.12);color:#bae6fd;}
+.smrt-vbtn.is-snap:hover{background:rgba(56,189,248,0.24);color:#fff;}
+.smrt-vbtn.is-danger{border-color:rgba(248,113,113,0.4);background:rgba(239,68,68,0.14);color:#fecaca;}
+.smrt-vbtn.is-danger:hover{background:rgba(239,68,68,0.28);color:#fff;}
+.smrt-viewer-filter{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
+.smrt-viewer-filter-sep{width:1px;height:14px;background:rgba(148,163,184,0.26);margin:0 1px;flex:0 0 1px;}
+.smrt-viewer-search{flex:1 1 150px;min-width:130px;height:27px;padding:0 10px;border-radius:5px;border:1px solid rgba(148,163,184,0.26);background:rgba(0,0,0,0.34);color:#f8fafc;font-size:12px;outline:none;}
+.smrt-viewer-search:focus{border-color:#38bdf8;}
+.smrt-viewer-stats{font-size:11px;color:#94a3b8;white-space:nowrap;margin-left:auto;}
+.smrt-ip-cell{display:inline-flex;align-items:center;gap:5px;max-width:100%;vertical-align:middle;}
+.smrt-ip-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+.smrt-geo-ico{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:15px;height:13px;}
+.smrt-cache-qchip.is-grp-chn{border-color:rgba(52,211,153,0.65);color:#6ee7b7;background:rgba(16,185,129,0.16);}
+.smrt-cache-qchip.is-grp-gfw{border-color:rgba(96,165,250,0.65);color:#93c5fd;background:rgba(59,130,246,0.18);}
+.smrt-cache-qchip.is-grp-def{border-color:rgba(251,191,36,0.6);color:#fde68a;background:rgba(245,158,11,0.16);}
+.smrt-viewer-table-wrap{max-height:285px;overflow-y:auto;border-radius:7px;border:1px solid rgba(148,163,184,0.2);background:rgba(10,16,26,0.65);scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent;}
+.smrt-viewer-table-wrap::-webkit-scrollbar,body .smrt-cache-layer .layui-layer-content::-webkit-scrollbar{width:6px;height:6px;}
+.smrt-viewer-table-wrap::-webkit-scrollbar-track,body .smrt-cache-layer .layui-layer-content::-webkit-scrollbar-track{background:transparent;}
+.smrt-viewer-table-wrap::-webkit-scrollbar-thumb,body .smrt-cache-layer .layui-layer-content::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.34);border-radius:999px;}
+.smrt-viewer-table-wrap::-webkit-scrollbar-thumb:hover,body .smrt-cache-layer .layui-layer-content::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,0.54);}
+.smrt-viewer-table{width:100%;border-collapse:collapse;font-size:11.5px;table-layout:fixed;}
+.smrt-viewer-table th{position:sticky;top:0;z-index:2;padding:7px 8px;text-align:left;background:#162233;color:#94a3b8;font-weight:700;border-bottom:1px solid rgba(148,163,184,0.2);white-space:nowrap;}
+.smrt-viewer-table td{padding:6px 8px;border-bottom:1px solid rgba(148,163,184,0.1);color:#e2e8f0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;}
+.smrt-viewer-table tr:hover td{background:rgba(255,255,255,0.03);}
+.smrt-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700;line-height:1.4;}
+.smrt-badge.is-a{background:rgba(56,189,248,0.15);color:#7dd3fc;}
+.smrt-badge.is-aaaa{background:rgba(167,139,250,0.16);color:#ddd6fe;}
+.smrt-badge.is-other{background:rgba(148,163,184,0.16);color:#cbd5e1;}
+.smrt-badge.is-hit{background:rgba(34,197,94,0.16);color:#86efac;border:1px solid rgba(74,222,128,0.28);}
+.smrt-badge.is-miss{background:rgba(59,130,246,0.16);color:#93c5fd;border:1px solid rgba(96,165,250,0.28);}
+.smrt-badge.is-ttl{background:rgba(245,158,11,0.14);color:#fde68a;border:1px solid rgba(251,191,36,0.26);}
+.smrt-row-nc-btn{padding:1px 7px;border-radius:4px;border:1px solid rgba(148,163,184,0.28);background:rgba(255,255,255,0.06);color:#cbd5e1;font-size:10.5px;cursor:pointer;transition:all .14s ease;}
+.smrt-row-nc-btn:hover{border-color:rgba(251,191,36,0.5);color:#fde68a;background:rgba(245,158,11,0.14);}
+.smrt-row-nc-btn.is-excluded{border-color:rgba(74,222,128,0.34);background:rgba(34,197,94,0.14);color:#86efac;cursor:default;}
+.smrt-viewer-empty{padding:36px 16px;text-align:center;color:#94a3b8;line-height:1.75;font-size:12px;}
+body .smrt-cache-layer .layui-layer-content{box-sizing:border-box;max-height:calc(88vh - 108px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.34) transparent;}
+body .smrt-cache-layer .layui-layer-btn .layui-layer-btn0{background:linear-gradient(135deg,#2563eb,#38bdf8) !important;border-color:rgba(56,189,248,0.5) !important;color:#fff !important;font-weight:700 !important;}
+body .smrt-cache-layer .layui-layer-btn .layui-layer-btn1{background:rgba(255,255,255,0.08) !important;border-color:rgba(255,255,255,0.18) !important;color:#e2e8f0 !important;}
+body .smrt-cache-layer .layui-layer-btn .layui-layer-btn2{background:rgba(255,255,255,0.05) !important;border-color:rgba(255,255,255,0.15) !important;color:#cbd5e1 !important;}
 .sslinks-login-box{padding:18px 22px 20px;color:#e6eef8;font-size:13px;max-height:calc(82vh - 58px);overflow-y:auto;box-sizing:border-box;}
 .sslinks-login-note{padding:12px 14px;margin-bottom:14px;border-radius:8px;background:rgba(37,99,235,0.13);border:1px solid rgba(96,165,250,0.24);line-height:1.7;color:#dcecff;}
 .sslinks-login-row{display:flex;align-items:center;gap:12px;margin:12px 0;}
@@ -503,6 +661,65 @@ body[skin="ROG"] .node-card-section-test-btn:hover:not(.is-disabled):not(:disabl
 	background: rgba(255,70,70,0.28);
 	border-color: rgba(255,110,110,0.52);
 	color: #fff;
+}
+body[skin="ROG"] #table_add_nodes input::placeholder,
+body[skin="ROG"] #table_add_nodes textarea::placeholder,
+body[skin="ROG"] #table_basic input::placeholder,
+body[skin="ROG"] #table_basic textarea::placeholder {
+	color: rgba(255,214,214,0.52);
+}
+body[skin="ROG"] .chain-preview-box {
+	background: linear-gradient(180deg, rgba(44,12,16,0.78), rgba(22,8,12,0.88));
+	border-color: rgba(255,70,70,0.32);
+}
+body[skin="ROG"] .chain-topo-step:not(:last-child)::before {
+	background: linear-gradient(180deg, rgba(255,110,110,0.48), rgba(255,110,110,0.18));
+}
+body[skin="ROG"] .chain-topo-step.is-relay .chain-topo-dot {
+	background: #ff6b6b;
+	box-shadow: 0 0 0 2px rgba(255,107,107,0.22), 0 0 8px rgba(255,70,70,0.45);
+}
+body[skin="ROG"] .chain-topo-step.is-relay .chain-topo-role {
+	background: rgba(255,70,70,0.18);
+	border-color: rgba(255,100,100,0.35);
+	color: #ffc9c9;
+}
+body[skin="ROG"] .chain-preview-empty svg {
+	color: #ff6b6b;
+}
+body[skin="ROG"] .smrt-cache-summary-badge {
+	background: rgba(255,70,70,0.14);
+	border-color: rgba(255,90,90,0.34);
+	color: #ffc2c2;
+}
+body[skin="ROG"] .smrt-cache-card {
+	background: rgba(34,10,14,0.72);
+	border-color: rgba(255,70,70,0.26);
+}
+body[skin="ROG"] .smrt-cache-preset.active,
+body[skin="ROG"] .smrt-cache-switch input:checked + .smrt-cache-slider,
+body[skin="ROG"] .smrt-cache-layer .layui-layer-btn .layui-layer-btn0 {
+	background: linear-gradient(135deg,#dc2626,#ff5757) !important;
+	border-color: rgba(255,96,96,0.58) !important;
+	box-shadow: 0 4px 12px rgba(220,38,38,0.28) !important;
+}
+body[skin="ROG"] .smrt-cache-subtab.active {
+	background: rgba(255,70,70,0.24);
+	color: #ffd6d6;
+}
+body[skin="ROG"] .smrt-nocache-chip {
+	border-color: rgba(255,90,90,0.34);
+	background: rgba(255,70,70,0.12);
+	color: #ffc2c2;
+}
+body[skin="ROG"] .smrt-viewer-table th {
+	background: #2b1015;
+}
+body[skin="ROG"] .smrt-cache-input:focus,
+body[skin="ROG"] .smrt-nocache-textarea:focus,
+body[skin="ROG"] .smrt-viewer-search:focus {
+	border-color: #ff5757;
+	box-shadow: 0 0 0 2px rgba(255,87,87,0.18);
 }
 body[skin="ROG"] .submgr-tab.active {
 	background: linear-gradient(135deg,#dc2626,#ff5757);
@@ -641,6 +858,59 @@ body[skin="TUF"] .node-card-section-test-btn:hover:not(.is-disabled):not(:disabl
 	border-color: rgba(251,176,90,0.52);
 	color: #fff;
 }
+body[skin="TUF"] .chain-preview-box {
+	background: linear-gradient(180deg, rgba(40,26,12,0.82), rgba(22,14,8,0.88));
+	border-color: rgba(251,146,60,0.34);
+}
+body[skin="TUF"] .chain-topo-step:not(:last-child)::before {
+	background: linear-gradient(180deg, rgba(251,146,60,0.48), rgba(251,146,60,0.18));
+}
+body[skin="TUF"] .chain-topo-step.is-relay .chain-topo-dot {
+	background: #fb923c;
+	box-shadow: 0 0 0 2px rgba(251,146,60,0.22), 0 0 8px rgba(251,146,60,0.45);
+}
+body[skin="TUF"] .chain-topo-step.is-relay .chain-topo-role {
+	background: rgba(251,146,60,0.16);
+	border-color: rgba(251,146,60,0.34);
+	color: #fed7aa;
+}
+body[skin="TUF"] .chain-preview-empty svg {
+	color: #fb923c;
+}
+body[skin="TUF"] .smrt-cache-summary-badge {
+	background: rgba(251,146,60,0.14);
+	border-color: rgba(251,146,60,0.34);
+	color: #fed7aa;
+}
+body[skin="TUF"] .smrt-cache-card {
+	background: rgba(34,22,12,0.72);
+	border-color: rgba(251,146,60,0.26);
+}
+body[skin="TUF"] .smrt-cache-preset.active,
+body[skin="TUF"] .smrt-cache-switch input:checked + .smrt-cache-slider,
+body[skin="TUF"] .smrt-cache-layer .layui-layer-btn .layui-layer-btn0 {
+	background: linear-gradient(135deg,#ea580c,#fb923c) !important;
+	border-color: rgba(251,146,60,0.58) !important;
+	box-shadow: 0 4px 12px rgba(234,88,12,0.28) !important;
+}
+body[skin="TUF"] .smrt-cache-subtab.active {
+	background: rgba(251,146,60,0.24);
+	color: #ffedd5;
+}
+body[skin="TUF"] .smrt-nocache-chip {
+	border-color: rgba(251,146,60,0.34);
+	background: rgba(251,146,60,0.12);
+	color: #fed7aa;
+}
+body[skin="TUF"] .smrt-viewer-table th {
+	background: #2b1d10;
+}
+body[skin="TUF"] .smrt-cache-input:focus,
+body[skin="TUF"] .smrt-nocache-textarea:focus,
+body[skin="TUF"] .smrt-viewer-search:focus {
+	border-color: #fb923c;
+	box-shadow: 0 0 0 2px rgba(251,146,60,0.18);
+}
 body[skin="TUF"] .submgr-tab.active {
 	background: linear-gradient(135deg,#ea580c,#fb923c);
 	border-color: rgba(251,146,60,0.48);
@@ -716,6 +986,59 @@ body[skin="TS"] .node-card-section-test-btn:hover:not(.is-disabled):not(:disable
 	background: rgba(34,211,238,0.26);
 	border-color: rgba(103,232,249,0.52);
 	color: #fff;
+}
+body[skin="TS"] .chain-preview-box {
+	background: linear-gradient(180deg, rgba(12,32,38,0.82), rgba(8,20,24,0.88));
+	border-color: rgba(34,211,238,0.32);
+}
+body[skin="TS"] .chain-topo-step:not(:last-child)::before {
+	background: linear-gradient(180deg, rgba(34,211,238,0.46), rgba(34,211,238,0.18));
+}
+body[skin="TS"] .chain-topo-step.is-relay .chain-topo-dot {
+	background: #22d3ee;
+	box-shadow: 0 0 0 2px rgba(34,211,238,0.22), 0 0 8px rgba(34,211,238,0.45);
+}
+body[skin="TS"] .chain-topo-step.is-relay .chain-topo-role {
+	background: rgba(34,211,238,0.16);
+	border-color: rgba(34,211,238,0.32);
+	color: #a5f3fc;
+}
+body[skin="TS"] .chain-preview-empty svg {
+	color: #22d3ee;
+}
+body[skin="TS"] .smrt-cache-summary-badge {
+	background: rgba(34,211,238,0.14);
+	border-color: rgba(34,211,238,0.34);
+	color: #a5f3fc;
+}
+body[skin="TS"] .smrt-cache-card {
+	background: rgba(10,28,34,0.74);
+	border-color: rgba(34,211,238,0.26);
+}
+body[skin="TS"] .smrt-cache-preset.active,
+body[skin="TS"] .smrt-cache-switch input:checked + .smrt-cache-slider,
+body[skin="TS"] .smrt-cache-layer .layui-layer-btn .layui-layer-btn0 {
+	background: linear-gradient(135deg,#0891b2,#22d3ee) !important;
+	border-color: rgba(34,211,238,0.58) !important;
+	box-shadow: 0 4px 12px rgba(8,145,178,0.28) !important;
+}
+body[skin="TS"] .smrt-cache-subtab.active {
+	background: rgba(34,211,238,0.24);
+	color: #cffafe;
+}
+body[skin="TS"] .smrt-nocache-chip {
+	border-color: rgba(34,211,238,0.34);
+	background: rgba(34,211,238,0.12);
+	color: #a5f3fc;
+}
+body[skin="TS"] .smrt-viewer-table th {
+	background: #0d242c;
+}
+body[skin="TS"] .smrt-cache-input:focus,
+body[skin="TS"] .smrt-nocache-textarea:focus,
+body[skin="TS"] .smrt-viewer-search:focus {
+	border-color: #22d3ee;
+	box-shadow: 0 0 0 2px rgba(34,211,238,0.18);
 }
 body[skin="TS"] .submgr-tab.active {
 	background: linear-gradient(135deg,#0891b2,#22d3ee);
@@ -916,7 +1239,7 @@ var mainPanelNodeId = "";
 var mainPanelNodeSnapshot = "";
 var option_proxy_modes = [["1", "gfw黑名单模式"], ["2", "大陆白名单模式"], ["3", "游戏模式"], ["5", "全局代理模式"]];
 var option_main_modes = [["1", "gfw黑名单模式"], ["2", "大陆白名单模式"], ["3", "游戏模式"], ["5", "全局代理模式"], ["7", "xray分流模式"]];
-var option_modes = option_proxy_modes;
+var option_modes = option_main_modes;
 var option_method = [ "none",  "rc4",  "rc4-md5",  "rc4-md5-6",  "aes-128-gcm",  "aes-192-gcm",  "aes-256-gcm",  "aes-128-cfb",  "aes-192-cfb",  "aes-256-cfb",  "aes-128-ctr",  "aes-192-ctr",  "aes-256-ctr",  "camellia-128-cfb",  "camellia-192-cfb",  "camellia-256-cfb",  "bf-cfb",  "cast5-cfb",  "idea-cfb",  "rc2-cfb",  "seed-cfb",  "salsa20",  "chacha20",  "chacha20-ietf",  "chacha20-ietf-poly1305",  "xchacha20-ietf-poly1305", "plain", "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305" ];
 var option_protocals = [ "origin", "verify_simple", "verify_sha1", "auth_sha1", "auth_sha1_v2", "auth_sha1_v4", "auth_aes128_md5", "auth_aes128_sha1", "auth_chain_a", "auth_chain_b", "auth_chain_c", "auth_chain_d", "auth_chain_e", "auth_chain_f" ];
 var option_obfs = ["plain", "http_simple", "http_post", "tls1.2_ticket_auth"];
@@ -974,6 +1297,9 @@ var batch_test_running = false;
 var batch_stop_pending = false;
 var batch_test_group_key = "";
 var batch_test_group_label = "";
+var nodeLatencyStateMap = {};
+var invalidLatencyIds = {};
+var latencyReadEpoch = 0;
 var batch_ws_fallback_started = false;
 var batch_ws_completed = false;
 var batch_ws_last_message_at = 0;
@@ -1685,6 +2011,772 @@ function init_smartdns_dns_ui() {
 	render_smartdns_dns_chips("chn");
 	render_smartdns_dns_chips("gfw");
 	smartdnsDnsOptionsReady = true;
+	if (typeof update_smartdns_cache_summary_badge == "function") {
+		update_smartdns_cache_summary_badge();
+	}
+}
+var SMARTDNS_CACHE_DEFAULTS = {
+	enable: 1,
+	size: 4096,
+	ttl_min: 0,
+	ttl_max: 600,
+	ttl_reply_max: 60,
+	prefetch: 1,
+	serve_expired: 1,
+	serve_expired_ttl: 3600,
+	serve_expired_reply_ttl: 3,
+	persist: 0,
+	checkpoint: 3600
+};
+var SMARTDNS_CACHE_PRESETS = {
+	"default": {
+		label: "平衡默认",
+		desc: "平衡默认：4096 条缓存，最大 TTL 10 分钟、过期宽限 1 小时，兼顾解析速度与 IP 更新及时性。",
+		cfg: { enable: 1, size: 4096, ttl_min: 0, ttl_max: 600, ttl_reply_max: 60, prefetch: 1, serve_expired: 1, serve_expired_ttl: 3600, serve_expired_reply_ttl: 3, persist: 0, checkpoint: 3600 }
+	},
+	"ddns": {
+		label: "DDNS 敏感",
+		desc: "DDNS 敏感：关闭乐观过期缓存并将最大 TTL 收紧至 2 分钟，DDNS / 动态 IP 变更后更快感知。",
+		cfg: { enable: 1, size: 2048, ttl_min: 0, ttl_max: 120, ttl_reply_max: 30, prefetch: 1, serve_expired: 0, serve_expired_ttl: 60, serve_expired_reply_ttl: 3, persist: 0, checkpoint: 3600 }
+	},
+	"perf": {
+		label: "极速性能",
+		desc: "极速性能：8192 条大容量缓存，开启预取与 24 小时过期兜底，最大化 0ms 缓存命中率。",
+		cfg: { enable: 1, size: 8192, ttl_min: 60, ttl_max: 3600, ttl_reply_max: 120, prefetch: 1, serve_expired: 1, serve_expired_ttl: 86400, serve_expired_reply_ttl: 3, persist: 0, checkpoint: 3600 }
+	},
+	"off": {
+		label: "禁用缓存",
+		desc: "禁用缓存：关闭 SmartDNS 内存缓存（cache-size 0），每次查询直查上游 DNS，彻底避免旧记录残留。",
+		cfg: { enable: 0, size: 0, ttl_min: 0, ttl_max: 600, ttl_reply_max: 60, prefetch: 0, serve_expired: 0, serve_expired_ttl: 3600, serve_expired_reply_ttl: 3, persist: 0, checkpoint: 3600 }
+	}
+};
+var SMARTDNS_CACHE_CUSTOM_DESC = "自定义策略：当前参数已手动调整，点击底部「保存并热生效」即可仅重载 SmartDNS。";
+var SMARTDNS_NOCACHE_QUICK_DOMAINS = ["asuscomm.com", "ddns.net", "dynv6.net", "duckdns.org", "synology.me", "3322.org"];
+var smartdnsCacheLayerIndex = null;
+var smartdnsCacheLockedTotalH = null;
+var smartdnsCacheLockedContentH = null;
+var smartdnsCacheActiveTab = "settings";
+var smartdnsCacheViewerMode = "audit";
+var smartdnsCacheViewerFilter = "all";
+var smartdnsCacheViewerGroup = "all";
+var smartdnsCacheViewerQuery = "";
+var smartdnsCacheDraft = null;
+var smartdnsCacheNocacheText = "";
+var smartdnsCacheViewData = null;
+var smartdnsCacheViewLoading = false;
+var smartdnsCacheBusy = false;
+
+function smartdns_clamp_int(val, lo, hi, def) {
+	var n = parseInt(val, 10);
+	if (isNaN(n)) return def;
+	if (n < lo) return lo;
+	if (n > hi) return hi;
+	return n;
+}
+function smartdns_decode_cache_cfg(b64) {
+	var out = $.extend({}, SMARTDNS_CACHE_DEFAULTS);
+	var raw = b64 || (db_ss && db_ss["ss_basic_smrt_cache_cfg"]) || "";
+	if (!raw) return out;
+	try {
+		var obj = JSON.parse(Base64.decode(raw));
+		if (obj && typeof obj == "object") {
+			out.enable = smartdns_clamp_int(obj.enable, 0, 1, 1);
+			out.size = smartdns_clamp_int(obj.size, 0, 65536, 4096);
+			out.ttl_min = smartdns_clamp_int(obj.ttl_min, 0, 86400, 0);
+			out.ttl_max = smartdns_clamp_int(obj.ttl_max, 0, 604800, 600);
+			out.ttl_reply_max = smartdns_clamp_int(obj.ttl_reply_max, 0, 86400, 60);
+			out.prefetch = smartdns_clamp_int(obj.prefetch, 0, 1, 1);
+			out.serve_expired = smartdns_clamp_int(obj.serve_expired, 0, 1, 1);
+			out.serve_expired_ttl = smartdns_clamp_int(obj.serve_expired_ttl, 0, 604800, 3600);
+			out.serve_expired_reply_ttl = smartdns_clamp_int(obj.serve_expired_reply_ttl, 0, 3600, 3);
+			out.persist = smartdns_clamp_int(obj.persist, 0, 1, 0);
+			out.checkpoint = smartdns_clamp_int(obj.checkpoint, 60, 86400, 3600);
+		}
+	} catch (e) {}
+	return out;
+}
+function smartdns_decode_nocache_text(b64) {
+	var raw = typeof b64 == "string" ? b64 : ((db_ss && db_ss["ss_basic_smrt_nocache"]) || "");
+	if (!raw) return "";
+	try {
+		return Base64.decode(raw) || "";
+	} catch (e) {
+		return "";
+	}
+}
+function smartdns_parse_nocache_domains(text) {
+	var lines = String(text || "").split(/\r?\n/);
+	var seen = {}, list = [];
+	for (var i = 0; i < lines.length; i++) {
+		var s = lines[i].replace(/#.*/, "").replace(/^\s+|\s+$/g, "");
+		if (!s) continue;
+		s = s.replace(/^\*\./, "").replace(/^\./, "").replace(/\.$/, "").toLowerCase();
+		if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(s) && !seen[s]) {
+			seen[s] = true;
+			list.push(s);
+		}
+	}
+	return list;
+}
+function smartdns_detect_preset(cfg) {
+	var keys = ["default", "ddns", "perf", "off"];
+	for (var i = 0; i < keys.length; i++) {
+		var k = keys[i], p = SMARTDNS_CACHE_PRESETS[k].cfg;
+		if (k == "off") {
+			if (cfg.enable == 0 || cfg.size == 0) return "off";
+			continue;
+		}
+		if (cfg.enable == p.enable && cfg.size == p.size && cfg.ttl_min == p.ttl_min && cfg.ttl_max == p.ttl_max &&
+			cfg.ttl_reply_max == p.ttl_reply_max && cfg.prefetch == p.prefetch && cfg.serve_expired == p.serve_expired &&
+			cfg.serve_expired_ttl == p.serve_expired_ttl && cfg.persist == p.persist) {
+			return k;
+		}
+	}
+	return "";
+}
+function update_smartdns_cache_summary_badge() {
+	var el = E("smartdns_cache_summary_badge");
+	if (!el) return;
+	var cfg = smartdns_decode_cache_cfg();
+	var ncCount = smartdns_parse_nocache_domains(smartdns_decode_nocache_text()).length;
+	if (cfg.enable == 0 || cfg.size == 0) {
+		el.className = "smrt-cache-summary-badge is-off";
+		el.textContent = "缓存已关闭";
+		return;
+	}
+	el.className = "smrt-cache-summary-badge";
+	var parts = ["缓存开启", cfg.size + "条"];
+	if (cfg.ttl_max > 0) parts.push("最大TTL " + cfg.ttl_max + "s");
+	if (ncCount > 0) parts.push("不缓存 " + ncCount + "项");
+	el.textContent = parts.join(" · ");
+}
+function smartdns_cache_format_ttl(sec) {
+	sec = parseInt(sec, 10);
+	if (isNaN(sec)) return "-";
+	if (sec <= 0) return "已过期";
+	if (sec < 60) return sec + "s";
+	if (sec < 3600) return Math.floor(sec / 60) + "m " + (sec % 60) + "s";
+	return Math.floor(sec / 3600) + "h " + Math.floor((sec % 3600) / 60) + "m";
+}
+function smartdns_cache_collect_inputs_from_dom() {
+	if (!smartdnsCacheDraft) return;
+	if (smartdnsCacheActiveTab == "settings") {
+		if (E("smrt_c_enable")) smartdnsCacheDraft.enable = E("smrt_c_enable").checked ? 1 : 0;
+		if (E("smrt_c_size")) smartdnsCacheDraft.size = smartdns_clamp_int(E("smrt_c_size").value, 0, 65536, 4096);
+		if (E("smrt_c_ttl_min")) smartdnsCacheDraft.ttl_min = smartdns_clamp_int(E("smrt_c_ttl_min").value, 0, 86400, 0);
+		if (E("smrt_c_ttl_max")) smartdnsCacheDraft.ttl_max = smartdns_clamp_int(E("smrt_c_ttl_max").value, 0, 604800, 600);
+		if (E("smrt_c_ttl_reply")) smartdnsCacheDraft.ttl_reply_max = smartdns_clamp_int(E("smrt_c_ttl_reply").value, 0, 86400, 60);
+		if (E("smrt_c_prefetch")) smartdnsCacheDraft.prefetch = E("smrt_c_prefetch").checked ? 1 : 0;
+		if (E("smrt_c_serve_exp")) smartdnsCacheDraft.serve_expired = E("smrt_c_serve_exp").checked ? 1 : 0;
+		if (E("smrt_c_exp_ttl")) smartdnsCacheDraft.serve_expired_ttl = smartdns_clamp_int(E("smrt_c_exp_ttl").value, 0, 604800, 3600);
+		if (E("smrt_c_exp_rttl")) smartdnsCacheDraft.serve_expired_reply_ttl = smartdns_clamp_int(E("smrt_c_exp_rttl").value, 0, 3600, 3);
+		if (E("smrt_c_persist")) smartdnsCacheDraft.persist = E("smrt_c_persist").checked ? 1 : 0;
+		if (E("smrt_c_ckpt")) smartdnsCacheDraft.checkpoint = smartdns_clamp_int(E("smrt_c_ckpt").value, 60, 86400, 3600);
+	} else if (smartdnsCacheActiveTab == "nocache") {
+		if (E("smrt_nocache_textarea")) smartdnsCacheNocacheText = E("smrt_nocache_textarea").value || "";
+	}
+}
+function smartdns_cache_apply_preset(presetKey) {
+	var p = SMARTDNS_CACHE_PRESETS[presetKey];
+	if (!p) return;
+	smartdnsCacheDraft = $.extend({}, p.cfg);
+	render_smartdns_cache_modal();
+}
+function smartdns_cache_set_field(field, val) {
+	smartdns_cache_collect_inputs_from_dom();
+	smartdnsCacheDraft[field] = val;
+	render_smartdns_cache_modal();
+}
+function smartdns_cache_on_toggle() {
+	smartdns_cache_collect_inputs_from_dom();
+	if (smartdnsCacheDraft.enable == 1 && smartdnsCacheDraft.size == 0) {
+		smartdnsCacheDraft.size = 4096;
+	}
+	render_smartdns_cache_modal();
+}
+function smartdns_cache_toggle_quick_domain(domain) {
+	smartdns_cache_collect_inputs_from_dom();
+	var list = smartdns_parse_nocache_domains(smartdnsCacheNocacheText);
+	var idx = $.inArray(domain, list);
+	if (idx === -1) {
+		var base = String(smartdnsCacheNocacheText || "").replace(/\s+$/, "");
+		smartdnsCacheNocacheText = base ? (base + "\n" + domain) : domain;
+	} else {
+		var lines = String(smartdnsCacheNocacheText || "").split(/\r?\n/).filter(function(line) {
+			var cleaned = line.replace(/#.*/, "").replace(/^\s+|\s+$/g, "").replace(/^\*\./, "").replace(/^\./, "").replace(/\.$/, "").toLowerCase();
+			return cleaned !== domain;
+		});
+		smartdnsCacheNocacheText = lines.join("\n");
+	}
+	render_smartdns_cache_modal();
+}
+function smartdns_cache_add_domain_from_viewer(domain) {
+	domain = String(domain || "").trim().toLowerCase();
+	if (!domain) return;
+	var list = smartdns_parse_nocache_domains(smartdnsCacheNocacheText);
+	if ($.inArray(domain, list) === -1) {
+		var base = String(smartdnsCacheNocacheText || "").replace(/\s+$/, "");
+		smartdnsCacheNocacheText = base ? (base + "\n" + domain) : domain;
+		if (typeof layer != "undefined" && layer.msg) {
+			layer.msg("已将 " + domain + " 加入不缓存列表；点击底部「保存并热生效」后将清空该项旧缓存并永久跳过缓存", { icon: 1, time: 2800 });
+		}
+		render_smartdns_cache_modal();
+	}
+}
+function smartdns_cache_sync_preset_ui() {
+	smartdns_cache_collect_inputs_from_dom();
+	var active = smartdns_detect_preset(smartdnsCacheDraft || SMARTDNS_CACHE_DEFAULTS);
+	$("#smartdns_cache_manager_root .smrt-cache-preset").each(function() {
+		var pk = this.getAttribute("data-preset");
+		if (pk == active) $(this).addClass("active");
+		else $(this).removeClass("active");
+	});
+	var descEl = E("smrt_preset_desc");
+	if (descEl) {
+		descEl.textContent = (active && SMARTDNS_CACHE_PRESETS[active]) ? SMARTDNS_CACHE_PRESETS[active].desc : SMARTDNS_CACHE_CUSTOM_DESC;
+	}
+}
+function smartdns_cache_switch_tab(tabKey) {
+	smartdns_cache_collect_inputs_from_dom();
+	smartdnsCacheActiveTab = tabKey;
+	render_smartdns_cache_modal();
+	if (tabKey == "viewer" && !smartdnsCacheViewData && !smartdnsCacheViewLoading) {
+		load_smartdns_cache_view();
+	}
+}
+function smartdns_cache_switch_viewer_mode(mode) {
+	smartdnsCacheViewerMode = mode == "snapshot" ? "snapshot" : "audit";
+	render_smartdns_cache_modal();
+}
+function smartdns_cache_set_viewer_filter(f) {
+	smartdnsCacheViewerFilter = f;
+	if (f == "all") {
+		smartdnsCacheViewerGroup = "all";
+	}
+	render_smartdns_cache_modal();
+}
+function smartdns_cache_toggle_viewer_group(g) {
+	smartdnsCacheViewerGroup = (smartdnsCacheViewerGroup == g) ? "all" : g;
+	render_smartdns_cache_modal();
+}
+function smartdns_cache_on_viewer_search(val) {
+	smartdnsCacheViewerQuery = String(val || "");
+	var tbody = E("smrt_viewer_tbody");
+	if (tbody) {
+		tbody.innerHTML = render_smartdns_viewer_rows_html();
+	}
+}
+function load_smartdns_cache_view(callback) {
+	smartdnsCacheViewLoading = true;
+	if (smartdnsCacheActiveTab == "viewer") render_smartdns_cache_modal();
+	fssAdminRead("smartdns-cache", {
+		success: function(text) {
+			smartdnsCacheViewLoading = false;
+			try {
+				smartdnsCacheViewData = JSON.parse(text || "{}");
+			} catch (e) {
+				smartdnsCacheViewData = { running: false, audit_entries: [], snapshot_entries: [] };
+			}
+			if (smartdnsCacheActiveTab == "viewer") render_smartdns_cache_modal();
+			if (typeof callback == "function") callback(true);
+		},
+		error: function() {
+			smartdnsCacheViewLoading = false;
+			smartdnsCacheViewData = { running: false, audit_entries: [], snapshot_entries: [], error: true };
+			if (smartdnsCacheActiveTab == "viewer") render_smartdns_cache_modal();
+			if (typeof callback == "function") callback(false);
+		}
+	});
+}
+function trigger_smartdns_cache_flush() {
+	if (smartdnsCacheBusy) return;
+	if (typeof layer != "undefined" && layer.confirm) {
+		layer.confirm("清空 SmartDNS 全部缓存需要短暂重启 SmartDNS 进程（约 0.5–1 秒，不影响已有代理连接），是否继续？", {
+			title: "清空缓存确认",
+			btn: ["确认清空", "取消"]
+		}, function(cidx) {
+			layer.close(cidx);
+			exec_smartdns_cache_action("smartdns-cache-flush", "正在清空缓存并热重载 SmartDNS...", "SmartDNS 已短暂重启，缓存已全部清空");
+		});
+		return;
+	}
+	exec_smartdns_cache_action("smartdns-cache-flush", "正在清空缓存并热重载 SmartDNS...", "SmartDNS 已短暂重启，缓存已全部清空");
+}
+function trigger_smartdns_cache_snapshot() {
+	if (smartdnsCacheBusy) return;
+	var msg = "导出完整内存缓存快照（含精确剩余 TTL）需要短暂重启 SmartDNS（约 0.5–1 秒，不影响已有代理连接），是否继续？";
+	if (typeof layer != "undefined" && layer.confirm) {
+		layer.confirm(msg, {
+			title: "导出缓存快照",
+			btn: ["导出快照", "取消"]
+		}, function(cidx) {
+			layer.close(cidx);
+			exec_smartdns_cache_action("smartdns-cache-snapshot", "正在短暂重启 SmartDNS 导出快照...", "SmartDNS 已短暂重启，缓存快照导出完成", function() {
+				smartdnsCacheViewerMode = "snapshot";
+				load_smartdns_cache_view();
+			});
+		});
+		return;
+	}
+	exec_smartdns_cache_action("smartdns-cache-snapshot", "正在短暂重启 SmartDNS 导出快照...", "SmartDNS 已短暂重启，缓存快照导出完成", function() {
+		smartdnsCacheViewerMode = "snapshot";
+		load_smartdns_cache_view();
+	});
+}
+function exec_smartdns_cache_action(actionName, loadingText, doneText, onDone) {
+	smartdnsCacheBusy = true;
+	var loadIdx = (typeof layer != "undefined" && layer.msg) ? layer.msg(loadingText, { icon: 16, shade: 0.25, time: 15000 }) : null;
+	var id = parseInt(Math.random() * 100000000);
+	fssAdminControl(id, [actionName], {}, function(resp) {
+		smartdnsCacheBusy = false;
+		if (loadIdx !== null && typeof layer != "undefined" && layer.close) layer.close(loadIdx);
+		var r = String(resp && resp.result || "");
+		if (r.indexOf("ok:") === 0) {
+			if (typeof layer != "undefined" && layer.msg) {
+				var tip = r == "ok:saved" ? "操作已完成（SmartDNS 当前未运行）" : doneText;
+				layer.msg(tip, { icon: 1, time: 2600 });
+			}
+			if (typeof onDone == "function") onDone();
+			else load_smartdns_cache_view();
+		} else {
+			if (typeof layer != "undefined" && layer.msg) {
+				layer.msg("操作失败：" + (r || "请检查 SmartDNS 运行状态"), { icon: 2, time: 3000 });
+			}
+		}
+	});
+}
+function save_smartdns_cache_settings() {
+	if (smartdnsCacheBusy) return;
+	smartdns_cache_collect_inputs_from_dom();
+	var cfg = $.extend({}, smartdnsCacheDraft);
+	if (cfg.ttl_max > 0 && cfg.ttl_min > cfg.ttl_max) {
+		cfg.ttl_min = cfg.ttl_max;
+	}
+	var ncDomains = smartdns_parse_nocache_domains(smartdnsCacheNocacheText);
+	var cfgB64 = base64_encode_utf8(JSON.stringify(cfg));
+	var ncB64 = ncDomains.length ? base64_encode_utf8(ncDomains.join("\n")) : "";
+	smartdnsCacheNocacheText = ncDomains.join("\n");
+	smartdnsCacheBusy = true;
+	var loadIdx = (typeof layer != "undefined" && layer.msg) ? layer.msg("正在保存并热生效...", { icon: 16, shade: 0.25, time: 15000 }) : null;
+	var id = parseInt(Math.random() * 100000000);
+	fssAdminControl(id, ["smartdns-cache-save"], {
+		ss_basic_smrt_cache_cfg: cfgB64,
+		ss_basic_smrt_nocache: ncB64
+	}, function(resp) {
+		smartdnsCacheBusy = false;
+		if (loadIdx !== null && typeof layer != "undefined" && layer.close) layer.close(loadIdx);
+		var r = String(resp && resp.result || "");
+		if (r.indexOf("ok:") === 0) {
+			db_ss["ss_basic_smrt_cache_cfg"] = cfgB64;
+			db_ss["ss_basic_smrt_nocache"] = ncB64;
+			update_smartdns_cache_summary_badge();
+			if (typeof layer != "undefined" && layer.msg) {
+				var tip = r == "ok:reloaded"
+					? "配置已保存，SmartDNS 已短暂重启生效"
+					: "配置已保存，将在启动 SmartDNS 时生效";
+				layer.msg(tip, { icon: 1, time: 2800 });
+			}
+			if (smartdnsCacheActiveTab == "viewer") {
+				load_smartdns_cache_view();
+			} else {
+				render_smartdns_cache_modal();
+			}
+		} else {
+			if (typeof layer != "undefined" && layer.msg) {
+				layer.msg("保存失败：" + (r || "请重试"), { icon: 2, time: 3000 });
+			}
+		}
+	});
+}
+function smartdns_render_geo_icon_html(geo) {
+	if (geo == "cn") {
+		return '<span class="smrt-geo-ico" title="中国大陆 IP（命中 chnroute）">' +
+			'<svg width="15" height="11" viewBox="0 0 15 11" aria-hidden="true">' +
+				'<rect x="0.25" y="0.25" width="14.5" height="10.5" rx="1.6" fill="#dc2626" stroke="rgba(255,255,255,0.22)" stroke-width="0.5"/>' +
+				'<polygon points="4.1,2.0 4.68,3.62 6.4,3.66 5.02,4.7 5.52,6.34 4.1,5.36 2.68,6.34 3.18,4.7 1.8,3.66 3.52,3.62" fill="#fde047"/>' +
+			'</svg></span>';
+	}
+	if (geo == "overseas") {
+		return '<span class="smrt-geo-ico" title="海外 IP（非 chnroute）">' +
+			'<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">' +
+				'<circle cx="8" cy="8" r="6.2" stroke="#38bdf8" stroke-width="1.35"/>' +
+				'<ellipse cx="8" cy="8" rx="2.9" ry="6.2" stroke="#38bdf8" stroke-width="1.15"/>' +
+				'<path d="M2.2 6h11.6M2.2 10h11.6" stroke="#38bdf8" stroke-width="1.1"/>' +
+			'</svg></span>';
+	}
+	if (geo == "lan") {
+		return '<span class="smrt-geo-ico" title="内网 / 本机 IP">' +
+			'<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">' +
+				'<path d="M2.5 7.4L8 2.8l5.5 4.6v5.4a.8.8 0 0 1-.8.8H3.3a.8.8 0 0 1-.8-.8V7.4z" stroke="#94a3b8" stroke-width="1.35" stroke-linejoin="round"/>' +
+				'<path d="M6.4 13.6V9.6h3.2v4" stroke="#94a3b8" stroke-width="1.2"/>' +
+			'</svg></span>';
+	}
+	return '';
+}
+function smartdns_render_result_cell_html(resText, ipGeoMap) {
+	var raw = String(resText || "").trim();
+	if (!raw || raw == "-") return "-";
+	var firstIp = raw.split(",")[0].trim();
+	var geo = (ipGeoMap && firstIp) ? (ipGeoMap[firstIp] || "") : "";
+	var ico = smartdns_render_geo_icon_html(geo);
+	if (!ico) return htmlEscape(raw);
+	return '<span class="smrt-ip-cell">' + ico + '<span class="smrt-ip-text">' + htmlEscape(raw) + '</span></span>';
+}
+function render_smartdns_viewer_rows_html() {
+	var d = smartdnsCacheViewData || {};
+	var ipGeoMap = d.ip_geo || {};
+	var q = String(smartdnsCacheViewerQuery || "").trim().toLowerCase();
+	var ncMap = {};
+	var ncList = smartdns_parse_nocache_domains(smartdnsCacheNocacheText);
+	for (var k = 0; k < ncList.length; k++) ncMap[ncList[k]] = true;
+	function isExcluded(dom) {
+		var low = String(dom || "").toLowerCase();
+		if (ncMap[low]) return true;
+		for (var m = 0; m < ncList.length; m++) {
+			if (low.length > ncList[m].length && low.slice(-(ncList[m].length + 1)) === "." + ncList[m]) return true;
+		}
+		return false;
+	}
+	var isSnap = smartdnsCacheViewerMode == "snapshot";
+	var rows = (isSnap ? d.snapshot_entries : d.audit_entries) || [];
+	var filtered = [];
+	for (var i = 0; i < rows.length; i++) {
+		var r = rows[i];
+		if (smartdnsCacheViewerFilter == "hit" && !isSnap && r.time_ms !== 0) continue;
+		if (smartdnsCacheViewerFilter == "A" && r.qtype !== "A") continue;
+		if (smartdnsCacheViewerFilter == "AAAA" && r.qtype !== "AAAA") continue;
+		if (!isSnap && smartdnsCacheViewerGroup != "all") {
+			if (String(r.group || "").toLowerCase() !== smartdnsCacheViewerGroup) continue;
+		}
+		if (q) {
+			var hay = (String(r.domain || "") + " " + String(r.result || "") + " " + String(r.group || "")).toLowerCase();
+			if (hay.indexOf(q) === -1) continue;
+		}
+		filtered.push(r);
+	}
+	if (!filtered.length) {
+		var emptyMsg = smartdnsCacheViewLoading
+			? "正在读取 SmartDNS 缓存数据..."
+			: (isSnap
+				? "暂无缓存快照文件。点击右上角「导出缓存快照」将短暂重启 SmartDNS 并读取精确剩余 TTL。"
+				: (d.running ? "当前筛选条件下暂无解析记录。" : "SmartDNS 当前未运行，启动后可查看实时解析与缓存命中状态。"));
+		return '<tr><td colspan="6"><div class="smrt-viewer-empty">' + htmlEscape(emptyMsg) + '</div></td></tr>';
+	}
+	var html = "";
+	for (var j = 0; j < filtered.length; j++) {
+		var item = filtered[j];
+		var qtCls = item.qtype == "A" ? "is-a" : (item.qtype == "AAAA" ? "is-aaaa" : "is-other");
+		var excl = isExcluded(item.domain);
+		var actBtn = excl
+			? '<span class="smrt-row-nc-btn is-excluded">已不缓存</span>'
+			: '<button type="button" class="smrt-row-nc-btn" title="加入不缓存列表（点底部「保存并热生效」后清空该项旧缓存并永久跳过缓存）" onclick="smartdns_cache_add_domain_from_viewer(\'' + htmlEscape(item.domain).replace(/'/g, "\\'") + '\')">+ 不缓存</button>';
+		var resCell = smartdns_render_result_cell_html(item.result, ipGeoMap);
+		if (isSnap) {
+			var spdDisp = (!item.speed || item.speed == "-0.1ms" || item.speed == "0.0ms") ? "-" : item.speed;
+			html += '<tr>' +
+				'<td title="' + htmlEscape(item.domain) + '">' + htmlEscape(item.domain) + '</td>' +
+				'<td><span class="smrt-badge ' + qtCls + '">' + htmlEscape(item.qtype) + '</span></td>' +
+				'<td title="' + htmlEscape(item.result) + '">' + resCell + '</td>' +
+				'<td><span class="smrt-badge is-ttl">' + htmlEscape(smartdns_cache_format_ttl(item.ttl)) + '</span></td>' +
+				'<td>' + htmlEscape(spdDisp) + '</td>' +
+				'<td>' + actBtn + '</td>' +
+			'</tr>';
+		} else {
+			var stBadge = item.time_ms === 0
+				? '<span class="smrt-badge is-hit">缓存 0ms</span>'
+				: '<span class="smrt-badge is-miss">' + (item.time_ms >= 0 ? (item.time_ms + 'ms') : '查询') + '</span>';
+			html += '<tr>' +
+				'<td title="' + htmlEscape(item.domain) + ' (' + htmlEscape(item.ts || '') + ')">' + htmlEscape(item.domain) + '</td>' +
+				'<td><span class="smrt-badge ' + qtCls + '">' + htmlEscape(item.qtype) + '</span></td>' +
+				'<td title="' + htmlEscape(item.result) + '">' + resCell + '</td>' +
+				'<td title="' + htmlEscape(item.group) + '">' + htmlEscape(item.group || "-") + '</td>' +
+				'<td>' + stBadge + '</td>' +
+				'<td>' + actBtn + '</td>' +
+			'</tr>';
+		}
+	}
+	return html;
+}
+function build_smartdns_cache_modal_html() {
+	var cfg = smartdnsCacheDraft || smartdns_decode_cache_cfg();
+	var activePreset = smartdns_detect_preset(cfg);
+	var ncDomains = smartdns_parse_nocache_domains(smartdnsCacheNocacheText);
+	var ncMap = {};
+	for (var i = 0; i < ncDomains.length; i++) ncMap[ncDomains[i]] = true;
+	var svgWarn = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v3.6M8 5.2h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+
+	var isFillTab = (smartdnsCacheActiveTab == "nocache" || smartdnsCacheActiveTab == "viewer");
+	var html = '<div class="smrt-cache-shell' + (isFillTab ? " is-fill" : "") + '">';
+	html += '<div class="submgr-tabs" style="margin-bottom:9px;">' +
+		'<a href="javascript:void(0);" class="submgr-tab' + (smartdnsCacheActiveTab == "settings" ? " active" : "") + '" onclick="smartdns_cache_switch_tab(\'settings\')">缓存策略</a>' +
+		'<a href="javascript:void(0);" class="submgr-tab' + (smartdnsCacheActiveTab == "nocache" ? " active" : "") + '" onclick="smartdns_cache_switch_tab(\'nocache\')">不缓存域名 (' + ncDomains.length + ')</a>' +
+		'<a href="javascript:void(0);" class="submgr-tab' + (smartdnsCacheActiveTab == "viewer" ? " active" : "") + '" onclick="smartdns_cache_switch_tab(\'viewer\')">缓存查看器</a>' +
+	'</div>';
+
+	if (smartdnsCacheActiveTab == "settings") {
+		var pkeys = ["default", "ddns", "perf", "off"];
+		var presetDesc = (activePreset && SMARTDNS_CACHE_PRESETS[activePreset]) ? SMARTDNS_CACHE_PRESETS[activePreset].desc : SMARTDNS_CACHE_CUSTOM_DESC;
+		html += '<div class="smrt-cache-presets"><span class="smrt-cache-preset-label">快捷预设：</span>';
+		for (var p = 0; p < pkeys.length; p++) {
+			var pk = pkeys[p];
+			html += '<span class="smrt-cache-preset' + (activePreset == pk ? " active" : "") + '" data-preset="' + pk + '" onclick="smartdns_cache_apply_preset(\'' + pk + '\')">' + SMARTDNS_CACHE_PRESETS[pk].label + '</span>';
+		}
+		html += '</div><div id="smrt_preset_desc" class="smrt-cache-preset-desc">' + htmlEscape(presetDesc) + '</div>';
+
+		var cacheOn = cfg.enable == 1 && cfg.size > 0;
+		html += '<div class="smrt-cache-card">' +
+			'<div class="smrt-cache-card-head is-compact">' +
+				'<div><div class="smrt-cache-card-title">启用 SmartDNS 内存缓存</div>' +
+				'<div class="smrt-cache-card-desc">开启后可显著加快重复域名解析速度；关闭后（cache-size 0）每次解析均实时查询上游 DNS。</div></div>' +
+				'<label class="smrt-cache-switch"><input type="checkbox" id="smrt_c_enable"' + (cacheOn ? " checked" : "") + ' onchange="smartdns_cache_on_toggle()"><span class="smrt-cache-slider"></span></label>' +
+			'</div>' +
+		'</div>';
+
+		html += '<div class="smrt-cache-card' + (cacheOn ? "" : " is-dimmed") + '">' +
+			'<div class="smrt-cache-card-head"><div class="smrt-cache-card-title">容量与 TTL 控制</div></div>' +
+			'<div class="smrt-cache-grid">' +
+				'<div class="smrt-cache-field">' +
+					'<label>缓存条数上限 (cache-size)<span class="smrt-cache-field-hint">0–65536</span></label>' +
+					'<div class="smrt-cache-input-row">' +
+						'<input id="smrt_c_size" type="number" min="0" max="65536" class="smrt-cache-input" value="' + cfg.size + '" oninput="smartdns_cache_sync_preset_ui()">' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'size\',1024)">1024</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'size\',4096)">4096</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'size\',8192)">8192</span>' +
+					'</div>' +
+				'</div>' +
+				'<div class="smrt-cache-field">' +
+					'<label>客户端返回最大 TTL (秒)<span class="smrt-cache-field-hint">rr-ttl-reply-max</span></label>' +
+					'<div class="smrt-cache-input-row">' +
+						'<input id="smrt_c_ttl_reply" type="number" min="0" max="86400" class="smrt-cache-input" value="' + cfg.ttl_reply_max + '" oninput="smartdns_cache_sync_preset_ui()">' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'ttl_reply_max\',30)">30s</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'ttl_reply_max\',60)">60s</span>' +
+					'</div>' +
+				'</div>' +
+				'<div class="smrt-cache-field">' +
+					'<label>最小 TTL (rr-ttl-min, 秒)<span class="smrt-cache-field-hint">0=跟随上游，DDNS 建议 0</span></label>' +
+					'<div class="smrt-cache-input-row">' +
+						'<input id="smrt_c_ttl_min" type="number" min="0" max="86400" class="smrt-cache-input" value="' + cfg.ttl_min + '" oninput="smartdns_cache_sync_preset_ui()">' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'ttl_min\',0)">0</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'ttl_min\',60)">60s</span>' +
+					'</div>' +
+				'</div>' +
+				'<div class="smrt-cache-field">' +
+					'<label>最大 TTL (rr-ttl-max, 秒)<span class="smrt-cache-field-hint">0=不限制，默认 600</span></label>' +
+					'<div class="smrt-cache-input-row">' +
+						'<input id="smrt_c_ttl_max" type="number" min="0" max="604800" class="smrt-cache-input" value="' + cfg.ttl_max + '" oninput="smartdns_cache_sync_preset_ui()">' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'ttl_max\',120)">2m</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'ttl_max\',600)">10m</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'ttl_max\',3600)">1h</span>' +
+					'</div>' +
+				'</div>' +
+			'</div>' +
+		'</div>';
+
+		html += '<div class="smrt-cache-card' + (cacheOn ? "" : " is-dimmed") + '">' +
+			'<div class="smrt-cache-card-head"><div class="smrt-cache-card-title">预取、过期与保留机制</div></div>' +
+			'<div class="smrt-cache-toggle-row">' +
+				'<div><div class="smrt-cache-card-title" style="font-size:12px;">域名预取 (prefetch-domain)</div>' +
+				'<div class="smrt-cache-card-desc">高频访问域名到期前后台自动刷新，保持零延迟命中。</div></div>' +
+				'<label class="smrt-cache-switch"><input type="checkbox" id="smrt_c_prefetch"' + (cfg.prefetch == 1 ? " checked" : "") + ' onchange="smartdns_cache_on_toggle()"><span class="smrt-cache-slider"></span></label>' +
+			'</div>' +
+			'<div class="smrt-cache-toggle-row">' +
+				'<div><div class="smrt-cache-card-title" style="font-size:12px;">乐观过期缓存 (serve-expired)</div>' +
+				'<div class="smrt-cache-card-desc">缓存过期时先返回旧结果同时后台异步更新；对 DDNS 变更极敏感时可缩短保留时间或关闭。</div></div>' +
+				'<label class="smrt-cache-switch"><input type="checkbox" id="smrt_c_serve_exp"' + (cfg.serve_expired == 1 ? " checked" : "") + ' onchange="smartdns_cache_on_toggle()"><span class="smrt-cache-slider"></span></label>' +
+			'</div>';
+		if (cfg.serve_expired == 1) {
+			html += '<div class="smrt-cache-grid" style="margin:6px 0 8px;">' +
+				'<div class="smrt-cache-field">' +
+					'<label>过期缓存保留时间 (秒)<span class="smrt-cache-field-hint">默认 3600 (1小时)</span></label>' +
+					'<div class="smrt-cache-input-row">' +
+						'<input id="smrt_c_exp_ttl" type="number" min="0" max="604800" class="smrt-cache-input" value="' + cfg.serve_expired_ttl + '" oninput="smartdns_cache_sync_preset_ui()">' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'serve_expired_ttl\',600)">10m</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'serve_expired_ttl\',3600)">1h</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'serve_expired_ttl\',86400)">1天</span>' +
+					'</div>' +
+				'</div>' +
+				'<div class="smrt-cache-field">' +
+					'<label>过期应答返回 TTL (秒)<span class="smrt-cache-field-hint">serve-expired-reply-ttl</span></label>' +
+					'<div class="smrt-cache-input-row">' +
+						'<input id="smrt_c_exp_rttl" type="number" min="0" max="3600" class="smrt-cache-input" value="' + cfg.serve_expired_reply_ttl + '">' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'serve_expired_reply_ttl\',3)">3s</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'serve_expired_reply_ttl\',10)">10s</span>' +
+					'</div>' +
+				'</div>' +
+			'</div>';
+		}
+		html += '<div class="smrt-cache-toggle-row">' +
+				'<div><div class="smrt-cache-card-title" style="font-size:12px;">跨重启保留缓存 (cache-persist)</div>' +
+				'<div class="smrt-cache-card-desc">默认关闭以避免重启清空 ipset 后旧缓存跳过补录；仅在希望重启后立即复用旧缓存时开启。</div></div>' +
+				'<label class="smrt-cache-switch"><input type="checkbox" id="smrt_c_persist"' + (cfg.persist == 1 ? " checked" : "") + ' onchange="smartdns_cache_on_toggle()"><span class="smrt-cache-slider"></span></label>' +
+			'</div>';
+		if (cfg.persist == 1) {
+			html += '<div class="smrt-cache-grid" style="margin-top:6px;">' +
+				'<div class="smrt-cache-field">' +
+					'<label>定期落盘周期 (秒)<span class="smrt-cache-field-hint">cache-checkpoint-time</span></label>' +
+					'<div class="smrt-cache-input-row">' +
+						'<input id="smrt_c_ckpt" type="number" min="60" max="86400" class="smrt-cache-input" value="' + cfg.checkpoint + '">' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'checkpoint\',600)">10m</span>' +
+						'<span class="smrt-cache-qchip" onclick="smartdns_cache_set_field(\'checkpoint\',3600)">1h</span>' +
+					'</div>' +
+				'</div>' +
+			'</div>' +
+			'<div class="smrt-cache-warn-note">' + svgWarn + '<span>开启跨重启保留后，若插件全量重启重建了 ipset，部分从旧缓存恢复的域名在到期前可能暂不重新写入 ignlist / gfwlist。</span></div>';
+		}
+		html += '</div>';
+	} else if (smartdnsCacheActiveTab == "nocache") {
+		html += '<div class="smrt-cache-card is-nocache-card">' +
+			'<div class="smrt-cache-card-title">不缓存域名列表（domain-rules -no-cache）</div>' +
+			'<div class="smrt-cache-card-desc">加入此列表的域名仍遵循原有国内/国外/机场直连分流策略，但每次查询均跳过 SmartDNS 缓存直查上游，最适合个人 DDNS 与动态 IP 域名。填入根域名会自动匹配所有子域名。</div>' +
+			'<div class="smrt-nocache-chips"><span class="smrt-cache-preset-label">常用 DDNS 快捷添加：</span>';
+		for (var q = 0; q < SMARTDNS_NOCACHE_QUICK_DOMAINS.length; q++) {
+			var qd = SMARTDNS_NOCACHE_QUICK_DOMAINS[q];
+			var added = !!ncMap[qd];
+			html += '<span class="smrt-nocache-chip' + (added ? " is-added" : "") + '" onclick="smartdns_cache_toggle_quick_domain(\'' + qd + '\')">' + (added ? "✓ " : "+ ") + qd + '</span>';
+		}
+		html += '</div>' +
+			'<textarea id="smrt_nocache_textarea" class="smrt-nocache-textarea" placeholder="# 每行一个域名，支持 # 注释，自动匹配子域名&#10;home.example.com&#10;myhost.ddns.net&#10;asuscomm.com" oninput="smartdnsCacheNocacheText=this.value;">' + htmlEscape(smartdnsCacheNocacheText) + '</textarea>' +
+			'<div class="smrt-nocache-foot"><span>当前有效不缓存域名：<b>' + ncDomains.length + '</b> 条（保存时自动去重清洗）</span><span>提示：也可在「缓存查看器」中一键将目标域名加入此列表</span></div>' +
+		'</div>';
+	} else {
+		var d = smartdnsCacheViewData || {};
+		var hitRate = (d.audit_total > 0) ? Math.round((d.audit_hits || 0) * 100 / d.audit_total) + "%" : "-";
+		var statsText = smartdnsCacheViewerMode == "snapshot"
+			? ("快照共 " + (d.snapshot_total || (d.snapshot_entries ? d.snapshot_entries.length : 0)) + " 条" + (d.snapshot_mtime ? (" · " + d.snapshot_mtime) : ""))
+			: ("近期查询 " + (d.audit_total || 0) + " 次 · 命中率 " + hitRate);
+		html += '<div class="smrt-viewer-top">' +
+			'<div class="smrt-viewer-subtabs">' +
+				'<span class="smrt-cache-subtab' + (smartdnsCacheViewerMode == "audit" ? " active" : "") + '" onclick="smartdns_cache_switch_viewer_mode(\'audit\')">实时解析视图</span>' +
+				'<span class="smrt-cache-subtab' + (smartdnsCacheViewerMode == "snapshot" ? " active" : "") + '" onclick="smartdns_cache_switch_viewer_mode(\'snapshot\')">精确 TTL 快照</span>' +
+			'</div>' +
+			'<div class="smrt-viewer-actions">' +
+				'<button type="button" class="smrt-vbtn" onclick="load_smartdns_cache_view()">刷新</button>' +
+				'<button type="button" class="smrt-vbtn is-snap" title="需短暂重启 SmartDNS（约 0.5–1 秒）将内存缓存落盘读取精确剩余 TTL" onclick="trigger_smartdns_cache_snapshot()">导出缓存快照</button>' +
+				'<button type="button" class="smrt-vbtn is-danger" onclick="trigger_smartdns_cache_flush()">清空缓存</button>' +
+			'</div>' +
+		'</div>';
+		var allActive = smartdnsCacheViewerFilter == "all" && (smartdnsCacheViewerMode == "snapshot" || smartdnsCacheViewerGroup == "all");
+		html += '<div class="smrt-viewer-filter">' +
+			'<input type="text" class="smrt-viewer-search" placeholder="搜索域名、IP 或分组..." value="' + htmlEscape(smartdnsCacheViewerQuery) + '" oninput="smartdns_cache_on_viewer_search(this.value)">' +
+			'<span class="smrt-cache-qchip' + (allActive ? " is-active" : "") + '" style="' + (allActive ? "border-color:rgba(56,189,248,0.6);color:#fff;" : "") + '" onclick="smartdns_cache_set_viewer_filter(\'all\')">全部</span>' +
+			(smartdnsCacheViewerMode == "audit" ? '<span class="smrt-cache-qchip" style="' + (smartdnsCacheViewerFilter == "hit" ? "border-color:rgba(74,222,128,0.6);color:#86efac;" : "") + '" onclick="smartdns_cache_set_viewer_filter(\'hit\')">仅缓存命中</span>' : '') +
+			'<span class="smrt-cache-qchip" style="' + (smartdnsCacheViewerFilter == "A" ? "border-color:rgba(56,189,248,0.6);color:#7dd3fc;" : "") + '" onclick="smartdns_cache_set_viewer_filter(\'A\')">A</span>' +
+			'<span class="smrt-cache-qchip" style="' + (smartdnsCacheViewerFilter == "AAAA" ? "border-color:rgba(167,139,250,0.6);color:#ddd6fe;" : "") + '" onclick="smartdns_cache_set_viewer_filter(\'AAAA\')">AAAA</span>' +
+			(smartdnsCacheViewerMode == "audit"
+				? '<span class="smrt-viewer-filter-sep"></span>' +
+				  '<span class="smrt-cache-qchip' + (smartdnsCacheViewerGroup == "chn" ? " is-grp-chn" : "") + '" onclick="smartdns_cache_toggle_viewer_group(\'chn\')">chn</span>' +
+				  '<span class="smrt-cache-qchip' + (smartdnsCacheViewerGroup == "gfw" ? " is-grp-gfw" : "") + '" onclick="smartdns_cache_toggle_viewer_group(\'gfw\')">gfw</span>' +
+				  '<span class="smrt-cache-qchip' + (smartdnsCacheViewerGroup == "default" ? " is-grp-def" : "") + '" onclick="smartdns_cache_toggle_viewer_group(\'default\')">default</span>'
+				: '') +
+			'<span class="smrt-viewer-stats">' + htmlEscape(statsText) + '</span>' +
+		'</div>';
+		html += '<div class="smrt-viewer-table-wrap"><table class="smrt-viewer-table"><thead><tr>' +
+			'<th style="width:32%;">域名</th>' +
+			'<th style="width:9%;">类型</th>' +
+			'<th style="width:24%;">解析结果</th>' +
+			'<th style="width:12%;">' + (smartdnsCacheViewerMode == "snapshot" ? "剩余 TTL" : "分组") + '</th>' +
+			'<th style="width:11%;">' + (smartdnsCacheViewerMode == "snapshot" ? "测速" : "状态") + '</th>' +
+			'<th style="width:12%;">操作</th>' +
+		'</tr></thead><tbody id="smrt_viewer_tbody">' + render_smartdns_viewer_rows_html() + '</tbody></table></div>';
+	}
+	html += '</div>';
+	return html;
+}
+function adjust_smartdns_cache_layer_height(forceMeasure) {
+	if (smartdnsCacheLayerIndex === null || typeof layer == "undefined") return;
+	var layero = $("#layui-layer" + smartdnsCacheLayerIndex);
+	if (!layero.length) return;
+	var viewportH = $(window).height() || 760;
+	var viewportW = $(window).width() || 1280;
+	var layerTitle = layero.children(".layui-layer-title").first();
+	var layerBtn = layero.children(".layui-layer-btn").first();
+	var layerContent = layero.children(".layui-layer-content").first();
+	var root = layero.find("#smartdns_cache_manager_root").first();
+	var chromeH = (layerTitle.outerHeight() || 43) + (layerBtn.outerHeight() || 54);
+	var maxTotalH = Math.max(360, Math.min(720, viewportH - 40));
+	var maxContentH = Math.max(240, maxTotalH - chromeH);
+	var isFillTab = (smartdnsCacheActiveTab == "nocache" || smartdnsCacheActiveTab == "viewer");
+	root.toggleClass("is-fill", isFillTab);
+	if (forceMeasure || smartdnsCacheLockedTotalH === null || smartdnsCacheLockedContentH === null) {
+		root.removeClass("is-fill");
+		layerContent.css({ height: "auto", maxHeight: maxContentH + "px", overflowY: "auto" });
+		var contentH = Math.min(maxContentH, Math.ceil(root.outerHeight() || 360));
+		var totalH = Math.min(maxTotalH, contentH + chromeH + 4);
+		smartdnsCacheLockedTotalH = totalH;
+		smartdnsCacheLockedContentH = Math.max(200, totalH - chromeH - 2);
+		var layerW = layero.outerWidth() || parseInt(layero.css("width"), 10) || 780;
+		var top = Math.max(20, Math.round((viewportH - totalH) / 2));
+		var left = Math.max(8, Math.round((viewportW - layerW) / 2));
+		layer.style(smartdnsCacheLayerIndex, {
+			height: totalH + "px",
+			top: top + "px",
+			left: left + "px"
+		});
+		root.toggleClass("is-fill", isFillTab);
+	}
+	layerContent.css({
+		height: smartdnsCacheLockedContentH + "px",
+		maxHeight: maxContentH + "px",
+		overflowY: isFillTab ? "hidden" : "auto"
+	});
+}
+function render_smartdns_cache_modal() {
+	var root = E("smartdns_cache_manager_root");
+	if (!root) return;
+	root.innerHTML = build_smartdns_cache_modal_html();
+	adjust_smartdns_cache_layer_height(false);
+}
+function open_smartdns_cache_manager() {
+	if (smartdnsCacheLayerIndex !== null && typeof layer != "undefined" && layer.close) {
+		layer.close(smartdnsCacheLayerIndex);
+		smartdnsCacheLayerIndex = null;
+	}
+	smartdnsCacheLockedTotalH = null;
+	smartdnsCacheLockedContentH = null;
+	smartdnsCacheActiveTab = "settings";
+	smartdnsCacheViewerMode = "audit";
+	smartdnsCacheViewerFilter = "all";
+	smartdnsCacheViewerGroup = "all";
+	smartdnsCacheViewerQuery = "";
+	smartdnsCacheViewData = null;
+	smartdnsCacheDraft = smartdns_decode_cache_cfg();
+	smartdnsCacheNocacheText = smartdns_decode_nocache_text();
+	layer.open({
+		type: 1,
+		title: "SmartDNS 缓存管理",
+		skin: "shunt-editor-layer submgr-layer smrt-cache-layer",
+		area: [$(window).width() < 820 ? "94%" : "780px", "540px"],
+		shade: 0.8,
+		shadeClose: false,
+		content: '<div id="smartdns_cache_manager_root">' + build_smartdns_cache_modal_html() + '</div>',
+		btn: ["保存并热生效", "恢复默认", "关闭窗口"],
+		btnAlign: "c",
+		success: function(layero, index) {
+			smartdnsCacheLayerIndex = index;
+			adjust_smartdns_cache_layer_height(true);
+		},
+		yes: function() {
+			save_smartdns_cache_settings();
+			return false;
+		},
+		btn2: function() {
+			smartdnsCacheDraft = $.extend({}, SMARTDNS_CACHE_DEFAULTS);
+			smartdnsCacheNocacheText = "";
+			render_smartdns_cache_modal();
+			if (typeof layer != "undefined" && layer.msg) {
+				layer.msg("已恢复默认参数，点击「保存并热生效」即可应用", { icon: 0, time: 2200 });
+			}
+			return false;
+		},
+		btn3: function(index) {
+			layer.close(index);
+		},
+		end: function() {
+			smartdnsCacheLayerIndex = null;
+			smartdnsCacheLockedTotalH = null;
+			smartdnsCacheLockedContentH = null;
+		}
+	});
 }
 function collect_smartdns_dns_groups_for_save(target) {
 	target = target || {};
@@ -3066,28 +4158,110 @@ var ChainHelper = {
 		}
 		$sel.val(validSelected);
 	},
+	getPreviewTargetChainId: function(prefix, relayId, landingId) {
+		var chainId = "";
+		if (prefix == "ss_basic") {
+			chainId = E("ssconf_basic_node") ? String(E("ssconf_basic_node").value || "") : "";
+		} else if (prefix == "ss_node_table") {
+			chainId = (typeof edit_id != "undefined" && edit_id) ? String(edit_id) : "";
+		}
+		if (!chainId || !confs[chainId] || String(confs[chainId]["type"] || "") != "10") {
+			return "";
+		}
+		var pair = this.resolveChainPair(confs[chainId]);
+		if (String(pair.relayId || "") != String(relayId || "") || String(pair.landingId || "") != String(landingId || "")) {
+			return "";
+		}
+		return chainId;
+	},
+	formatPreviewLatencyHtml: function(nodeId, conf, role) {
+		if (!nodeId || !conf) return "";
+		if (typeof is_latency_feature_enabled == "function" && !is_latency_feature_enabled()) {
+			return "";
+		}
+		var isSocks = (typeof is_pure_socks_node_conf == "function" && is_pure_socks_node_conf(conf)) || (String(conf["xray_prot"] || "").toLowerCase() == "socks");
+		var raw = typeof get_shunt_node_latency == "function" ? get_shunt_node_latency(nodeId) : "";
+		if (role == "landing" && isSocks && (!raw || raw == "不直测")) {
+			return "";
+		}
+		if (!raw && isSocks) {
+			return '<div class="chain-topo-lat" title="纯 SOCKS5 节点不建议直连测速">不直测</div>';
+		}
+		if (!raw || (typeof is_latency_transient_state == "function" && is_latency_transient_state(raw))) {
+			return "";
+		}
+		if (/^(waiting|loading|booting|queued|testing|warming|stopped|canceled)(\.\.\.)?$/i.test(raw)) {
+			return "";
+		}
+		var cls = "";
+		var m = String(raw).match(/^([0-9]+)\s*ms$/i);
+		if (m) {
+			var ms = parseInt(m[1], 10);
+			cls = ms <= 200 ? " lat-fast" : (ms <= 500 ? " lat-mid" : " lat-slow");
+		} else if (/failed|timeout|error/i.test(raw)) {
+			cls = " lat-slow";
+		}
+		return '<div class="chain-topo-lat' + cls + '">' + htmlEscape(raw) + '</div>';
+	},
 	updatePreview: function(prefix) {
 		var box = E(prefix + "_chain_preview");
 		if (!box) return;
 		var relayId = E(prefix + "_chain_relay_id") ? String(E(prefix + "_chain_relay_id").value || "") : "";
 		var landingId = E(prefix + "_chain_landing_id") ? String(E(prefix + "_chain_landing_id").value || "") : "";
+		var svgInfo = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v3.6M8 5.2h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+		var svgErr = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 		if (!relayId && !landingId) {
-			box.innerHTML = '请分别选择 <b>前置节点</b> 与 <b>落地节点</b>（同机场 / 同服务器 / 同解析 IP 节点禁止互链）。';
+			box.innerHTML = '<div class="chain-preview-empty">' + svgInfo + '<div>请分别选择 <b>前置节点</b> 与 <b>落地节点</b>（同机场 / 同服务器 / 同解析 IP 节点禁止互链）。</div></div>';
 			return;
 		}
 		var rConf = relayId && confs[relayId];
 		var lConf = landingId && confs[landingId];
 		var rProto = rConf ? get_node_display_type_label(rConf, {includeMigration: false}) : "未选";
 		var lProto = lConf ? get_node_display_type_label(lConf, {includeMigration: false}) : "未选";
-		var rName = rConf ? htmlEscape(rConf["name"] || ("节点" + relayId)) : "待选择前置";
-		var lName = lConf ? htmlEscape(lConf["name"] || ("节点" + landingId)) : "待选择落地";
-		var html = '<div>路由器<span class="chain-arrow">──▶</span><span class="chain-hop">[' + htmlEscape(rProto) + '] ' + rName + '</span><span class="chain-arrow">──▶</span><span class="chain-hop">[' + htmlEscape(lProto) + '] ' + lName + '</span><span class="chain-arrow">──▶</span>目标网站</div>';
+		var rProtoCls = rConf && typeof get_node_card_protocol_class == "function" ? get_node_card_protocol_class(rConf) : "is-empty";
+		var lProtoCls = lConf && typeof get_node_card_protocol_class == "function" ? get_node_card_protocol_class(lConf) : "is-empty";
+		var rRawName = rConf ? (rConf["name"] || ("节点" + relayId)) : "待选择前置节点";
+		var lRawName = lConf ? (lConf["name"] || ("节点" + landingId)) : "待选择落地节点";
+		var reason = (relayId && landingId) ? this.getDisableReason(relayId, landingId) : "";
+		var rStepCls = "is-relay" + (rConf ? (reason ? " is-err" : "") : " is-empty");
+		var lStepCls = "is-landing" + (lConf ? (reason ? " is-err" : "") : " is-empty");
+		var targetChainId = !reason ? this.getPreviewTargetChainId(prefix, relayId, landingId) : "";
+		var targetLatHtml = targetChainId ? this.formatPreviewLatencyHtml(targetChainId, confs[targetChainId], "target") : "";
+		var html = '<div class="chain-topo-list">' +
+			'<div class="chain-topo-step is-local">' +
+				'<div class="chain-topo-dot"></div>' +
+				'<div class="chain-topo-role">本地</div>' +
+				'<div class="chain-topo-body"><div class="chain-topo-name">路由器</div></div>' +
+			'</div>' +
+			'<div class="chain-topo-step ' + rStepCls + '">' +
+				'<div class="chain-topo-dot"></div>' +
+				'<div class="chain-topo-role">前置</div>' +
+				'<div class="chain-topo-body">' +
+					'<div class="node-card-type chain-topo-proto ' + htmlEscape(rProtoCls) + '">' + htmlEscape(rProto) + '</div>' +
+					'<div class="chain-topo-name" title="' + htmlEscape(rRawName) + '">' + htmlEscape(rRawName) + '</div>' +
+					this.formatPreviewLatencyHtml(relayId, rConf, "relay") +
+				'</div>' +
+			'</div>' +
+			'<div class="chain-topo-step ' + lStepCls + '">' +
+				'<div class="chain-topo-dot"></div>' +
+				'<div class="chain-topo-role">落地</div>' +
+				'<div class="chain-topo-body">' +
+					'<div class="node-card-type chain-topo-proto ' + htmlEscape(lProtoCls) + '">' + htmlEscape(lProto) + '</div>' +
+					'<div class="chain-topo-name" title="' + htmlEscape(lRawName) + '">' + htmlEscape(lRawName) + '</div>' +
+					this.formatPreviewLatencyHtml(landingId, lConf, "landing") +
+				'</div>' +
+			'</div>' +
+			'<div class="chain-topo-step is-target">' +
+				'<div class="chain-topo-dot"></div>' +
+				'<div class="chain-topo-role">出口</div>' +
+				'<div class="chain-topo-body"><div class="chain-topo-name">目标网站</div>' + targetLatHtml + '</div>' +
+			'</div>' +
+		'</div>';
 		if (relayId && landingId) {
-			var reason = this.getDisableReason(relayId, landingId);
 			if (reason) {
-				html += '<div class="chain-err">❌ ' + htmlEscape(reason) + '</div>';
+				html += '<div class="chain-err">' + svgErr + '<div>' + htmlEscape(reason) + '</div></div>';
 			} else if (this.isLandingQuicUdp(landingId)) {
-				html += '<div class="chain-warn">ℹ️ 当前落地节点使用 QUIC/UDP 传输，请确保前置节点支持 UDP 转发。</div>';
+				html += '<div class="chain-warn">' + svgInfo + '<div>当前落地节点使用 QUIC/UDP 传输，请确保前置节点支持 UDP 转发。</div></div>';
 			}
 		}
 		box.innerHTML = html;
@@ -3104,11 +4278,17 @@ var ChainHelper = {
 		landingId = String(lEl.value || "");
 		this.populateSelect(rEl, "relay", relayId, landingId);
 		this.updatePreview(prefix);
-		if (prefix == "ss_node_table" && !edit_id && relayId && landingId && E("ss_node_table_name") && !$.trim(E("ss_node_table_name").value)) {
-			var rn = (confs[relayId] && confs[relayId]["name"]) || "";
-			var ln = (confs[landingId] && confs[landingId]["name"]) || "";
-			if (rn && ln) {
-				E("ss_node_table_name").placeholder = (rn + " → " + ln).slice(0, 64);
+		if (prefix == "ss_node_table" && !edit_id && E("ss_node_table_name")) {
+			if (relayId && landingId && !$.trim(E("ss_node_table_name").value)) {
+				var rn = (confs[relayId] && confs[relayId]["name"]) || "";
+				var ln = (confs[landingId] && confs[landingId]["name"]) || "";
+				if (rn && ln) {
+					E("ss_node_table_name").placeholder = (rn + " → " + ln).slice(0, 64);
+				} else {
+					E("ss_node_table_name").placeholder = "";
+				}
+			} else {
+				E("ss_node_table_name").placeholder = "";
 			}
 		}
 	},
@@ -4197,7 +5377,7 @@ function get_node_option_latency_suffix(nodeId) {
 		return "";
 	}
 	var raw = typeof get_shunt_node_latency == "function" ? get_shunt_node_latency(nodeId) : "";
-	if (!raw && c && typeof is_pure_socks5_node == "function" && is_pure_socks5_node(c)) {
+	if (!raw && c && typeof is_pure_socks_node_conf == "function" && is_pure_socks_node_conf(c)) {
 		return " [不直测]";
 	}
 	if (!raw) {
@@ -4244,6 +5424,10 @@ function sync_all_node_select_latencies(changedIdMap) {
 			}
 		}
 	}
+	if (typeof ChainHelper != "undefined" && ChainHelper && typeof ChainHelper.updatePreview == "function") {
+		if (E("ss_basic_chain_preview")) ChainHelper.updatePreview("ss_basic");
+		if (E("ss_node_table_chain_preview")) ChainHelper.updatePreview("ss_node_table");
+	}
 }
 function get_shunt_node_latency(nodeId) {
 	if (!nodeId || is_shunt_direct_target(nodeId) || is_shunt_reject_target(nodeId)) {
@@ -4254,7 +5438,23 @@ function get_shunt_node_latency(nodeId) {
 	}
 	var $cell = $("#ss_node_lt_" + nodeId);
 	if (!$cell.length) {
-		return "";
+		var cached = (typeof nodeLatencyStateMap !== "undefined" && nodeLatencyStateMap) ? String(nodeLatencyStateMap[String(nodeId)] || "") : "";
+		if (!cached) {
+			return "";
+		}
+		if ($.isNumeric(cached)) {
+			return cached + " ms";
+		}
+		if (cached == "failed" || cached == "timeout") {
+			return cached + "!";
+		}
+		if (cached == "ns") return "不支持!";
+		if (cached == "skip") return "不直测";
+		if (cached == "broken_relay" || cached == "broken_landing" || cached == "broken_both" || cached == "broken_chain") {
+			var bi = get_chain_broken_info_by_state(cached);
+			return bi ? bi.shortText : "⚠️链失效";
+		}
+		return cached;
 	}
 	var text = "";
 	var $val = $cell.find(".latency_val");
@@ -6260,7 +7460,7 @@ function build_subscription_profile_item(profileId, profileJson, stateJson) {
 		name: String(profile.name || ""),
 		url: String(profile.url || ""),
 		enabled: profile.enabled !== false,
-		subscribe_mode: String(profile.subscribe_mode || "2"),
+		subscribe_mode: String(profile.subscribe_mode || "7"),
 		download_policy: String(((profile.download || {}).policy) || profile.download_policy || "auto"),
 		ua_mode: String(((profile.ua || {}).mode) || profile.ua_mode || "fixed"),
 		ua_preset: String(((profile.ua || {}).preset) || profile.ua_preset || "default"),
@@ -7026,16 +8226,16 @@ var NODEMACH_TUTORIAL_URL = "https://github.com/hq450/fancyss/blob/3.0/doc/resid
 function render_nodemach_promo_html(scene) {
 	var cls = scene == "uri" ? "nodemach-promo-card is-uri" : "nodemach-promo-card";
 	var titleText = scene == "uri"
-		? '🏠 需要纯净美国真实住宅宽带 IP？试试 <strong>NodeMach</strong> 静态家宽 SOCKS5！<span class="nodemach-promo-badge">fancyss 专属终身 95 折</span>'
-		: '🏠 链式代理 / SOCKS5 纯净住宅出口推荐：<strong>NodeMach</strong>（原 VIRCS）美国真实家宽 IP！<span class="nodemach-promo-badge">终身 95 折</span>';
-	var subText = '✨ fancyss 专属邀请注册即享终身 95 折｜原生 ISP 住宅宽带，一键导入 SOCKS5，解锁 ChatGPT / Claude / TikTok / 流媒体';
+		? '🏠 美国真实住宅宽带 IP：<strong>NodeMach</strong> 静态家宽 SOCKS5<span class="nodemach-promo-badge">专属终身 95 折</span>'
+		: '🏠 住宅出口推荐：<strong>NodeMach</strong>（原 VIRCS）美国真实家宽<span class="nodemach-promo-badge">终身 95 折</span>';
+	var subText = '✨ 原生 ISP 住宅宽带，一键导入 SOCKS5，解锁 ChatGPT / Claude / TikTok';
 	return '<div class="' + cls + '">' +
 		'<div class="nodemach-promo-main">' +
 			'<div class="nodemach-promo-title">' + titleText + '</div>' +
 			'<div class="nodemach-promo-sub">' + subText + '</div>' +
 		'</div>' +
 		'<div class="nodemach-promo-actions">' +
-			'<a class="nodemach-promo-btn primary" target="_blank" rel="noopener noreferrer" href="' + NODEMACH_PROMO_URL + '">🚀 立即获取（95折）</a>' +
+			'<a class="nodemach-promo-btn primary" target="_blank" rel="noopener noreferrer" href="' + NODEMACH_PROMO_URL + '">🚀 立即获取</a>' +
 			'<a class="nodemach-promo-btn secondary" target="_blank" rel="noopener noreferrer" href="' + NODEMACH_TUTORIAL_URL + '">📖 配置教程</a>' +
 		'</div>' +
 	'</div>';
@@ -7176,7 +8376,7 @@ function build_subscription_profile_editor_defaults(profile) {
 		name: profile.name || "",
 		url: profile.url || "",
 		enabled: profile.enabled !== false,
-		subscribe_mode: String(profile.subscribe_mode || "2"),
+		subscribe_mode: String(profile.subscribe_mode || "7"),
 		download_policy: String(profile.download_policy || "auto"),
 		ua_mode: String(profile.ua_mode || "auto"),
 		ua_preset: String(profile.ua_preset || "default"),
@@ -7251,7 +8451,7 @@ function open_subscription_profile_editor(profileId) {
 	html += '<div class="shunt-editor-row"><div class="shunt-editor-label">别名</div><div class="shunt-editor-control"><input type="text" id="submgr_profile_name" value="' + htmlEscape(state.name) + '" maxlength="64" placeholder="例如：sslinks 主号"></div></div>';
 	html += '<div class="shunt-editor-row"><div class="shunt-editor-label">订阅链接</div><div class="shunt-editor-control"><input type="text" id="submgr_profile_url" value="' + htmlEscape(state.url) + '" placeholder="https://example.com/..."></div></div>';
 	html += '<div class="shunt-editor-row"><div class="shunt-editor-label">启用</div><div class="shunt-editor-control"><label><input type="checkbox" id="submgr_profile_enabled"' + (state.enabled ? ' checked' : '') + '> 启用该订阅配置</label></div></div>';
-	html += '<div class="shunt-editor-row"><div class="shunt-editor-label">节点模式</div><div class="shunt-editor-control"><select id="submgr_profile_subscribe_mode">' + render_subscription_select_options(option_modes || [["2", "大陆白名单模式"]], state.subscribe_mode) + '</select></div></div>';
+	html += '<div class="shunt-editor-row"><div class="shunt-editor-label">节点模式</div><div class="shunt-editor-control"><select id="submgr_profile_subscribe_mode">' + render_subscription_select_options(option_modes || [["7", "xray分流模式"]], state.subscribe_mode) + '</select></div></div>';
 	html += '<div class="shunt-editor-row"><div class="shunt-editor-label">下载策略</div><div class="shunt-editor-control"><select id="submgr_profile_download_policy">' + render_subscription_select_options([["auto", "自动判断"], ["proxy", "走代理"], ["direct", "不走代理"]], state.download_policy) + '</select></div></div>';
 	html += '<div class="shunt-editor-row"><div class="shunt-editor-label">UA 模式</div><div class="shunt-editor-control"><select id="submgr_profile_ua_mode" onchange="toggle_subscription_profile_ua_fields()">' + render_subscription_select_options([["auto", "自动检测"], ["fixed", "固定预设"], ["custom", "自定义字符串"]], state.ua_mode) + '</select></div></div>';
 	html += '<div class="shunt-editor-row" id="submgr_profile_ua_preset_row"><div class="shunt-editor-label">UA 预设</div><div class="shunt-editor-control"><select id="submgr_profile_ua_preset">' + render_subscription_select_options([["default", "fancyss 默认"], ["mihomo", "Mihomo / clash.meta"], ["clash_verge", "Clash Verge"], ["singbox", "sing-box"], ["v2rayn", "V2rayN"], ["v2rayng", "V2rayNG"], ["shadowrocket", "Shadowrocket"], ["curl", "curl/wget"]], state.ua_preset) + '</select></div></div>';
@@ -7323,7 +8523,7 @@ function get_subscription_profile_editor_payload() {
 		name: $.trim($("#submgr_profile_name").val() || ""),
 		url: $.trim($("#submgr_profile_url").val() || ""),
 		enabled: !!$("#submgr_profile_enabled").prop("checked"),
-		subscribe_mode: String($("#submgr_profile_subscribe_mode").val() || "2"),
+		subscribe_mode: String($("#submgr_profile_subscribe_mode").val() || "7"),
 		download_policy: String($("#submgr_profile_download_policy").val() || "auto"),
 		ua_mode: String($("#submgr_profile_ua_mode").val() || "fixed"),
 		ua_preset: String($("#submgr_profile_ua_preset").val() || "default"),
@@ -8331,7 +9531,129 @@ function refresh_options() {
 	}
 	E("ss_basic_row").value = db_ss["ss_basic_row"]||15;
 }
-function save(_chainValidated) {
+function is_standalone_socks5_node_id(nodeId, saveMainPanelNode, mainNodeId) {
+	nodeId = String(nodeId || "");
+	if (!nodeId || is_shunt_direct_target(nodeId) || is_shunt_reject_target(nodeId)) {
+		return false;
+	}
+	if (saveMainPanelNode && mainNodeId && nodeId === String(mainNodeId)) {
+		var mainType = get_node_type(nodeId);
+		if (mainType == "4" && E("ss_basic_xray_use_json") && E("ss_basic_xray_use_json").checked && E("ss_basic_xray_json")) {
+			var parsed = typeof Socks5Form != "undefined" && Socks5Form.parseXrayJson ? Socks5Form.parseXrayJson(E("ss_basic_xray_json").value || "") : null;
+			if (parsed) return true;
+		}
+	}
+	var c = confs && confs[nodeId];
+	if (!c || String(c["type"] || "") == "10") {
+		return false;
+	}
+	return is_pure_socks_node_conf(c) || (String(c["type"] || "") == "4" && String(c["xray_prot"] || "").toLowerCase() == "socks");
+}
+function collect_direct_socks5_usage_for_save(nodeSel, saveMainPanelNode) {
+	if (!E("ss_basic_enable") || !E("ss_basic_enable").checked) {
+		return [];
+	}
+	var items = [];
+	var seen = {};
+	function addItem(nid, role) {
+		nid = String(nid || "");
+		if (!nid || !is_standalone_socks5_node_id(nid, saveMainPanelNode, nodeSel)) {
+			return;
+		}
+		var key = nid + "|" + role;
+		if (seen[key]) return;
+		seen[key] = true;
+		var name = (confs && confs[nid] && confs[nid]["name"]) ? String(confs[nid]["name"]) : ("节点 " + nid);
+		items.push({ id: nid, name: name, role: role });
+	}
+	var mode = E("ss_basic_mode") ? String(E("ss_basic_mode").value || "") : "";
+	if (mode == "7") {
+		var savedCur = String(get_saved_current_node_id() || "");
+		var effectiveFallback = shuntFallbackNodeId || "";
+		if (String(nodeSel || "") && String(nodeSel) != savedCur && !is_shunt_direct_target(effectiveFallback)) {
+			effectiveFallback = String(nodeSel);
+		}
+		if (!effectiveFallback) {
+			effectiveFallback = String(nodeSel || get_shunt_default_node_id() || "");
+		}
+		if (effectiveFallback && !is_shunt_direct_target(effectiveFallback) && !is_shunt_reject_target(effectiveFallback)) {
+			addItem(effectiveFallback, "分流兜底出站");
+		} else if (!shuntRulesState.length) {
+			addItem(nodeSel, "分流运行节点");
+		}
+		for (var i = 0; i < shuntRulesState.length; i++) {
+			var rule = normalize_shunt_rule(shuntRulesState[i], i + 1);
+			if (rule.target_node_id && !is_shunt_direct_target(rule.target_node_id) && !is_shunt_reject_target(rule.target_node_id)) {
+				addItem(rule.target_node_id, "分流规则「" + (rule.name || ("规则" + (i + 1))) + "」");
+			}
+		}
+		if (!items.length && is_standalone_socks5_node_id(nodeSel, saveMainPanelNode, nodeSel) && !is_shunt_direct_target(effectiveFallback)) {
+			addItem(nodeSel, "当前主节点");
+		}
+	} else {
+		addItem(nodeSel, "当前主节点");
+	}
+	return items;
+}
+function show_socks5_direct_confirm_layer(items, onContinue) {
+	var svgWarn = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5L18.2 16.8H1.8L10 2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.6v4.4M10 14.3h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+	var svgTip = '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.6"/><path d="M10 8.8v4.8M10 6.2h.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+	var chipsHtml = "";
+	for (var i = 0; i < items.length; i++) {
+		chipsHtml += '<div class="socks5-warn-node-chip">' +
+			'<span class="socks5-warn-node-role">' + htmlEscape(items[i].role) + '</span>' +
+			'<span class="socks5-warn-node-name" title="' + htmlEscape(items[i].name) + '">[SOCKS5] ' + htmlEscape(items[i].name) + '</span>' +
+		'</div>';
+	}
+	var contentHtml = '<div class="socks5-warn-body">' +
+		'<div class="socks5-warn-nodes">' + chipsHtml + '</div>' +
+		'<div class="socks5-warn-card is-danger">' +
+			'<div class="socks5-warn-card-title">' + svgWarn + '<span>即将直接启用独立 SOCKS5 节点，存在安全与封锁风险</span></div>' +
+			'<ul class="socks5-warn-list">' +
+				'<li><strong>明文无加密传输</strong>：SOCKS5 是无加密明文代理协议，不具备任何流量混淆与抗审查能力。</li>' +
+				'<li><strong>海外直连易被识别封锁</strong>：若该节点为海外落地（如海外住宅 IP / 家宽），从路由器直接连接极易触发协议特征拦截，导致连接中断、限速甚至目标 IP / 端口被封锁，同时认证信息与未加密特征在公网存在暴露风险。</li>' +
+			'</ul>' +
+		'</div>' +
+		'<div class="socks5-warn-card is-tip">' +
+			'<div class="socks5-warn-card-title">' + svgTip + '<span>推荐用法与可安全直连的例外情况</span></div>' +
+			'<ul class="socks5-warn-list">' +
+				'<li><strong>推荐用法</strong>：在「添加节点 → 链式」中将该 SOCKS5 设为<strong>落地节点</strong>，前置搭配机场或加密协议节点（VLESS / Trojan / Hysteria2 / AnyTLS 等）转发。</li>' +
+				'<li><strong>例外情况</strong>：若该 SOCKS5 位于局域网 / 内网，或已由其他加密隧道、专线或抗审查代理软件本地转发而来，可安全继续启用。</li>' +
+			'</ul>' +
+		'</div>' +
+	'</div>';
+	if (typeof layer != "undefined" && layer.open) {
+		layer.open({
+			type: 1,
+			title: "SOCKS5 节点直连安全提示",
+			skin: "shunt-editor-layer socks5-warn-layer",
+			area: [$(window).width() < 600 ? "92%" : "540px", "auto"],
+			shade: 0.8,
+			shadeClose: false,
+			content: contentHtml,
+			btn: ["取消使用", "已知晓风险，继续使用"],
+			btnAlign: "c",
+			yes: function(index) {
+				layer.close(index);
+			},
+			btn2: function(index) {
+				layer.close(index);
+				if (typeof onContinue == "function") {
+					onContinue();
+				}
+				return false;
+			}
+		});
+		return;
+	}
+	var plain = "检测到即将直接启用独立 SOCKS5 节点（" + items.map(function(x) { return x.name; }).join("、") + "）。\n\n" +
+		"SOCKS5 为明文无加密协议，若该节点为海外落地，路由器直连极易被识别阻断、导致 IP/端口被封锁并存在明文暴露风险；推荐在「添加节点 → 链式」中作为落地节点配合前置加密节点使用。\n\n" +
+		"除非该 SOCKS5 位于内网或已经过其他加密隧道/抗审查软件转发，否则不建议直接启用。确定继续使用吗？";
+	if (confirm(plain) && typeof onContinue == "function") {
+		onContinue();
+	}
+}
+function save(_chainValidated, _socksConfirmed) {
 	if (fssApplyPending) return;
 	var dbus = {};
 	var node_sel = resolve_node_id(E("ssconf_basic_node").value);
@@ -8350,7 +9672,7 @@ function save(_chainValidated) {
 				alert(msg);
 				return;
 			}
-			save(true);
+			save(true, _socksConfirmed);
 		});
 		return false;
 	}
@@ -8369,6 +9691,17 @@ function save(_chainValidated) {
 			show_shunt_node_block_layer(node_sel);
 			return false;
 		}
+	}
+	if (_socksConfirmed !== true) {
+		var directSocksItems = collect_direct_socks5_usage_for_save(node_sel, saveMainPanelNode);
+		if (directSocksItems.length) {
+			show_socks5_direct_confirm_layer(directSocksItems, function() {
+				save(_chainValidated, true);
+			});
+			return false;
+		}
+	}
+	if (E("ss_basic_mode") && E("ss_basic_mode").value == "7") {
 		node_sel = sync_shunt_current_node_selection(node_sel) || node_sel;
 		if (String(node_sel) != String(get_saved_current_node_id() || "")) {
 			sync_shunt_fallback_with_current_node(node_sel);
@@ -10138,6 +11471,9 @@ function tabclickhandler(_type) {
 	E('hy2Title').className = "vpnClientTitle_td_unclick";
 	if (E('socks5Title')) E('socks5Title').className = "vpnClientTitle_td_unclick";
 	if (E('chainTitle')) E('chainTitle').className = "vpnClientTitle_td_unclick";
+	if (_type != 10 && E('ss_node_table_name')) {
+		E('ss_node_table_name').placeholder = "";
+	}
 	if (_type == 0) {
 		save_flag = "shadowsocks";
 		E('ssTitle').className = "vpnClientTitle_td_click";
@@ -10776,7 +12112,6 @@ function apply_schema2_node_delete_local(nodeId) {
 	}
 	delete db_fss["fss_node_" + nodeId];
 	delete fss_nodes_raw[nodeId];
-	delete confs[nodeId];
 	ss_nodes = ss_nodes.filter(function(item) {
 		return String(item) !== nodeId;
 	});
@@ -10791,7 +12126,6 @@ function apply_schema2_node_delete_local(nodeId) {
 		db_fss["fss_node_failover_identity"] = "";
 	}
 	fss_nodes_raw = {};
-	confs = {};
 	suppressLatencyCacheReloadOnce = true;
 	generate_node_info();
 	refresh_options();
@@ -11306,7 +12640,7 @@ function edit_ss_node_conf(flag, _chainValidated) {
 		dataType: "json",
 		success: function(response) {
 			schedule_schema2_node_direct_refresh();
-			if (savedEditId) {
+			if (savedEditId && invalidLatencyIds[savedEditId]) {
 				$("#ss_node_lt_" + savedEditId + " .latency_val").html("");
 			}
 			schedule_schema2_webtest_warm();
@@ -11430,6 +12764,7 @@ function refresh_node_panel(cb) {
 	});
 }
 function generate_node_info() {
+	var previousConfs = confs;
 	if (get_node_storage_schema() == 2) {
 		var allNodeIds = get_fss_node_ids();
 		ss_nodes = [];
@@ -11453,6 +12788,7 @@ function generate_node_info() {
 		node_nu = ss_nodes.length;
 		node_max = ss_nodes.length > 0 ? Math.max.apply(null, ss_nodes.map(function(item) { return parseInt(item, 10); })) : 0;
 		node_idx = $.inArray(get_saved_current_node_id(), ss_nodes) + 1;
+		reconcile_latency_nodes(previousConfs);
 		return;
 	}
 	// 统计节点信息
@@ -11670,7 +13006,7 @@ function generate_node_info() {
 			confs[idx] = obj;
 		}
 	}
-	//console.log("所有节点信息：", confs);
+	reconcile_latency_nodes(previousConfs);
 }
 function refresh_table(cb) {
 	var requestSeq = ++nodeTableRefreshSeq;
@@ -12518,6 +13854,9 @@ function toggle_node_card_section(sectionKey) {
 		}
 	}
 	nodeCardCollapseState[sectionKey] = nodeCardCollapseState[sectionKey] ? 0 : 1;
+	if (is_latency_feature_enabled() && Object.keys(nodeLatencyStateMap).length > 0) {
+		suppressLatencyCacheReloadOnce = true;
+	}
 	refresh_html();
 	container = E("ss_node_list_table_main");
 	if (container && anchor) {
@@ -12745,6 +14084,9 @@ function refresh_html() {
 		schedule_node_card_view_height_adjust(8);
 		update_latency_action_links();
 		init_node_card_drag_sort();
+		if (is_latency_feature_enabled()) {
+			replay_cached_latencies_to_dom();
+		}
 		if(is_latency_feature_enabled() && !batch_test_running){
 			if(suppressLatencyCacheReloadOnce){
 				suppressLatencyCacheReloadOnce = false;
@@ -12752,7 +14094,7 @@ function refresh_html() {
 				load_latency_cache();
 			}
 			if(single_test_running && single_test_node){
-				write_webtest([[String(single_test_node), "testing"]]);
+				write_webtest([[String(single_test_node), "testing"]], {forceTransient: true});
 				disable_latency_buttons(single_test_node);
 			}
 		}
@@ -12956,6 +14298,9 @@ function refresh_html() {
 		//ss_node_sel();
 	}
 	// ask or not ask for webtest
+	if (is_latency_feature_enabled()) {
+		replay_cached_latencies_to_dom();
+	}
 	if(is_latency_feature_enabled() && !batch_test_running){
 		if(suppressLatencyCacheReloadOnce){
 			suppressLatencyCacheReloadOnce = false;
@@ -12963,7 +14308,7 @@ function refresh_html() {
 			load_latency_cache();
 		}
 		if(single_test_running && single_test_node){
-			write_webtest([[String(single_test_node), "testing"]]);
+			write_webtest([[String(single_test_node), "testing"]], {forceTransient: true});
 			disable_latency_buttons(single_test_node);
 		}
 	}
@@ -14099,9 +15444,9 @@ function read_webtest_file_ws(path, onSuccess, onError) {
 		if (typeof onError === "function") onError();
 		return false;
 	}
-	webtestFileWsPending[path] = [{success: onSuccess, error: onError}];
+	var pending = webtestFileWsPending[path] = [{success: onSuccess, error: onError}];
 	var flush_pending = function(ok, data) {
-		var pending = webtestFileWsPending[path] || [];
+		if (webtestFileWsPending[path] !== pending) return;
 		delete webtestFileWsPending[path];
 		if (ok) {
 			webtestFileWsCache[path] = {ts: Date.now(), data: data};
@@ -14266,13 +15611,57 @@ function update_latency_finish_time() {
 		}
 	});
 }
+function reset_latency_reads() {
+	latencyReadEpoch++;
+	webtestFileWsCache = {};
+	webtestFileWsPending = {};
+}
+// File results carry only IDs. Ignore old snapshots for changed IDs until
+// a new test of those nodes is accepted. Compare normalized configs so that
+// runtime-only fields and table reordering do not invalidate other groups.
+function reconcile_latency_nodes(previous) {
+	var changed = {};
+	Object.keys(previous || {}).forEach(function(id) {
+		if (!confs[id] || JSON.stringify(previous[id]) !== JSON.stringify(confs[id])) changed[id] = true;
+	});
+	if (!Object.keys(changed).length) return;
+	reset_latency_reads();
+	Object.keys(confs).forEach(function(id) {
+		var c = confs[id];
+		if (String(c.type) !== "10" || typeof ChainHelper === "undefined") return;
+		var pair = ChainHelper.resolveChainPair(c);
+		if (changed[pair.relayId] || changed[pair.landingId] || changed[c.chain_relay_id] || changed[c.chain_landing_id]) changed[id] = true;
+	});
+	Object.keys(changed).forEach(function(id) {
+		delete nodeLatencyStateMap[id];
+		invalidLatencyIds[id] = true;
+	});
+}
+function latency_results_incomplete() {
+	return ss_nodes.some(function(id) {
+		var c = confs[id];
+		return c && !is_latency_terminal_state(nodeLatencyStateMap[id]) &&
+			!is_pure_socks_node_conf(c) && !get_chain_broken_badge_info(c);
+	});
+}
 function finish_latency_batch() {
 	batch_test_running = false;
 	batch_stop_pending = false;
 	batch_test_group_key = "";
 	batch_test_group_label = "";
+	reset_latency_reads();
+	Object.keys(nodeLatencyStateMap).forEach(function(id) {
+		if (!confs[id] || !is_latency_terminal_state(nodeLatencyStateMap[id])) {
+			delete nodeLatencyStateMap[id];
+			$("#ss_node_lt_" + id + " .latency_val").text("-");
+		}
+	});
 	update_latency_action_links();
 	update_latency_finish_time();
+	replay_cached_latencies_to_dom();
+	if (is_latency_feature_enabled() && latency_results_incomplete()) {
+		load_latency_cache(true);
+	}
 }
 function is_latency_transient_state(value){
 	value = String(value || "");
@@ -14627,8 +16016,7 @@ function start_single_latency_ws(node) {
 			single_test_running = false;
 			single_test_node = null;
 			singleLatencyPollingNode = null;
-			delete webtestFileWsCache["/tmp/upload/webtest.txt"];
-			delete webtestFileWsCache["/tmp/upload/webtest_bakcup.txt"];
+			reset_latency_reads();
 			close_single_latency_ws();
 			enable_latency_buttons();
 		}
@@ -14644,6 +16032,17 @@ function start_single_latency_ws(node) {
 		batch_test_group_key = "";
 		batch_test_group_label = "";
 		var startFollow = function() {
+			reset_latency_reads();
+			invalidLatencyIds = {};
+			nodeLatencyStateMap = {};
+			for (var i = 0; i < (ss_nodes || []).length; i++) {
+				var nid = String(ss_nodes[i] || "");
+				var c = confs ? confs[nid] : null;
+				if (!nid || !c) continue;
+				if (!is_pure_socks_node_conf(c) && !get_chain_broken_badge_info(c)) {
+					nodeLatencyStateMap[nid] = "waiting";
+				}
+			}
 			$(".latency .latency_val").html("waiting");
 			$("#ss_wts_show").html("<em>【测速中...】</em>");
 			$("#dropdown").width(240);
@@ -14669,6 +16068,8 @@ function start_single_latency_ws(node) {
 		batch_stop_pending = false;
 		batch_test_group_key = "";
 		batch_test_group_label = "";
+		nodeLatencyStateMap = {};
+		reset_latency_reads();
 		single_test_running = false;
 		single_test_node = null;
 		singleLatencyPollingNode = null;
@@ -14716,7 +16117,7 @@ function start_single_latency_ws(node) {
 		var start = nums[0];
 		var prev = nums[0];
 		for (var j = 1; j < nums.length; j++) {
-			if (nums[j] === prev + 1) {
+			if (nums[j] === prev + 1 && nums[j] - start <= 2000) {
 				prev = nums[j];
 			} else {
 				parts.push(start === prev ? String(start) : (String(start) + "-" + String(prev)));
@@ -14761,9 +16162,14 @@ function start_single_latency_ws(node) {
 			return false;
 		}
 		var spec = encode_node_id_spec(nodeIds);
-		if (!spec) {
+		if (!spec) return false;
+		if (nodeIds.length > 20000 || spec.length > 65535) {
+			layer.msg("本组超出单次测速上限（2 万个节点或 65535 个 ID 编码字符），请拆分后再试。");
 			return false;
 		}
+		// Stay below the firmware RPC parameter limit. Stage a large group as
+		// one form, so no partial group starts before the final commit.
+		var staged = spec.length > 480;
 		cancel_schema2_postchange_jobs();
 		close_latency_ws();
 		close_latency_flag = 0;
@@ -14774,8 +16180,9 @@ function start_single_latency_ws(node) {
 		$("#ss_wts_show").html("<em>【分组测速中...】</em>");
 		$("#dropdown").width(240);
 		update_latency_action_links();
+		var waitPairs = [];
 		for (var k = 0; k < testableIds.length; k++) {
-			$("#ss_node_lt_" + testableIds[k] + " .latency_val").html("waiting");
+			waitPairs.push([String(testableIds[k]), "waiting"]);
 		}
 		var rollback = function(msg) {
 			batch_test_running = false;
@@ -14787,7 +16194,7 @@ function start_single_latency_ws(node) {
 			load_latency_cache();
 		};
 		var id = 100 + Math.floor(Math.random() * 99999900);
-		fssAdminControl(id, ["test-group", spec], {}, function(response) {
+		fssAdminControl(id, staged ? ["test-group"] : ["test-group", spec], staged ? {ids: spec} : {}, function(response) {
 			if (response.result == "busy") {
 				rollback("后台正在测速，请稍后再试");
 				return;
@@ -14797,8 +16204,9 @@ function start_single_latency_ws(node) {
 				return;
 			}
 			db_ss["ss_basic_latency_val"] = "2";
-			delete webtestFileWsCache["/tmp/upload/webtest.txt"];
-			delete webtestFileWsCache["/tmp/upload/webtest_bakcup.txt"];
+			reset_latency_reads();
+			testableIds.forEach(function(nid) { delete invalidLatencyIds[nid]; });
+			write_webtest(waitPairs, {forceTransient: true});
 			if (start_latency_ws(2)) {
 				return;
 			}
@@ -14853,6 +16261,8 @@ function clear_latency_cache() {
 		batch_stop_pending = false;
 		batch_test_group_key = "";
 		batch_test_group_label = "";
+		nodeLatencyStateMap = {};
+		reset_latency_reads();
 		db_ss["ss_basic_webtest_ts"] = "";
 		$(".latency .latency_val").html("");
 		$("#ss_wts_show").html("");
@@ -14916,6 +16326,8 @@ function test_latency_single(node){
 				return;
 			}
 			if (response.result == id){
+				reset_latency_reads();
+				delete invalidLatencyIds[String(node)];
 				if (is_ws_available() && start_single_latency_ws(node)) return;
 				singleLatencyPollSeq += 1;
 				setTimeout(function() { get_latency_data_single(node, 0, singleLatencyPollSeq); }, 300);
@@ -14981,6 +16393,9 @@ function latency_test(action) {
 			var result = String(response.result || "");
 			if(action == "2"){
 				if(result.indexOf("ok1") === 0 || result.indexOf("ok4") === 0 || result.indexOf("ok5") === 0){
+					reset_latency_reads();
+					// ok4 confirms that this request started a fresh full test.
+					if (result.indexOf("ok4") === 0) invalidLatencyIds = {};
 					batch_test_running = true;
 					batch_stop_pending = false;
 					$(".latency .latency_val").html("waiting");
@@ -15034,8 +16449,7 @@ function get_latency_data_single(node, retry, pollSeq){
 		single_test_wait[node] = false;
 		single_test_running = false;
 		single_test_node = null;
-		delete webtestFileWsCache["/tmp/upload/webtest.txt"];
-		delete webtestFileWsCache["/tmp/upload/webtest_bakcup.txt"];
+		reset_latency_reads();
 		enable_latency_buttons();
 		return;
 	}
@@ -15081,8 +16495,7 @@ function get_latency_data_single(node, retry, pollSeq){
 				single_test_running = false;
 				single_test_node = null;
 				singleLatencyPollingNode = null;
-				delete webtestFileWsCache["/tmp/upload/webtest.txt"];
-				delete webtestFileWsCache["/tmp/upload/webtest_bakcup.txt"];
+				reset_latency_reads();
 				enable_latency_buttons();
 			}
 		},
@@ -15181,67 +16594,40 @@ function filter_latency_list_for_cache(list){
 		return item && String(item[0]) !== activeId;
 	});
 }
-function load_latency_cache(){
+function load_latency_cache(missingOnly){
 	if (!should_run_node_latency_live() || !is_latency_feature_enabled()) {
 		return false;
 	}
-	var handle_cache = function(res) {
-		const data = parse_webtest_complete(res || "");
-		const usable = count_usable_webtest(data.list);
-		const threshold = Math.max(1, Math.floor(node_nu * 0.5));
-		if(usable > 0){
-			write_webtest(filter_latency_list_for_cache(data.list));
-		}
-		if(data.complete && usable >= threshold){
-			batch_test_running = false;
-			batch_stop_pending = false;
-			update_latency_action_links();
-			update_latency_finish_time();
-			return;
-		}
-		load_latency_backup(usable);
-	};
-	var fallback_http = function() {
-		fssAdminFile({
-			url: '/_temp/webtest.txt',
-			type: 'GET',
-			cache:false,
-			dataType: 'text',
-			success: handle_cache,
-			error: function() {
-				load_latency_backup(0);
+	var epoch = latencyReadEpoch;
+	function read_cache(backup) {
+		var name = backup ? "webtest_bakcup.txt" : "webtest.txt";
+		function consume(res) {
+			if (epoch !== latencyReadEpoch || !is_latency_feature_enabled()) return;
+			var data = parse_webtest_complete(res || "");
+			var pairs = filter_latency_list_for_cache(data.list).filter(function(item) {
+				return is_latency_terminal_state(item[1]) &&
+					(!(missingOnly || backup) || !is_latency_terminal_state(nodeLatencyStateMap[item[0]]));
+			});
+			if (pairs.length) write_webtest(pairs);
+			if (!backup && latency_results_incomplete()) {
+				read_cache(true);
+				return;
 			}
-		});
-	};
-	read_webtest_file_ws('/tmp/upload/webtest.txt', handle_cache, fallback_http);
-}
-function load_latency_backup(minCount){
-	var handle_backup = function(res) {
-		const data = parse_webtest_complete(res || "");
-		const usable = count_usable_webtest(data.list);
-		if(usable >= Math.max(1, minCount || 0)){
-			write_webtest(filter_latency_list_for_cache(data.list));
-		}else if(usable > 0){
-			write_webtest(filter_latency_list_for_cache(data.list));
+			update_latency_finish_time();
 		}
-		update_latency_finish_time();
-	};
-	var fallback_http = function() {
-		fssAdminFile({
-			url: '/_temp/webtest_bakcup.txt',
-			type: 'GET',
-			cache:false,
-			dataType: 'text',
-			success: handle_backup
-		});
-	};
-	read_webtest_file_ws('/tmp/upload/webtest_bakcup.txt', function(res) {
-		if (String(res || "").indexOf("cat:") === 0) {
-			fallback_http();
-			return;
+		function fallback_http() {
+			if (epoch !== latencyReadEpoch) return;
+			fssAdminFile({
+				url: "/_temp/" + name, type: "GET", cache: false, dataType: "text",
+				success: consume, error: function() { consume(""); }
+			});
 		}
-		handle_backup(res);
-	}, fallback_http);
+		read_webtest_file_ws("/tmp/upload/" + name, function(res) {
+			if (String(res || "").indexOf("cat:") === 0) fallback_http();
+			else consume(res);
+		}, fallback_http);
+	}
+	read_cache(false);
 }
 function parse_webtest_complete(res){
 	const lines = (res || "").split(/\r?\n/);
@@ -15274,19 +16660,29 @@ function has_usable_webtest(array){
 		return is_latency_terminal_state(item[1]);
 	});
 }
-function count_usable_webtest(array){
-	var cnt = 0;
-	array.forEach(function(item){
-		if(is_latency_terminal_state(item[1])){
-			cnt++;
+function replay_cached_latencies_to_dom() {
+	if (!is_latency_feature_enabled()) {
+		return false;
+	}
+	var pairs = [];
+	for (var id in nodeLatencyStateMap) {
+		if (nodeLatencyStateMap.hasOwnProperty(id) && nodeLatencyStateMap[id] !== "") {
+			pairs.push([id, nodeLatencyStateMap[id]]);
 		}
-	});
-	return cnt;
+	}
+	if (!pairs.length) {
+		return false;
+	}
+	write_webtest(pairs, { forceTransient: true, skipCacheWrite: true });
+	return true;
 }
-function write_webtest(ps){
+function write_webtest(ps, opts){
 	if (!is_latency_feature_enabled()) {
 		return;
 	}
+	opts = opts || {};
+	var forceTransient = !!opts.forceTransient;
+	var skipCacheWrite = !!opts.skipCacheWrite;
 	var changedLatencyIds = {};
 	for(var i = 0; i<ps.length; i++){
 		var nu = ps[i][0];
@@ -15294,8 +16690,11 @@ function write_webtest(ps){
 		if(nu != "stop" && nu != "refresh" && !/^[0-9]+$/.test(String(nu || ""))){
 			continue;
 		}
-		if (/^[0-9]+$/.test(String(nu || ""))) {
-			changedLatencyIds[String(nu)] = 1;
+		var nuKey = String(nu || "");
+		var isNumericNode = /^[0-9]+$/.test(nuKey);
+		if (isNumericNode) {
+			if (!confs[nuKey] || invalidLatencyIds[nuKey]) continue;
+			changedLatencyIds[nuKey] = 1;
 		}
 		if(typeof lag === "string"){
 			lag = lag.replace(/\.{3,}/, "");
@@ -15318,6 +16717,9 @@ function write_webtest(ps){
 		var $val = $cell.length ? $cell.find(".latency_val") : null;
 		var liveBrokenChain = (confs && confs[nu]) ? get_chain_broken_badge_info(confs[nu]) : null;
 		if (liveBrokenChain) {
+			if (!skipCacheWrite && isNumericNode) {
+				nodeLatencyStateMap[nuKey] = liveBrokenChain.state;
+			}
 			if ($cell.length) {
 				$cell.addClass("is-chain-broken").attr("title", liveBrokenChain.tip);
 				$cell.find(".node-card-latency-icon").hide();
@@ -15334,13 +16736,17 @@ function write_webtest(ps){
 			$cell.find(".node-card-latency-icon").show();
 		}
 		if(typeof lag === "string" && is_latency_transient_state(lag)){
-			if($val && $val.length){
-				var curr = $val.text().trim();
-				var allowSingleTransient = single_test_running && String(single_test_node) == String(nu);
-				if(!allowSingleTransient && curr && curr !== "-" && !is_latency_transient_state(curr)){
+			var allowSingleTransient = single_test_running && String(single_test_node) == nuKey;
+			if(!forceTransient && !allowSingleTransient){
+				var currDom = ($val && $val.length) ? $val.text().trim() : "";
+				var currCached = isNumericNode ? String(nodeLatencyStateMap[nuKey] || "") : "";
+				if((currDom && currDom !== "-" && !is_latency_transient_state(currDom)) || (currCached && !is_latency_transient_state(currCached))){
 					continue;
 				}
 			}
+		}
+		if (!skipCacheWrite && isNumericNode) {
+			nodeLatencyStateMap[nuKey] = String(lag);
 		}
 		if($.isNumeric(lag)){
 			if (lag <= 100){
@@ -18872,8 +20278,8 @@ function toggleKeyMask(o, show){
 																		{ title: '传输协议 (network)', data:{show:'v2ray_on v_json_off'}, id:'ss_node_table_v2ray_network', type:'select', func:'v', options:[["tcp", "raw (tcp)"], "kcp", "ws", "grpc", "httpupgrade"], style:'width:412px', value: "tcp", suffix:'<span role="status" style="display:block;color:#ffb660" id="ss_node_table_v2ray_migration"></span>'},
 																		{ title: '* raw/tcp伪装类型 (type)', data:{show:'v2ray_on v_json_off v_net_tcp'}, id:'ss_node_table_v2ray_headtype_tcp', type:'select', func:'v', options:option_headtcp, style:'width:412px', value: "none"},
 																		{ title: '* kcp伪装类型 (type)', data:{show:'v2ray_on v_json_off v_net_kcp'}, id:'ss_node_table_v2ray_headtype_kcp', type:'select', func:'v', options:option_headkcp, style:'width:412px', value: "none"},
-																		{ title: '* quic伪装类型 (type)', data:{show:'v2ray_on v_json_off v_net_quic'}, id:'ss_node_table_v2ray_headtype_quic', type:'select', options:option_headquic, value: "none"},
-																		{ title: '* grpc模式', data:{show:'v2ray_on v_json_off v_net_grpc'}, id:'ss_node_table_v2ray_grpc_mode', type:'select', options:option_grpcmode, value: ""},
+																		{ title: '* quic伪装类型 (type)', data:{show:'v2ray_on v_json_off v_net_quic'}, id:'ss_node_table_v2ray_headtype_quic', type:'select', options:option_headquic, style:'width:412px', value: "none"},
+																		{ title: '* grpc模式', data:{show:'v2ray_on v_json_off v_net_grpc'}, id:'ss_node_table_v2ray_grpc_mode', type:'select', options:option_grpcmode, style:'width:412px', value: ""},
 																		{ title: '* authority', data:{show:'v2ray_on v_json_off v_net_grpc'}, id:'ss_node_table_v2ray_grpc_authority', type:'text', maxlen:'300', style:'width:400px', ph:'没有请留空'},
 																		{ title: '* 伪装域名 (host)', data:{show:'v2ray_on v_json_off v_host_on'}, id:'ss_node_table_v2ray_network_host', type:'text', maxlen:'300', style:'width:400px'},
 																		{ title: '* 路径 (path)', data:{show:'v2ray_on v_json_off v_path_on'}, id:'ss_node_table_v2ray_network_path', type:'text', maxlen:'300', style:'width:400px', ph:'没有请留空'},
@@ -18881,14 +20287,14 @@ function toggleKeyMask(o, show){
 																		{ title: '底层传输安全', data:{show:'v2ray_on v_json_off'}, id:'ss_node_table_v2ray_network_security', type:'select', func:'v', options:[["none", "关闭"], ["tls", "tls"]], style:'width:412px', value: "none"},
 																		{ title: '* 跳过证书验证 (AllowInsecure)', data:{show:'v2ray_on v_json_off v_tls_on'}, id:'ss_node_table_v2ray_network_security_ai', type:'checkbox', hint:'56', value: false},
 																		{ title: '* alpn', data:{show:'v2ray_on v_json_off v_tls_on'}, multi: [
-																			{ suffix: '<input type="checkbox" id="ss_node_table_v2ray_network_security_alpn_h3">h3' },
-																			{ suffix: '<input type="checkbox" id="ss_node_table_v2ray_network_security_alpn_h2">h2' },
-																			{ suffix: '<input type="checkbox" id="ss_node_table_v2ray_network_security_alpn_http">http/1.1' },
+																			{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_node_table_v2ray_network_security_alpn_h3">h3</label>' },
+																			{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_node_table_v2ray_network_security_alpn_h2">h2</label>' },
+																			{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_node_table_v2ray_network_security_alpn_http">http/1.1</label>' },
 																		]},
-																		{ title: 'SNI', data:{show:'v2ray_on v_json_off v_tls_on'}, id:'ss_node_table_v2ray_network_security_sni', type:'text'},
+																		{ title: 'SNI', data:{show:'v2ray_on v_json_off v_tls_on'}, id:'ss_node_table_v2ray_network_security_sni', type:'text', style:'width:400px'},
 																		{ title: '多路复用 (Mux)', data:{show:'v2ray_on v_json_off'}, id:'ss_node_table_v2ray_mux_enable', type:'checkbox', func:'v', value: false},
 																		{ title: '* Mux并发连接数', data:{show:'v2ray_on v_json_off v_mux_on'}, id:'ss_node_table_v2ray_mux_concurrency', type:'text', maxlen:'300', style:'width:400px'},
-																		{ title: 'v2ray json', data:{show:'v2ray_on v_json_on'}, id:'ss_node_table_v2ray_json', type:'textarea', rows:'32', ph:ph_v2ray, style:'width:400px'},
+																		{ title: 'v2ray json', data:{show:'v2ray_on v_json_on'}, id:'ss_node_table_v2ray_json', type:'textarea', rows:'20', ph:ph_v2ray, style:'width:400px'},
 																		// xray
 																		{ title: '<em>服务器配置</em>（以下配置使用vless作为传出协议，其它传出协议请使用json配置）', class:'xray_elem', data:{show:'xray_on x_json_off'}, th:'2'},
 																		{ title: '用户id (id)', data:{show:'xray_on x_json_off'}, id:'ss_node_table_xray_uuid', type:'text', maxlen:'300', style:'width:400px'},
@@ -18898,10 +20304,10 @@ function toggleKeyMask(o, show){
 																		{ title: '传输协议 (network)', data:{show:'xray_on x_json_off'}, id:'ss_node_table_xray_network', type:'select', func:'v', options:[["tcp", "raw (tcp)"], "kcp", "ws", "grpc", "httpupgrade", "xhttp", "xdrive"], style:'width:412px', value: "tcp", prefix:'<div class="xray-network-line">', suffix:XrayJson.extraButton('ss_node_table') + '</div><span role="status" style="display:block;color:#ffb660" id="ss_node_table_xray_migration"></span>'},
 																		{ title: '* raw/tcp伪装类型 (type)', data:{show:'xray_on x_json_off x_net_tcp'}, id:'ss_node_table_xray_headtype_tcp', type:'select', hint:'36', func:'v', options:option_headtcp, style:'width:412px', value: "none"},
 																		{ title: '* 伪装类型 (type)', data:{show:'xray_on x_json_off x_net_kcp'}, id:'ss_node_table_xray_headtype_kcp', type:'select', func:'v', options:option_headkcp, style:'width:412px', value: "none"},
-																		{ title: '* quic伪装类型 (type)', data:{show:'xray_on x_json_off x_net_quic'}, id:'ss_node_table_xray_headtype_quic', type:'select', options:option_headquic, value: "none"},
-																		{ title: '* grpc模式', data:{show:'xray_on x_json_off x_net_grpc'}, id:'ss_node_table_xray_grpc_mode', type:'select', options:option_grpcmode, value: "multi"},
+																		{ title: '* quic伪装类型 (type)', data:{show:'xray_on x_json_off x_net_quic'}, id:'ss_node_table_xray_headtype_quic', type:'select', options:option_headquic, style:'width:412px', value: "none"},
+																		{ title: '* grpc模式', data:{show:'xray_on x_json_off x_net_grpc'}, id:'ss_node_table_xray_grpc_mode', type:'select', options:option_grpcmode, style:'width:412px', value: "multi"},
 																		{ title: '* authority', data:{show:'xray_on x_json_off x_net_grpc'}, id:'ss_node_table_xray_grpc_authority', type:'text', maxlen:'300', style:'width:400px', ph:'没有请留空'},
-																		{ title: '* xhttp模式', data:{show:'xray_on x_json_off x_xhttp_on'}, id:'ss_node_table_xray_xhttp_mode', type:'select', options:option_xhttpmode, value: "auto"},
+																		{ title: '* xhttp模式', data:{show:'xray_on x_json_off x_xhttp_on'}, id:'ss_node_table_xray_xhttp_mode', type:'select', options:option_xhttpmode, style:'width:412px', value: "auto"},
 																		XrayJson.finalMaskField('ss_node_table'),
 																		{ title: '* 伪装域名 (host)', data:{show:'xray_on x_json_off x_host_on'}, id:'ss_node_table_xray_network_host', type:'text', maxlen:'300', style:'width:400px'},
 																		{ title: '* 路径 (path)', data:{show:'xray_on x_json_off x_path_on'}, id:'ss_node_table_xray_network_path', type:'text', maxlen:'300', style:'width:400px', ph:'没有请留空'},
@@ -18911,17 +20317,17 @@ function toggleKeyMask(o, show){
 																		{ title: '* pinnedPeerCertSha256', data:{show:'xray_on x_json_off x_tls_on x_ai_off'}, id:'ss_node_table_xray_pcs', type:'text', style:'width:400px', ph:'没有请留空'},
 																		{ title: '* verifyPeerCertByName', data:{show:'xray_on x_json_off x_tls_on x_ai_off'}, id:'ss_node_table_xray_vcn', type:'text', style:'width:400px', ph:'没有请留空'},
 																		{ title: '* alpn', data:{show:'xray_on x_json_off x_tls_on'}, multi: [
-																			{ suffix: '<input type="checkbox" id="ss_node_table_xray_network_security_alpn_h3" title="xhttp 开启 TLS 且仅勾选 h3 时启用 HTTP/3 (QUIC)">h3' },
-																			{ suffix: '<input type="checkbox" id="ss_node_table_xray_network_security_alpn_h2">h2' },
-																			{ suffix: '<input type="checkbox" id="ss_node_table_xray_network_security_alpn_http">http/1.1' },
+																			{ suffix: '<label class="alpn-check-label" title="xhttp 开启 TLS 且仅勾选 h3 时启用 HTTP/3 (QUIC)"><input type="checkbox" id="ss_node_table_xray_network_security_alpn_h3">h3</label>' },
+																			{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_node_table_xray_network_security_alpn_h2">h2</label>' },
+																			{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_node_table_xray_network_security_alpn_http">http/1.1</label>' },
 																		]},
 																		{ title: '* show', data:{show:'xray_on x_json_off x_real_on'}, id:'ss_node_table_xray_show', type:'checkbox', value:false},
-																		{ title: '* fingerprint', data:{show:'xray_on x_json_off', showAny:'x_tls_on x_real_on'}, id:'ss_node_table_xray_fingerprint', type:'select', options:option_fingerprint, value: ""},
-																		{ title: '* SNI', data:{show:'xray_on x_json_off', showAny:'x_tls_on x_real_on'}, id:'ss_node_table_xray_network_security_sni', type:'text'},
+																		{ title: '* fingerprint', data:{show:'xray_on x_json_off', showAny:'x_tls_on x_real_on'}, id:'ss_node_table_xray_fingerprint', type:'select', options:option_fingerprint, style:'width:412px', value: ""},
+																		{ title: '* SNI', data:{show:'xray_on x_json_off', showAny:'x_tls_on x_real_on'}, id:'ss_node_table_xray_network_security_sni', type:'text', style:'width:400px'},
 																		{ title: '* publicKey', data:{show:'xray_on x_json_off x_real_on'}, id:'ss_node_table_xray_publickey', maxlen:'300', style:'width:400px', type:'text'},
 																		{ title: '* shortId', data:{show:'xray_on x_json_off x_real_on'}, id:'ss_node_table_xray_shortid', type:'text', style:'width:400px', ph:'没有请留空'},
-																		{ title: '* spiderX', data:{show:'xray_on x_json_off x_real_on'}, id:'ss_node_table_xray_spiderx', type:'text', ph:'没有请留空'},
-																		{ title: 'xray json', data:{show:'xray_on x_json_on'}, id:'ss_node_table_xray_json', type:'textarea', rows:'32', ph:ph_xray, prefix:'<div class="xray-json-inline">', suffix:build_xray_json_actions('ss_node_table_xray_json')},
+																		{ title: '* spiderX', data:{show:'xray_on x_json_off x_real_on'}, id:'ss_node_table_xray_spiderx', type:'text', style:'width:400px', ph:'没有请留空'},
+																		{ title: 'xray json', data:{show:'xray_on x_json_on'}, id:'ss_node_table_xray_json', type:'textarea', rows:'20', ph:ph_xray, prefix:'<div class="xray-json-inline">', suffix:build_xray_json_actions('ss_node_table_xray_json')},
 																		// trojan
 																		{ title: 'trojan 密码', data:{show:'trojan_on'}, id:'ss_node_table_trojan_uuid', type:'text', maxlen:'300', style:'width:400px'},
 																		{ title: '跳过证书验证 (AllowInsecure)', data:{show:'trojan_on'}, id:'ss_node_table_trojan_ai', type:'checkbox', func:'v', value: false, suffix: render_allow_insecure_notice('trojan_on trojan_ai_on')},
@@ -18929,9 +20335,9 @@ function toggleKeyMask(o, show){
 																		{ title: 'verifyPeerCertByName', data:{show:'trojan_on trojan_ai_off'}, id:'ss_node_table_trojan_vcn', type:'text', style:'width:400px'},
 																		{ title: 'SNI', data:{show:'trojan_on'}, id:'ss_node_table_trojan_sni', type:'text', style:'width:400px'},
 																		{ title: '* alpn', data:{show:'trojan_on'}, multi: [
-																			{ suffix: '<input type="checkbox" id="ss_node_table_trojan_alpn_h3">h3' },
-																			{ suffix: '<input type="checkbox" id="ss_node_table_trojan_alpn_h2">h2' },
-																			{ suffix: '<input type="checkbox" id="ss_node_table_trojan_alpn_http">http/1.1' },
+																			{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_node_table_trojan_alpn_h3">h3</label>' },
+																			{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_node_table_trojan_alpn_h2">h2</label>' },
+																			{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_node_table_trojan_alpn_http">http/1.1</label>' },
 																		]},
 																		{ title: 'tcp fast open', data:{show:'trojan_on'}, id:'ss_node_table_trojan_tfo', type:'checkbox', value: false},
 																		// naive
@@ -18951,7 +20357,7 @@ function toggleKeyMask(o, show){
 																		// hy2
 																		{ title: '服务器', data:{show:'hy2_on'}, id:'ss_node_table_hy2_server', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px'},
 																		{ title: '端口', data:{show:'hy2_on'}, id:'ss_node_table_hy2_port', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px', value: "443"},
-																		{ title: '跳转间隔（秒）', data:{show:'hy2_on'}, id:'ss_node_table_hy2_hop_interval', type:'text', ph:'默认 30，最小 5', maxlen:'10'},
+																		{ title: '跳转间隔（秒）', data:{show:'hy2_on'}, id:'ss_node_table_hy2_hop_interval', type:'text', class:'hy2_elem', style:'width:400px', ph:'默认 30，最小 5', maxlen:'10'},
 																		{ title: '认证密码', data:{show:'hy2_on'}, id:'ss_node_table_hy2_pass', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px'},
 																		{ title: '最大上行（mbps）', data:{show:'hy2_on'}, id:'ss_node_table_hy2_up', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px', value: ""},
 																		{ title: '最大下行（mbps）', data:{show:'hy2_on'}, id:'ss_node_table_hy2_dl', type:'text', class:'hy2_elem', maxlen:'300', style:'width:400px', value: ""},
@@ -19025,9 +20431,9 @@ function toggleKeyMask(o, show){
 															{ title: '底层传输安全', id:'ss_basic_v2ray_network_security', data:{show:'v2ray_on v_json_off'}, type:'select', func:'v', options:[["none", "关闭"], ["tls", "tls"]]},
 															{ title: '* 跳过证书验证 (AllowInsecure)', id:'ss_basic_v2ray_network_security_ai', data:{show:'v2ray_on v_json_off v_tls_on'}, type:'checkbox', hint:'56'},
 															{ title: '* alpn', id:'ss_basic_v2ray_network_security_alpn', data:{show:'v2ray_on v_json_off v_tls_on'}, multi: [
-																{ suffix: '<input type="checkbox" id="ss_basic_v2ray_network_security_alpn_h3">h3' },
-																{ suffix: '<input type="checkbox" id="ss_basic_v2ray_network_security_alpn_h2">h2' },
-																{ suffix: '<input type="checkbox" id="ss_basic_v2ray_network_security_alpn_http">http/1.1' },
+																{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_basic_v2ray_network_security_alpn_h3">h3</label>' },
+																{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_basic_v2ray_network_security_alpn_h2">h2</label>' },
+																{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_basic_v2ray_network_security_alpn_http">http/1.1</label>' },
 															]},
 															{ title: '* SNI', id:'ss_basic_v2ray_network_security_sni', data:{show:'v2ray_on v_json_off v_tls_on'}, type:'text'},
 															{ title: '多路复用 (Mux)', id:'ss_basic_v2ray_mux_enable', data:{show:'v2ray_on v_json_off'}, type:'checkbox', func:'v', hint:'31'},
@@ -19053,9 +20459,9 @@ function toggleKeyMask(o, show){
 															{ title: '* pinnedPeerCertSha256', id:'ss_basic_xray_pcs', data:{show:'xray_on x_json_off x_tls_on x_ai_off'}, type:'text', style:'width:440px', ph:'没有请留空'},
 															{ title: '* verifyPeerCertByName', id:'ss_basic_xray_vcn', data:{show:'xray_on x_json_off x_tls_on x_ai_off'}, type:'text', ph:'没有请留空'},
 															{ title: '* alpn', id:'ss_basic_xray_network_security_alpn', data:{show:'xray_on x_json_off x_tls_on'}, multi: [
-																{ suffix: '<input type="checkbox" id="ss_basic_xray_network_security_alpn_h3" title="xhttp 开启 TLS 且仅勾选 h3 时启用 HTTP/3 (QUIC)">h3' },
-																{ suffix: '<input type="checkbox" id="ss_basic_xray_network_security_alpn_h2">h2' },
-																{ suffix: '<input type="checkbox" id="ss_basic_xray_network_security_alpn_http">http/1.1' },
+																{ suffix: '<label class="alpn-check-label" title="xhttp 开启 TLS 且仅勾选 h3 时启用 HTTP/3 (QUIC)"><input type="checkbox" id="ss_basic_xray_network_security_alpn_h3">h3</label>' },
+																{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_basic_xray_network_security_alpn_h2">h2</label>' },
+																{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_basic_xray_network_security_alpn_http">http/1.1</label>' },
 															]},
 															{ title: '* show', id:'ss_basic_xray_show', data:{show:'xray_on x_json_off x_real_on'}, type:'checkbox'},
 															{ title: '* fingerprint', id:'ss_basic_xray_fingerprint', data:{show:'xray_on x_json_off', showAny:'x_tls_on x_real_on'}, type:'select', options:option_fingerprint},
@@ -19077,9 +20483,9 @@ function toggleKeyMask(o, show){
 															{ title: 'verifyPeerCertByName', id:'ss_basic_trojan_vcn', data:{show:'trojan_on trojan_ai_off'}, type:'text', ph:'没有请留空'},
 															{ title: 'SNI', id:'ss_basic_trojan_sni', data:{show:'trojan_on'}, type:'text'},
 															{ title: '* alpn', id:'ss_basic_trojan_alpn', data:{show:'trojan_on'}, multi: [
-																{ suffix: '<input type="checkbox" id="ss_basic_trojan_alpn_h3">h3' },
-																{ suffix: '<input type="checkbox" id="ss_basic_trojan_alpn_h2">h2' },
-																{ suffix: '<input type="checkbox" id="ss_basic_trojan_alpn_http">http/1.1' },
+																{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_basic_trojan_alpn_h3">h3</label>' },
+																{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_basic_trojan_alpn_h2">h2</label>' },
+																{ suffix: '<label class="alpn-check-label"><input type="checkbox" id="ss_basic_trojan_alpn_http">http/1.1</label>' },
 															]},
 															{ title: 'tcp fast open', id:'ss_basic_trojan_tfo', data:{show:'trojan_on'}, type:'checkbox'},
 															// naive
@@ -19317,6 +20723,7 @@ function toggleKeyMask(o, show){
 															//{ title: '发送重复DNS查询包（--repeat-times）', class:'new_dns chng', id:'ss_basic_chng_dns_query_times', type:'text', value: '1'},
 															{ title: '&nbsp;&nbsp;*选择smartdns策略', hint:'154', class:'new_dns smrt', multi: [
 																{ id: 'ss_basic_smrt', type:'select', func:'u', options:option_smrt, style:'width:112px;', value:'1'},
+																{ suffix: '&nbsp;&nbsp;<a type="button" class="ss_btn smrt-cache-mgr-btn" onclick="open_smartdns_cache_manager()"><svg class="smrt-cache-mgr-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5v4.5c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2V3.5"/><path d="M2.5 8v4.5c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2V8"/></svg>缓存管理</a><div id="smartdns_cache_summary_badge" class="smrt-cache-summary-badge"></div>' },
 															]},
 															{ title: '&nbsp;&nbsp;*选择chn组DNS', hint:'157', class:'new_dns smrt', multi: [
 																{ suffix: '<select id="smartdns_chn_selector" class="input_option smartdns-dns-select" style="width:320px;"></select>'},
@@ -19639,7 +21046,7 @@ function toggleKeyMask(o, show){
 																{ id:'ss_online_links', type:'textarea', hint:'116', rows:'12', ph:ph1},
 																{ suffix: '<span id="ss_sub_ads"></span>' },
 															]},
-															{ title: '订阅节点模式设定', id:'ssr_subscribe_mode', type:'select', style:'width:auto', options:option_modes, value:'2'},
+															{ title: '订阅节点模式设定', id:'ssr_subscribe_mode', type:'select', style:'width:auto', options:option_modes, value:'7'},
 															{ title: 'hysteria2订阅设置', multi: [
 																{ suffix: '上行:' },
 																{ id: 'ss_basic_hy2_up_speed', type: 'text', maxlen:'200', style:'width:30px;', value:''},
