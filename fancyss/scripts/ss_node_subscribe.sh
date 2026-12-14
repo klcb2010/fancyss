@@ -1584,6 +1584,93 @@ sub_validate_downloaded_payload(){
 	return $?
 }
 
+sub_filter_xray_retired_nodes(){
+	local src_file="$1"
+	local mode="${2:-subscribe}"
+	local keep_file="${src_file}.xray_ok.$$"
+	local skip_file="${src_file}.xray_skip.$$"
+	local warn_file="${src_file}.xray_warn.$$"
+	local skip_cnt=0 warn_cnt=0 shown=0 xver="" nname="" nreason="" jq_bin=""
+
+	[ -f "${src_file}" ] && [ -s "${src_file}" ] || return 0
+	[ -n "${FSS_XRAY_RETIRED_JQ:-}" ] || return 0
+	jq_bin="$(fss_pick_jq_bin 2>/dev/null)" || jq_bin="jq"
+	# Single jq pass over JSONL:
+	# - hard_retired_reason -> SKIP (do not write)
+	# - allow_insecure_flag_reason (Trojan / Hy2 / TLS allowInsecure=1) -> KEEP & WARN (write and mark as config_err)
+	"${jq_bin}" -rc "${FSS_XRAY_RETIRED_JQ}"'
+		hard_retired_reason as $hr
+		| allow_insecure_flag_reason as $wr
+		| ((.name // ._id // "未命名节点") | tostring | gsub("[\r\n\t]+"; " ")) as $nm
+		| if $hr != "" then
+			"SKIP\t" + $nm + "\t" + $hr
+		  elif $wr != "" then
+			("WARN\t" + $nm + "\t" + $wr),
+			("KEEP\t" + tojson)
+		  else
+			"KEEP\t" + tojson
+		  end
+	' "${src_file}" 2>/dev/null | awk -F '\t' -v kf="${keep_file}" -v sf="${skip_file}" -v wf="${warn_file}" '
+		$1 == "KEEP" { print substr($0, 6) > kf; next }
+		$1 == "SKIP" { print $2 "\t" $3 > sf; next }
+		$1 == "WARN" { print $2 "\t" $3 > wf; next }
+	' || {
+		rm -f "${keep_file}" "${skip_file}" "${warn_file}"
+		return 0
+	}
+	[ -s "${skip_file}" ] || [ -s "${warn_file}" ] || {
+		rm -f "${keep_file}" "${skip_file}" "${warn_file}"
+		return 0
+	}
+	[ -x "/koolshare/bin/xray" ] && xver=$(/koolshare/bin/xray version 2>/dev/null | awk 'NR==1{print $2; exit}')
+	if [ -s "${warn_file}" ]; then
+		warn_cnt=$(wc -l < "${warn_file}" | tr -d ' ')
+		shown=0
+		echo_date "⚠️检测到 ${warn_cnt} 个节点默认开启了允许不安全 (allowInsecure)，已写入节点并直接标记为【配置异常】："
+		while IFS="$(printf '\t')" read -r nname nreason
+		do
+			[ -n "${nname}" ] || continue
+			shown=$((shown + 1))
+			if [ "${shown}" -le 5 ]; then
+				echo_date "  ⚠️标记异常【${nname}】：${nreason}"
+			fi
+		done < "${warn_file}"
+		if [ "${warn_cnt}" -gt 5 ]; then
+			echo_date "  …其余 $((warn_cnt - 5)) 个 allowInsecure 异常节点已折叠显示（共标记 ${warn_cnt} 个）。"
+		fi
+		echo_date "💡说明：Xray-core${xver:+（${xver}）}已于 2026-06-01 上游移除不安全的 allowInsecure 参数，并非 fancyss 插件故障；此类节点已自动禁止启用、分流、兜底与测速。若服务端实际使用正规证书，请编辑节点取消勾选“允许不安全”即可恢复使用，或改用 pinnedPeerCertSha256 / verifyPeerCertByName。"
+	fi
+	if [ -s "${skip_file}" ]; then
+		skip_cnt=$(wc -l < "${skip_file}" | tr -d ' ')
+		shown=0
+		echo_date "⚠️检测到 ${skip_cnt} 个节点使用了当前 Xray-core${xver:+（${xver}）}不再支持的配置，将自动忽略不写入："
+		while IFS="$(printf '\t')" read -r nname nreason
+		do
+			[ -n "${nname}" ] || continue
+			shown=$((shown + 1))
+			if [ "${shown}" -le 5 ]; then
+				echo_date "  ⛔跳过节点【${nname}】：${nreason}"
+			fi
+		done < "${skip_file}"
+		if [ "${skip_cnt}" -gt 5 ]; then
+			echo_date "  …其余 $((skip_cnt - 5)) 个不兼容节点已折叠显示（共跳过 ${skip_cnt} 个）。"
+		fi
+		echo_date "💡说明：以上跳过系 Xray-core 新版上游移除不安全或已淘汰的协议/参数所致，并非 fancyss 插件故障；请联系机场或升级服务器端配置（避免使用公网明文 VLESS、旧版 h2/quic/xtls 或自定义 JSON 中含 allowInsecure 等不安全配置）。"
+	fi
+	rm -f "${skip_file}" "${warn_file}"
+	if [ -s "${keep_file}" ]; then
+		mv -f "${keep_file}" "${src_file}"
+		return 0
+	fi
+	rm -f "${keep_file}" "${src_file}"
+	if [ "${mode}" = "offline" ]; then
+		echo_date "⚠️本次导入的所有节点均不被当前 Xray-core 支持，未写入任何节点。"
+	else
+		echo_date "⚠️本次订阅中没有当前 Xray-core 支持的可用节点，已放弃写入以保留现有配置。"
+	fi
+	return 2
+}
+
 sub_filter_fancyss_jsonl_file(){
 	local src_file="$1"
 	local out_file="$2"
@@ -5838,12 +5925,17 @@ add_ss_node(){
 	fi
 
 	urllink=${urllink%%#*}
-	info_first=$(echo "${urllink}" | sed 's/[@:/?#]/\n/g' | sed -n '1p')
+	local userinfo_raw="" userinfo_dec=""
+	case "${urllink}" in
+		*@*) userinfo_raw="${urllink%%@*}" ;;
+		*) userinfo_raw="${urllink}" ;;
+	esac
+	userinfo_dec="$(printf '%s' "${userinfo_raw}" | urldecode)"
+	info_first="${userinfo_dec}"
 	dec64 "${info_first}" >/dev/null 2>&1
 	if [ "$?" == "0" ];then
 		# first string is base64
-		string_nu=$(echo "${urllink}" | sed 's/[@:/?#]/\n/g' | wc -l)
-		if [ "${string_nu}" -eq "1" ];then
+		if [ "${userinfo_raw}" = "${urllink}" ];then
 			# method:password@server:port are base64
 			decrypt_info=$(dec64 "${info_first}")
 			server_raw=$(echo "${decrypt_info}" | sed -n 's/.\+@\(.\+:[0-9]\+\).*/\1/p')
@@ -5854,8 +5946,8 @@ add_ss_node(){
 			encrypt_method="${decrypt_info%%:*}"
 			password="${decrypt_info%%@*}"
 			password="${password#*:}"
-		elif [ "${string_nu}" -gt "1" ];then
-			# method:passwor are base64
+		else
+			# method:password are base64
 			decrypt_info=$(dec64 "${info_first}")
 			server_raw=$(echo "${urllink}" | sed -n 's/.\+@\(.\+:[0-9]\+\).*/\1/p')
 			if [ -n "${server_raw}" ];then
@@ -5867,15 +5959,14 @@ add_ss_node(){
 			password="${password#*:}"
 		fi
 	else
-		# first string not base64
-		# method:password@server:port/?group=group#remark
-		encrypt_method=${info_first}
+		# first string not base64 (e.g. SIP022 plaintext SS2022 method:password@server:port)
+		encrypt_method="${userinfo_dec%%:*}"
+		password="${userinfo_dec#*:}"
 		server_raw=$(echo "${urllink}" | sed -n 's/.\+@\(.\+:[0-9]\+\).*/\1/p')
 		if [ -n "${server_raw}" ];then
 			server="${server_raw%%:*}"
 			server_port="${server_raw##*:}"
 		fi
-		password=$(echo "${urllink}" | sed 's/[@:/?#]/\n/g' | sed -n '2p')
 	fi
 
 	if [ "${action}" == "2" ];then
@@ -6184,7 +6275,7 @@ add_vmess_node(){
 
 		# SNI, 如果空则用host替代，如果host空则空，此处在底层传输安全（network_security）为tls时使用
 		v_sni=$(json_query sni "${decrypt_info}")
-		[ "${SUB_AI}" == "1" ] && v_ai="1"
+		# Xray-core 上游已移除 allowInsecure，订阅级 SUB_AI 仅作用于 AnyTLS / TUIC，不再强制写入 VMess
 	else
 		v_tls="none"
 		v_ai=""
@@ -6641,7 +6732,7 @@ add_vless_node(){
 		else
 			x_alpn_http=""
 		fi
-		[ "${SUB_AI}" == "1" ] && x_ai="1"
+		# Xray-core 上游已移除 allowInsecure，订阅级 SUB_AI 仅作用于 AnyTLS / TUIC，不再强制写入 Xray/VLESS
 	elif [ "${x_security}" == "reality" ];then
 		# fingerprint, reality must have fp
 		if [ -z "${x_fp}" ];then
@@ -6822,7 +6913,7 @@ add_trojan_node(){
 	echo "${t_alpn}" | grep -q "h2" && t_alpn_h2="1"
 	echo "${t_alpn}" | grep -q "http/1.1" && t_alpn_http="1"
 
-	[ "${SUB_AI}" == "1" ] && t_ai="1"
+	# Xray-core 上游已移除 allowInsecure，订阅级 SUB_AI 仅作用于 AnyTLS / TUIC，不再强制写入 Trojan
 	
 	if [ "${action}" == "1" ];then
 		t_group=${DOMAIN_NAME}
@@ -7390,7 +7481,7 @@ add_hy2_node(){
 		break
 	done
 
-	[ "${SUB_AI}" == "1" ] && hy2_ai="1"
+	# Xray-core 上游已移除 allowInsecure，订阅级 SUB_AI 仅作用于 AnyTLS / TUIC，不再强制写入 Hysteria2
 
 	if [ "${action}" == "1" ];then
 		hy2_group=${DOMAIN_NAME}
@@ -8313,6 +8404,11 @@ get_online_rule_now(){
 		done < "${shell_input}"
 	fi
 	echo_date "-------------------------------------------------------------------"
+	sub_filter_xray_retired_nodes "${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt" "subscribe"
+	if [ "$?" = "2" ]; then
+		SUB_LAST_DOWNLOAD_ERROR="订阅节点均不被新版 Xray-core 支持"
+		return 1
+	fi
 	local ONLINE_GROUP=$(sub_resolve_online_group_label "${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt" "${DOMAIN_NAME}" "${SUB_PAYLOAD_KIND}" "${SUB_DOWNLOAD_FILENAME}")
 	SUB_LAST_ONLINE_GROUP="${ONLINE_GROUP}"
 	local RAW_ONLINE_GROUP=$(get_group_label_from_file "${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt" "${DOMAIN_NAME}")
@@ -8763,7 +8859,8 @@ start_offline_update() {
 	dbus remove ss_base64_links
 	echo_date "-------------------------------------------------------------------"
 	if [ -f "${DIR}/offline_node_new.txt" ];then
-		sub_filter_offline_duplicate_nodes "${DIR}/offline_node_new.txt"
+		sub_filter_xray_retired_nodes "${DIR}/offline_node_new.txt" "offline" || true
+		[ -f "${DIR}/offline_node_new.txt" ] && sub_filter_offline_duplicate_nodes "${DIR}/offline_node_new.txt"
 		[ -f "${DIR}/offline_node_new.txt" ] && echo_date "ℹ️离线节点解析完毕，开始写入节点..."
 		SUB_FAST_APPEND=1
 		SUB_FAST_APPEND_REUSE=0

@@ -231,6 +231,39 @@ compare_time(){
 	fi
 }
 
+log_xray_conf_test_failure(){
+	local raw_ret="$1"
+	local hint_node_id="${2:-}"
+	local zh_reason="" tag_id="" bad_id="" bad_name="" short_raw="" xver=""
+	[ -n "${raw_ret}" ] || return 0
+	tag_id=$(printf '%s' "${raw_ret}" | sed -n 's/.*failed to build outbound config with tag proxy\([0-9][0-9]*\).*/\1/p' | head -n 1)
+	if [ -n "${tag_id}" ]; then
+		bad_id="${tag_id}"
+	elif [ -n "${hint_node_id}" ]; then
+		bad_id="${hint_node_id}"
+	else
+		bad_id="$(fss_get_current_node_id 2>/dev/null || true)"
+	fi
+	[ -n "${bad_id}" ] && bad_name="$(fss_get_node_field_plain "${bad_id}" name 2>/dev/null || true)"
+	[ -x "/koolshare/bin/xray" ] && xver=$(/koolshare/bin/xray version 2>/dev/null | awk 'NR==1{print $2; exit}')
+	zh_reason="$(fss_explain_xray_test_error "${raw_ret}" 2>/dev/null || true)"
+	if [ -n "${zh_reason}" ]; then
+		echo_date "================================================================="
+		echo_date "⚠️ 节点配置不被新版 Xray-core${xver:+（${xver}）}支持（非 fancyss 插件故障）！"
+		[ -n "${bad_name}" ] && echo_date "问题节点：【${bad_name}】（ID: ${bad_id}）"
+		echo_date "${zh_reason}"
+		echo_date "================================================================="
+		if [ -n "${bad_id}" ]; then
+			short_raw=$(printf '%s\n' "${raw_ret}" | grep -m1 "Failed to start:" | awk '{
+				s=$0; sub(/^.*Failed to start:[ \t]*/,"",s); n=split(s,p," > "); m=p[n];
+				sub(/^infra\/conf:[ \t]*/,"",m); sub(/^app\/proxyman\/outbound:[ \t]*/,"",m);
+				gsub(/[ \t]+/," ",m); sub(/^ /,"",m); sub(/ $/,"",m); print substr(m,1,160)
+			}')
+			[ -n "${short_raw}" ] && fss_cfg_err_map_record_simple "${bad_id}" "${short_raw}"
+		fi
+	fi
+}
+
 test_xray_conf(){
 	#uset _test_ret
 	local conf=$1
@@ -591,15 +624,6 @@ check_chn_public_ip(){
 		REMOTE_IP_OUT_SRC="api.myip.com"
 	fi
 
-	if [ -z "${REMOTE_IP_OUT}" ];then
-		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
-		echo_date "+            经多种方法尝试，均无法检测到本机国内出口IP!               +"
-		echo_date "+                 这可能是路由器DNS不通造成的!                      +"
-		echo_date "+                请尝试更正此问题后重新启动插件！                    +"
-		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
-		close_in_five flag
-	fi
-
 	# 5.2 检测路由器WAN口IPV4地址
 	if [ -z "${ROUTER_IP_WAN}" ];then
 		local ROUTER_IP_WAN=$(nvram get wan0_ipaddr)
@@ -632,6 +656,16 @@ check_chn_public_ip(){
 		echo_date "+                请尝试更正此问题后重新启动插件!                     +"
 		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 		close_in_five flag
+	fi
+
+	if [ -z "${REMOTE_IP_OUT}" ];then
+		echo_date "---------------------------------------------------------"
+		echo_date "⚠️ 经多种方法尝试，暂未检测到本机国内公网出口IPV4地址！"
+		echo_date "可能原因：路由器本机 DNS 暂未就绪（例如 AdGuard Home 等上游依赖插件自身 DNS），或探测接口超时。"
+		echo_date "路由WAN IPV4地址：${ROUTER_IP_WAN}，该检测仅用于启动日志诊断，不影响插件正常使用，将继续启动..."
+		echo_date "如需节省启动时间，可在「附加功能」中勾选「插件开启时 - 跳过国内出口ip检测」。"
+		echo_date "---------------------------------------------------------"
+		return 0
 	fi
 	
 	# 5.3 判断
@@ -1911,6 +1945,169 @@ EOF
 	esac
 }
 
+smartdns_load_cache_cfg() {
+	local mode="${1:-1}"
+	local raw_b64="" decoded="" vals=""
+	SMRT_CACHE_ENABLE=1
+	SMRT_CACHE_SIZE=4096
+	SMRT_CACHE_TTL_MIN=0
+	SMRT_CACHE_TTL_MAX=600
+	SMRT_CACHE_TTL_REPLY_MAX=60
+	SMRT_CACHE_PREFETCH=1
+	if [ "${mode}" = "3" ]; then
+		SMRT_CACHE_SERVE_EXPIRED=0
+	else
+		SMRT_CACHE_SERVE_EXPIRED=1
+	fi
+	SMRT_CACHE_SERVE_EXPIRED_TTL=3600
+	SMRT_CACHE_SERVE_EXPIRED_REPLY_TTL=3
+	SMRT_CACHE_PERSIST=0
+	SMRT_CACHE_CHECKPOINT=3600
+
+	raw_b64="$(dbus get ss_basic_smrt_cache_cfg 2>/dev/null)"
+	[ -n "${raw_b64}" ] || return 0
+	decoded="$(printf '%s' "${raw_b64}" | base64 -d 2>/dev/null || true)"
+	[ -n "${decoded}" ] || return 0
+	vals="$(printf '%s' "${decoded}" | jq -r '
+		def clamp($v; $lo; $hi; $def):
+			if ($v | type) == "number" then
+				($v | floor) | if . < $lo then $lo elif . > $hi then $hi else . end
+			elif ($v | type) == "string" and ($v | test("^[0-9]+$")) then
+				($v | tonumber | floor) | if . < $lo then $lo elif . > $hi then $hi else . end
+			elif ($v | type) == "boolean" then
+				if $v then 1 else 0 end
+			else $def end;
+		[
+			clamp(.enable; 0; 1; 1),
+			clamp(.size; 0; 65536; 4096),
+			clamp(.ttl_min; 0; 86400; 0),
+			clamp(.ttl_max; 0; 604800; 600),
+			clamp(.ttl_reply_max; 0; 86400; 60),
+			clamp(.prefetch; 0; 1; 1),
+			(if has("serve_expired") then clamp(.serve_expired; 0; 1; 1) else -1 end),
+			clamp(.serve_expired_ttl; 0; 604800; 3600),
+			clamp(.serve_expired_reply_ttl; 0; 3600; 3),
+			clamp(.persist; 0; 1; 0),
+			clamp(.checkpoint; 60; 86400; 3600)
+		] | map(tostring) | join(" ")
+	' 2>/dev/null || true)"
+	[ -n "${vals}" ] || return 0
+	local _se=""
+	read -r SMRT_CACHE_ENABLE SMRT_CACHE_SIZE SMRT_CACHE_TTL_MIN SMRT_CACHE_TTL_MAX \
+		SMRT_CACHE_TTL_REPLY_MAX SMRT_CACHE_PREFETCH _se \
+		SMRT_CACHE_SERVE_EXPIRED_TTL SMRT_CACHE_SERVE_EXPIRED_REPLY_TTL \
+		SMRT_CACHE_PERSIST SMRT_CACHE_CHECKPOINT <<-EOF
+		${vals}
+	EOF
+	if [ "${_se}" = "0" ] || [ "${_se}" = "1" ]; then
+		SMRT_CACHE_SERVE_EXPIRED="${_se}"
+	fi
+	if [ "${SMRT_CACHE_TTL_MAX}" -gt 0 ] && [ "${SMRT_CACHE_TTL_MIN}" -gt "${SMRT_CACHE_TTL_MAX}" ]; then
+		SMRT_CACHE_TTL_MIN="${SMRT_CACHE_TTL_MAX}"
+	fi
+}
+
+smartdns_write_nocache_domains() {
+	local outfile="${1:-/tmp/smartdns_nocache.txt}"
+	local raw_b64=""
+	: > "${outfile}"
+	raw_b64="$(dbus get ss_basic_smrt_nocache 2>/dev/null)"
+	[ -n "${raw_b64}" ] || return 0
+	printf '%s' "${raw_b64}" | base64 -d 2>/dev/null | awk '
+		{
+			sub(/\r$/, "")
+			sub(/#.*/, "")
+			gsub(/^[ \t]+|[ \t]+$/, "")
+			if ($0 == "") next
+			gsub(/^\*\./, "")
+			gsub(/^\./, "")
+			gsub(/\.$/, "")
+			d = tolower($0)
+			if (d ~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/ && !(d in seen)) {
+				seen[d] = 1
+				print d
+			}
+		}
+	' > "${outfile}"
+}
+
+smartdns_write_chnlist_noipset_domains() {
+	local outfile="${1:-/tmp/smartdns_chnlist_noipset.txt}"
+	local shunt_proxy_file="$2"
+	local tmpfile="${outfile}.$$"
+	local tld_regex=""
+	: > "${tmpfile}"
+	if [ ! -s /tmp/chnlist.txt ]; then
+		mv -f "${tmpfile}" "${outfile}" 2>/dev/null || rm -f "${tmpfile}"
+		return 0
+	fi
+	# Prevent chnlist subdomains (e.g. redirector.gvt1.com, dl.google.com, safebrowsing.googleapis.com)
+	# from inheriting parent proxy ipset rules (gfwlist/black_list/rotlist/shunt_proxy) in SmartDNS,
+	# without setting DOMAIN_FLAG_IPSET_*_IGN on domains that also have explicit ipset rules.
+	tld_regex=$({
+		[ -s /tmp/gfwlist.txt ] && cat /tmp/gfwlist.txt
+		[ -s /tmp/black_list.txt ] && cat /tmp/black_list.txt
+		[ -s /tmp/rotlist.txt ] && cat /tmp/rotlist.txt
+		[ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ] && cat "${shunt_proxy_file}"
+	} | awk 'NF && index($0, ".") == 0 { d = tolower($0); if (d ~ /^[a-z0-9-]+$/ && !(d in seen)) { seen[d] = 1; printf "%s%s", (n++ ? "|" : ""), d } }')
+	{
+		echo "__SEC_P__"
+		[ -s /tmp/gfwlist.txt ] && cat /tmp/gfwlist.txt
+		[ -s /tmp/black_list.txt ] && cat /tmp/black_list.txt
+		[ -s /tmp/rotlist.txt ] && cat /tmp/rotlist.txt
+		[ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ] && cat "${shunt_proxy_file}"
+		echo "__SEC_W__"
+		[ -s /tmp/white_list.txt ] && cat /tmp/white_list.txt
+		echo "__SEC_C__"
+		grep '\..*\.' /tmp/chnlist.txt 2>/dev/null || true
+		[ -n "${tld_regex}" ] && grep -E "\.(${tld_regex})$" /tmp/chnlist.txt 2>/dev/null || true
+	} | awk '
+		$0 == "__SEC_P__" { sec = 1; next }
+		$0 == "__SEC_W__" { sec = 2; next }
+		$0 == "__SEC_C__" { sec = 3; next }
+		{
+			d = tolower($0)
+			if (d == "") next
+			if (sec == 1) {
+				p[d] = 1
+				o[d] = 1
+				pos = index(d, ".")
+				while (pos > 0) {
+					d = substr(d, pos + 1)
+					anc_o[d] = 1
+					pos = index(d, ".")
+				}
+				next
+			}
+			if (sec == 2) {
+				o[d] = 1
+				pos = index(d, ".")
+				while (pos > 0) {
+					d = substr(d, pos + 1)
+					anc_o[d] = 1
+					pos = index(d, ".")
+				}
+				next
+			}
+			if (sec == 3) {
+				if ((d in seen) || (d in o) || (d in anc_o)) next
+				orig = d
+				pos = index(d, ".")
+				while (pos > 0) {
+					d = substr(d, pos + 1)
+					if (d in p) {
+						seen[orig] = 1
+						print orig
+						break
+					}
+					pos = index(d, ".")
+				}
+			}
+		}
+	' > "${tmpfile}"
+	mv -f "${tmpfile}" "${outfile}" 2>/dev/null || rm -f "${tmpfile}"
+}
+
 smartdns_generate_runtime_conf() {
 	local outfile="$1"
 	local mode="$2"
@@ -1957,7 +2154,8 @@ $(fss_airport_special_iter_active_tsv 2>/dev/null)
 	elif [ "$(get_runtime_proxy_mode)" = "7" ] && type fss_shunt_get_proxy_domain_file >/dev/null 2>&1; then
 		shunt_proxy_file="$(fss_shunt_get_proxy_domain_file 2>/dev/null)"
 	fi
-	[ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ] && echo "domain-set -name shunt_proxy -file ${shunt_proxy_file}" >> "${outfile}"
+	smartdns_write_chnlist_noipset_domains /tmp/smartdns_chnlist_noipset.txt "${shunt_proxy_file}"
+	[ -s /tmp/smartdns_chnlist_noipset.txt ] && echo "domain-set -name chnlist_noipset -file /tmp/smartdns_chnlist_noipset.txt" >> "${outfile}"
 
 	[ "${mode}" = "3" ] && echo "conf-file /tmp/whitelist_ip.txt" >> "${outfile}"
 	echo "" >> "${outfile}"
@@ -1980,7 +2178,8 @@ $(fss_airport_special_iter_active_tsv 2>/dev/null)
 domain-rules /domain-set:chnlist/ -p #4:chnlist,#6:chnlist6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn
 domain-rules /domain-set:white_list/ -p #4:white_list,#6:white_list6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn
 EOF
-	if [ "$(get_runtime_proxy_mode)" = "7" ] && [ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ]; then
+	[ -s /tmp/smartdns_chnlist_noipset.txt ] && echo "domain-rules /domain-set:chnlist_noipset/ -p #4:-,#6:-" >> "${outfile}"
+	if [ -n "${shunt_proxy_file}" ]; then
 		echo "domain-rules /domain-set:shunt_proxy/ -p #4:gfwlist,#6:gfwlist6 -c none -n gfw" >> "${outfile}"
 	fi
 	cat >> "${outfile}" <<-'EOF'
@@ -3710,13 +3909,18 @@ append_hy2_finalmask(){
 }
 
 creat_vmess_json() {
-	if [ -z "{WEB_ACTION}" ]; then
-		if [ -n "${WAN_ACTION}" ]; then
-			echo_date "检测到网络拨号/开机触发启动，不创建vmess配置文件，使用上次的配置文件！"
-			return 0
-		fi
-	else
-		echo_date "创建vmess配置文件到${VMESS_CONFIG_FILE}"
+	local migration cur_id="" cur_name=""
+	if [ "${ss_basic_v2ray_use_json}" != "1" ] && migration=$(fss_xray_form_transport_issue "${ss_basic_v2ray_network}" "${ss_basic_v2ray_headtype_kcp}" "${ss_basic_v2ray_kcp_seed}" "" "${ss_basic_v2ray_network_security}" "3" "${ss_basic_server}" "" "${ss_basic_v2ray_network_security_ai}"); then
+		cur_id="$(fss_get_current_node_id 2>/dev/null || true)"
+		[ -n "${cur_id}" ] && cur_name="$(fss_get_node_field_plain "${cur_id}" name 2>/dev/null || true)"
+		echo_date "================================================================="
+		echo_date "⚠️ 当前节点配置不被新版 Xray-core 支持（非 fancyss 插件故障）！"
+		[ -n "${cur_name}" ] && echo_date "问题节点：【${cur_name}】（ID: ${cur_id}）"
+		echo_date "${migration}"
+		echo_date "================================================================="
+		[ -n "${cur_id}" ] && fss_cfg_err_map_record_simple "${cur_id}" "${migration}"
+		close_in_five flag
+		return 1
 	fi
 	
 	rm -rf "${VMESS_CONFIG_TEMP}"
@@ -4056,6 +4260,7 @@ creat_vmess_json() {
 			;;
 		*)
 			echo_date "测试结果：${_test_ret}"
+			log_xray_conf_test_failure "${_test_ret}"
 			echo_date "${VCORE_NAME}配置文件没有通过测试，请检查设置!!!"
 			rm -rf "$VMESS_CONFIG_TEMP"
 			rm -rf "$VMESS_CONFIG_FILE"
@@ -4065,6 +4270,7 @@ creat_vmess_json() {
 		;;
 	*)
 		echo_date "测试结果：${_test_ret}"
+		log_xray_conf_test_failure "${_test_ret}"
 		echo_date "${VCORE_NAME}配置文件没有通过测试，请检查设置!!!"
 		rm -rf "$VMESS_CONFIG_TEMP"
 		rm -rf "$VMESS_CONFIG_FILE"
@@ -4241,13 +4447,18 @@ creat_xray_ss_json() {
 }
 
 creat_vless_json() {
-	if [ -z "{WEB_ACTION}" ]; then
-		if [ -n "${WAN_ACTION}" ]; then
-			echo_date "检测到网络拨号/开机触发启动，不创建$(__get_type_abbr_name)配置文件，使用上次的配置文件！"
-			return 0
-		fi
-	else
-		echo_date "创建$(__get_type_abbr_name)节点配置文件到${VLESS_CONFIG_FILE}"
+	local migration cur_id="" cur_name=""
+	if [ "${ss_basic_xray_use_json}" != "1" ] && migration=$(fss_xray_form_transport_issue "${ss_basic_xray_network}" "${ss_basic_xray_headtype_kcp}" "${ss_basic_xray_kcp_seed}" "${ss_basic_xray_flow}" "${ss_basic_xray_network_security}" "4" "${ss_basic_server}" "${ss_basic_xray_encryption}" "${ss_basic_xray_network_security_ai}"); then
+		cur_id="$(fss_get_current_node_id 2>/dev/null || true)"
+		[ -n "${cur_id}" ] && cur_name="$(fss_get_node_field_plain "${cur_id}" name 2>/dev/null || true)"
+		echo_date "================================================================="
+		echo_date "⚠️ 当前节点配置不被新版 Xray-core 支持（非 fancyss 插件故障）！"
+		[ -n "${cur_name}" ] && echo_date "问题节点：【${cur_name}】（ID: ${cur_id}）"
+		echo_date "${migration}"
+		echo_date "================================================================="
+		[ -n "${cur_id}" ] && fss_cfg_err_map_record_simple "${cur_id}" "${migration}"
+		close_in_five flag
+		return 1
 	fi
 
 	local tmp xray_server_ip
@@ -4646,6 +4857,7 @@ ${xray_user_json}
 			;;
 		*)
 			echo_date "测试结果：${_test_ret}"
+			log_xray_conf_test_failure "${_test_ret}"
 			echo_date "Xray配置文件没有通过测试，请检查设置!!!"
 			rm -rf "$VLESS_CONFIG_TEMP"
 			rm -rf "$VLESS_CONFIG_FILE"
@@ -4655,9 +4867,74 @@ ${xray_user_json}
 		;;
 	*)
 		echo_date "测试结果：${_test_ret}"
+		log_xray_conf_test_failure "${_test_ret}"
 		echo_date "Xray配置文件没有通过测试，请检查设置!!!"
 		rm -rf "$VLESS_CONFIG_TEMP"
 		rm -rf "$VLESS_CONFIG_FILE"
+		close_in_five flag
+		;;
+	esac
+}
+
+FSS_ASYNC_XRAY_TEST_PID=""
+FSS_ASYNC_XRAY_TEST_CONF=""
+FSS_ASYNC_XRAY_TEST_OUT=""
+
+start_async_xray_test() {
+	local conf="$1"
+	FSS_ASYNC_XRAY_TEST_CONF="${conf}"
+	FSS_ASYNC_XRAY_TEST_OUT="/tmp/fss_xray_test.$$"
+	rm -f "${FSS_ASYNC_XRAY_TEST_OUT}.rc" "${FSS_ASYNC_XRAY_TEST_OUT}.out" >/dev/null 2>&1
+	(
+		test_xray_conf "${conf}" >/dev/null 2>&1
+		rc=$?
+		printf '%s\n' "${rc}" > "${FSS_ASYNC_XRAY_TEST_OUT}.rc"
+		printf '%s\n' "${_test_ret}" > "${FSS_ASYNC_XRAY_TEST_OUT}.out"
+	) 8>&- 9>&- &
+	FSS_ASYNC_XRAY_TEST_PID=$!
+}
+
+wait_async_xray_test() {
+	[ -n "${FSS_ASYNC_XRAY_TEST_PID}" ] || return 0
+	local conf="${FSS_ASYNC_XRAY_TEST_CONF}"
+	local out_base="${FSS_ASYNC_XRAY_TEST_OUT}"
+	local rc=1
+	wait "${FSS_ASYNC_XRAY_TEST_PID}" >/dev/null 2>&1 || true
+	FSS_ASYNC_XRAY_TEST_PID=""
+	FSS_ASYNC_XRAY_TEST_CONF=""
+	FSS_ASYNC_XRAY_TEST_OUT=""
+	[ -f "${out_base}.rc" ] && read -r rc < "${out_base}.rc"
+	_test_ret="$(cat "${out_base}.out" 2>/dev/null || true)"
+	rm -f "${out_base}.rc" "${out_base}.out" >/dev/null 2>&1
+	case "${rc}" in
+	0)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "xray分流配置文件通过测试。"
+		;;
+	2)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "检测到当前Xray-core版本不支持fingerprint，自动移除后重试。"
+		run jq 'del(.. | .fingerprint?)' "${conf}" | run sponge "${conf}"
+		test_xray_conf "${conf}"
+		case "$?" in
+		0)
+			echo_date "测试结果：${_test_ret}"
+			echo_date "xray分流配置文件通过测试。"
+			;;
+		*)
+			echo_date "测试结果：${_test_ret}"
+			log_xray_conf_test_failure "${_test_ret}"
+			echo_date "xray分流配置文件没有通过测试，请检查当前节点和分流规则。"
+			rm -f "${conf}"
+			close_in_five flag
+			;;
+		esac
+		;;
+	*)
+		echo_date "测试结果：${_test_ret}"
+		log_xray_conf_test_failure "${_test_ret}"
+		echo_date "xray分流配置文件没有通过测试，请检查当前节点和分流规则。"
+		rm -f "${conf}"
 		close_in_five flag
 		;;
 	esac
@@ -4694,6 +4971,7 @@ creat_shunt_json() {
 			;;
 		*)
 			echo_date "测试结果：${_test_ret}"
+			log_xray_conf_test_failure "${_test_ret}"
 			echo_date "xray分流配置文件没有通过测试，请检查当前节点和分流规则。"
 			rm -f "${shunt_config}"
 			close_in_five flag
@@ -4702,6 +4980,7 @@ creat_shunt_json() {
 		;;
 	*)
 		echo_date "测试结果：${_test_ret}"
+		log_xray_conf_test_failure "${_test_ret}"
 		echo_date "xray分流配置文件没有通过测试，请检查当前节点和分流规则。"
 		rm -f "${shunt_config}"
 		close_in_five flag
@@ -4735,6 +5014,19 @@ start_xray() {
 }
 
 creat_trojan_json(){
+	local migration cur_id="" cur_name=""
+	if migration=$(fss_xray_form_transport_issue "" "" "" "" "" "5" "${ss_basic_server}" "" "${ss_basic_trojan_ai}"); then
+		cur_id="$(fss_get_current_node_id 2>/dev/null || true)"
+		[ -n "${cur_id}" ] && cur_name="$(fss_get_node_field_plain "${cur_id}" name 2>/dev/null || true)"
+		echo_date "================================================================="
+		echo_date "⚠️ 当前节点配置不被新版 Xray-core 支持（并非 fancyss 插件故障）！"
+		[ -n "${cur_name}" ] && echo_date "问题节点：【${cur_name}】（ID: ${cur_id}）"
+		echo_date "${migration}"
+		echo_date "================================================================="
+		[ -n "${cur_id}" ] && fss_cfg_err_map_record_simple "${cur_id}" "${migration}"
+		close_in_five flag
+		return 1
+	fi
 	# do not create json file on start
 	if [ -z "${WEB_ACTION}" ]; then
 		if [ -n "${WAN_ACTION}" ]; then
@@ -4866,6 +5158,19 @@ start_trojan(){
 }
 
 creat_hy2_json(){
+	local migration cur_id="" cur_name=""
+	if migration=$(fss_xray_form_transport_issue "" "" "" "" "" "8" "${ss_basic_hy2_server}" "" "${ss_basic_hy2_ai}"); then
+		cur_id="$(fss_get_current_node_id 2>/dev/null || true)"
+		[ -n "${cur_id}" ] && cur_name="$(fss_get_node_field_plain "${cur_id}" name 2>/dev/null || true)"
+		echo_date "================================================================="
+		echo_date "⚠️ 当前节点配置不被新版 Xray-core 支持（并非 fancyss 插件故障）！"
+		[ -n "${cur_name}" ] && echo_date "问题节点：【${cur_name}】（ID: ${cur_id}）"
+		echo_date "${migration}"
+		echo_date "================================================================="
+		[ -n "${cur_id}" ] && fss_cfg_err_map_record_simple "${cur_id}" "${migration}"
+		close_in_five flag
+		return 1
+	fi
 	# do not create json file on start
 	if [ -z "${WEB_ACTION}" ]; then
 		if [ -n "${WAN_ACTION}" ]; then
