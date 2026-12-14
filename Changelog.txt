@@ -1,23 +1,14 @@
 fancyss Changelog
 
-3.6.6（20261214）
-
-  安装与升级体验
-   - perf	重构插件安装空间预检与增量升级机制：按目标分区文件系统精准估算实际占用，升级时自动跳过未变动文件并采用原子替换，减少闪存擦写并加快小闪存与弱机安装速度。
-   - fix	完善 Full / Lite 互装与跨版本升级时的旧文件清理、共享二进制保护及脚本权限校验，修复无节点状态检查后重启标志读取异常的问题。
-
-  节点配置校验、测速与订阅
-   - add	新增 Xray-core 新版不兼容/不安全节点配置统一识别与拦截：自动检测公网明文 VLESS（内网地址除外）、已弃用传输/加密及 Xray / Trojan / Hysteria2 的「允许不安全」配置，在节点卡片、账号设置与编辑弹窗明确提示原因归属上游 Xray-core 安全策略，禁止启用、选作分流/兜底及参与测速；订阅导入时保留勾选「允许不安全」的节点并标记为配置异常方便排查。
-   - fix	修复批量测速中单条配置异常节点拖垮整组测速的问题，自动隔离并持久化标记异常节点，同时在测速日志中记录 AnyTLS 辅助进程启动异常便于排障。
-   - fix	修复 Shadowsocks 2022（SIP022）与 Trojan 订阅链接中密码包含 URL 百分号编码（如 `%3D`、`%3A`）时未正确解码导致节点无法连接的问题（#33963）。
-
-  DNS、规则与平台兼容
-   - fix	修复 SmartDNS 下 `chnlist` 子域名（如 Google-CN 及 `cn.bing.com`）意外继承父域名代理名单导致国内谷歌 CDN IP 误入 `gfwlist` 的回归问题。
-   - update	将 `googleapis.cn`（覆盖 `services.googleapis.cn`）纳入 `gfwlist`，使 Google Play 核心服务与下载链路保持一致走代理，改善商店下载与安装卡在 100% 的问题。
-   - update	将启动阶段的国内公网出口 IP 检测调整为非阻断提示，探测失败时仅告警不再中止启动，并清理帮助说明中已过时的 ECS 描述（#33965）。
-   - fix	解除 `arm` 平台 `jq` 二进制 UPX 加壳，修复 RT-AC88U 等旧内核 2.6.36 机型运行 `jq` 偶发段错误崩溃的问题。
-
-3.6.5（20261214）
+3.6.5.1（20261213）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	release: build fancyss 3.6.5 packages
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
+   - update	docs(changelog): finalize 3.6.5 release notes (20261214)
+   - update	feat(sub): add xray shunt mode (7) to subscription profile mode and set as default
+   - update	ui: lock SmartDNS cache modal height to first tab and flex-fill tab 2/3
+   - update	ui: fix SmartDNS cache manager button layout and polish across 4 skins
 
 3.6.4.1（20261212）
    - update	sync upstream + auto patch
