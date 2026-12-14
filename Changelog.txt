@@ -1,5 +1,15 @@
 fancyss Changelog
 
+3.6.6.1（20261214）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	release: build fancyss 3.6.6 packages
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
+   - update	docs(changelog): update 3.6.6 changelog entries
+   - update	feat(rules): include googleapis.cn in gfwlist for Google Play consistency
+   - update	fix(smartdns): prevent chnlist subdomains from inheriting parent proxy ipsets
+   - update	fix(subscribe): percent-decode SS2022 and Trojan URI passwords (sub-tool v0.1.38)
+
 3.6.5.1（20261213）
    - update	sync upstream + auto patch
    - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
