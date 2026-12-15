@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.6.7.2（20261215）
+   - update	Unify rule and plugin auto-update schedules
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	release: build fancyss 3.6.7 packages
+   - update	Fix schedule patch quoting and cron field matching
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
+
 3.6.7.1（20261215）
    - update	sync upstream + auto patch
    - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
