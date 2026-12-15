@@ -79,6 +79,11 @@ if asp.exists():
         vis_func = """function update_auto_update_visibility() {
 \tvar modeEl = E("ss_basic_auto_update");
 \tif (!modeEl) return;
+\t// Bind after the settings tab has rendered; do not rely only on the table renderer's custom func attribute.
+\tif (!modeEl._autoUpdateVisibilityBound) {
+\t\tmodeEl.addEventListener("change", update_auto_update_visibility, false);
+\t\tmodeEl._autoUpdateVisibilityBound = true;
+\t}
 \tvar mode = String(modeEl.value || "1");
 \tshowhide("ss_basic_auto_update_week", mode === "2");
 \tshowhide("ss_basic_auto_update_day", mode === "3");
@@ -105,6 +110,18 @@ if asp.exists():
             "id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"',",
             1,
         )
+
+        # 设置页 tab 9 显示完成后再执行一次，确保控件已进入 DOM。
+        tab_anchor = "\\t\\tupdate_visibility();\\n\\t},\\n\\t10: function()"
+        if s.count(tab_anchor) == 1:
+            s = s.replace(
+                tab_anchor,
+                "\\t\\tupdate_visibility();\\n\\t\\tupdate_auto_update_visibility();\\n\\t},\\n\\t10: function()",
+                1,
+            )
+        else:
+            ok = False
+            warn("settings tab visibility anchor not found")
 
         # 1c) 保存逻辑
         anchor = "\tif (arg == 1) {\n"
