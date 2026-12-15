@@ -74,6 +74,43 @@ fi
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_auto_update.py" "${REPO_ROOT}"
 
+
+# ---------------------------------------------------------------
+# 3a) 规则定时更新：移除冗余的 cron 计划预览行
+# ---------------------------------------------------------------
+python3 - "${REPO_ROOT}/${WEB_ASP}" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+s = path.read_text(encoding="utf-8", errors="surrogateescape")
+
+# 删除规则定时更新行下方的「计划：...（cron: ...）」展示容器。
+lines = s.splitlines(keepends=True)
+preview_rows = [line for line in lines if 'id="rule_schedule_preview"' in line]
+if len(preview_rows) == 1:
+    s = s.replace(preview_rows[0], "", 1)
+elif len(preview_rows) > 1:
+    raise SystemExit("ERROR: duplicate rule schedule preview rows")
+elif 'id="rule_schedule_preview"' not in s:
+    print("    rule schedule preview row already absent")
+
+# 同时移除仅用于生成该预览文字的 JS，保留前面的控件显隐逻辑。
+start_token = 'var previewEl = E("rule_schedule_preview");'
+if start_token in s:
+    start = s.index(start_token)
+    end_token = "\\n}\\nfunction update_visibility()"
+    end = s.find(end_token, start)
+    if end < 0:
+        raise SystemExit("ERROR: cannot locate end of rule schedule preview block")
+    s = s[:start] + s[end:]
+elif "rule_schedule_preview" in s:
+    raise SystemExit("ERROR: preview element reference remains without expected block")
+
+path.write_text(s, encoding="utf-8", errors="surrogateescape")
+print("    rule schedule preview: removed")
+PY
+
 # ---------------------------------------------------------------
 # 4) 「检查并更新」按钮改走 ss_admin.sh 的 update-plugin 动作
 # ---------------------------------------------------------------
