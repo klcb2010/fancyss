@@ -184,12 +184,12 @@ for path, block in targets:
     # 独立判断：旧版本可能只插入了 cron 块、没插 key 列表，不能因为 MARK 存在就跳过。
     if path.name == "ss_cron.sh":
         key_anchor = "for key in ss_basic_rule_update ss_basic_rule_update_time "
-        if "for key in ss_basic_auto_update " in s:
+        if "for key in ss_basic_auto_update " in s and "ss_basic_auto_update_min" in s:
             print("    ss_cron.sh: key list already patched")
         elif s.count(key_anchor) == 1:
             s = s.replace(
                 key_anchor,
-                "for key in ss_basic_auto_update ss_basic_auto_update_time "
+                "for key in ss_basic_auto_update ss_basic_auto_update_time ss_basic_auto_update_min "
                 "ss_basic_rule_update ss_basic_rule_update_time ",
             )
             changed = True
