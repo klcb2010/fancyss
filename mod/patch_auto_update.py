@@ -7,7 +7,7 @@
   - fancyss/scripts/ss_cron.sh            局部应用时同样注册，并读取开关字段
   - fancyss/scripts/ss_partial_apply.sh   让开关字段参与 cron 变更判定
 
-配置字段：ss_basic_auto_update(1/0，缺省=1 即开启)、ss_basic_auto_update_time(0-23，缺省 4)、ss_basic_auto_update_min(0-59，缺省 30)
+配置字段：ss_basic_auto_update(0禁用/1每天/2每周/3每月，缺省=1)、ss_basic_auto_update_time(0-23，缺省 4)、ss_basic_auto_update_min(0-59，缺省 30)、ss_basic_auto_update_week(1-7，缺省 1)、ss_basic_auto_update_day(1-31，缺省 1)
 """
 
 import pathlib
@@ -48,7 +48,9 @@ if asp.exists():
                 anchor
                 + '\t  "ss_basic_auto_update",\n'
                 + '\t  "ss_basic_auto_update_time",\n'
-                + '\t  "ss_basic_auto_update_min",\n',
+                + '\t  "ss_basic_auto_update_min",\n'
+                + '\t  "ss_basic_auto_update_week",\n'
+                + '\t  "ss_basic_auto_update_day",\n',
             )
         else:
             ok = False
@@ -66,8 +68,11 @@ if asp.exists():
                 anchor
                 + '\tvar _auel = document.getElementById("ss_basic_auto_update");\n'
                 + '\tif (_auel) {\n'
-                + '\t\tshowhide("ss_basic_auto_update_time", _auel.value == "1");\n'
-                + '\t\tshowhide("ss_basic_auto_update_min", _auel.value == "1");\n'
+                + '\t\tvar _aumode = String(_auel.value || "1");\n'
+                + '\t\tshowhide("ss_basic_auto_update_time", _aumode != "0");\n'
+                + '\t\tshowhide("ss_basic_auto_update_min", _aumode != "0");\n'
+                + '\t\tshowhide("ss_basic_auto_update_week", _aumode == "2");\n'
+                + '\t\tshowhide("ss_basic_auto_update_day", _aumode == "3");\n'
                 + '\t}\n',
             )
         else:
@@ -81,6 +86,8 @@ if asp.exists():
             '\t\tdbus_post["ss_basic_auto_update"] = E("ss_basic_auto_update").value;\n'
             '\t\tdbus_post["ss_basic_auto_update_time"] = E("ss_basic_auto_update_time").value;\n'
             '\t\tdbus_post["ss_basic_auto_update_min"] = E("ss_basic_auto_update_min").value;\n'
+            '\t\tdbus_post["ss_basic_auto_update_week"] = E("ss_basic_auto_update_week").value;\n'
+            '\t\tdbus_post["ss_basic_auto_update_day"] = E("ss_basic_auto_update_day").value;\n'
             '\t\tpush_data("ss_update.sh", "cron", dbus_post);\n'
             "\t\treturn;\n"
             "\t}\n"
@@ -114,7 +121,9 @@ if asp.exists():
             line_end = close + len("]},\n")
             row = (
                 prefix + "{ title: '插件自动更新', hint:'44', multi: [\n"
-                + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'u', style:'width:auto', options:[[\"0\", \"关闭\"], [\"1\", \"开启\"]], value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'u', style:'width:auto', options:[[\\\"1\\\", \\\"每天\\\"], [\\\"2\\\", \\\"每周\\\"], [\\\"3\\\", \\\"每月\\\"], [\\\"0\\\", \\\"禁用\\\"]], value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_week', type:'select', style:'width:auto', options:option_rule_week, value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_day', type:'select', style:'width:auto', options:option_rule_day, value:'1'},\n"
                 + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', style:'width:auto', options:option_ruleu, value:'4'},\n"
                 + prefix + "\t{ id:'ss_basic_auto_update_min', type:'select', style:'width:auto', options:option_rule_min, value:'30'},\n"
                 + prefix + "\t{ suffix: '&nbsp;<a type=\"button\" class=\"ss_btn\" style=\"cursor:pointer\" onclick=\"updatelist(3)\">保存设置</a>' },\n"
@@ -131,17 +140,59 @@ if asp.exists():
 # --------------------------------------------------------------------------
 # 2) ssconfig.sh：启动/重启时注册定时任务
 # --------------------------------------------------------------------------
-CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体（默认开启）
+CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体
 \tcru d ssautoupdate >/dev/null 2>&1
-\tif [ "${ss_basic_auto_update:-1}" = "1" ]; then
-\t\tauto_update_hour="${ss_basic_auto_update_time:-4}"
-\t\tauto_update_min="${ss_basic_auto_update_min:-30}"
-		case "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
-		[ "$auto_update_min" -le 59 ] || auto_update_min=30
-		echo_date "⏰️fancyss自动更新任务启用，每天${auto_update_hour}:$(printf '%02d' "$auto_update_min")检测新版本."
-\t\tcru a ssautoupdate "$auto_update_min ${auto_update_hour} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
+\tauto_update_mode="${ss_basic_auto_update:-1}"
+\tauto_update_hour="${ss_basic_auto_update_time:-4}"
+\tauto_update_min="${ss_basic_auto_update_min:-30}"
+\tauto_update_week="${ss_basic_auto_update_week:-1}"
+\tauto_update_day="${ss_basic_auto_update_day:-1}"
+\tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
+\t[ "$auto_update_min" -le 59 ] || auto_update_min=30
+\tcase "$auto_update_hour" in ''|*[!0-9]*) auto_update_hour=4 ;; esac
+\t[ "$auto_update_hour" -le 23 ] || auto_update_hour=4
+\tcase "$auto_update_mode" in
+\t\t1) auto_update_schedule="$auto_update_min $auto_update_hour * * *"; auto_update_desc="每天" ;;
+\t\t2) case "$auto_update_week" in 1|2|3|4|5|6|7) ;; *) auto_update_week=1 ;; esac
+\t\t   [ "$auto_update_week" != 7 ] || auto_update_week=0
+\t\t   auto_update_schedule="$auto_update_min $auto_update_hour * * $auto_update_week"; auto_update_desc="每周" ;;
+\t\t3) case "$auto_update_day" in ''|*[!0-9]*) auto_update_day=1 ;; esac
+\t\t   [ "$auto_update_day" -ge 1 ] && [ "$auto_update_day" -le 31 ] || auto_update_day=1
+\t\t   auto_update_schedule="$auto_update_min $auto_update_hour $auto_update_day * *"; auto_update_desc="每月" ;;
+\t\t*) auto_update_schedule="" ;;
+\tesac
+\tif [ -n "$auto_update_schedule" ]; then
+\t\techo_date "⏰️fancyss自动更新任务启用，${auto_update_desc}${auto_update_hour}:$(printf '%02d' "$auto_update_min")检测新版本."
+\t\tcru a ssautoupdate "$auto_update_schedule /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
 \telse
 \t\techo_date "❎️fancyss自动更新任务未启用！"
+\tfi
+
+"""
+
+CRON_BLOCK_CRON = """\t# 定时检查并更新 fancyss 本体
+\tcru d ssautoupdate
+\tauto_update_mode="${ss_basic_auto_update:-1}"
+\tauto_update_hour="${ss_basic_auto_update_time:-4}"
+\tauto_update_min="${ss_basic_auto_update_min:-30}"
+\tauto_update_week="${ss_basic_auto_update_week:-1}"
+\tauto_update_day="${ss_basic_auto_update_day:-1}"
+\tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
+\t[ "$auto_update_min" -le 59 ] || auto_update_min=30
+\tcase "$auto_update_hour" in ''|*[!0-9]*) auto_update_hour=4 ;; esac
+\t[ "$auto_update_hour" -le 23 ] || auto_update_hour=4
+\tcase "$auto_update_mode" in
+\t\t1) auto_update_schedule="$auto_update_min $auto_update_hour * * *" ;;
+\t\t2) case "$auto_update_week" in 1|2|3|4|5|6|7) ;; *) auto_update_week=1 ;; esac
+\t\t   [ "$auto_update_week" != 7 ] || auto_update_week=0
+\t\t   auto_update_schedule="$auto_update_min $auto_update_hour * * $auto_update_week" ;;
+\t\t3) case "$auto_update_day" in ''|*[!0-9]*) auto_update_day=1 ;; esac
+\t\t   [ "$auto_update_day" -ge 1 ] && [ "$auto_update_day" -le 31 ] || auto_update_day=1
+\t\t   auto_update_schedule="$auto_update_min $auto_update_hour $auto_update_day * *" ;;
+\t\t*) auto_update_schedule="" ;;
+\tesac
+\tif [ -n "$auto_update_schedule" ]; then
+\t\tcru a ssautoupdate "$auto_update_schedule /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
 \tfi
 
 """
@@ -195,7 +246,7 @@ for path, block in targets:
         elif s.count(key_anchor) == 1:
             s = s.replace(
                 key_anchor,
-                "for key in ss_basic_auto_update ss_basic_auto_update_time ss_basic_auto_update_min "
+                for key in ss_basic_auto_update ss_basic_auto_update_time ss_basic_auto_update_min ss_basic_auto_update_week ss_basic_auto_update_day 
                 "ss_basic_rule_update ss_basic_rule_update_time ",
             )
             changed = True
@@ -212,14 +263,14 @@ for path, block in targets:
 partial = ROOT / "fancyss/scripts/ss_partial_apply.sh"
 if partial.exists():
     s = read(partial)
-    if "auto_update(_(time|min))?" in s:
+    if "auto_update(_(time|min|week|day))?" in s:
         print("    ss_partial_apply.sh: already patched")
     else:
         partial_candidates = [
             ("ss_basic_(rule_update(_", "ss_basic_(auto_update(_(time|min))?|rule_update(_"),
             (
                 "(rule_update(_time)?|node_update(_day|_hr)?",
-                "(rule_update(_time)?|auto_update(_(time|min))?|node_update(_day|_hr)?",
+                "(rule_update(_time)?|auto_update(_(time|min|week|day))?|node_update(_day|_hr)?",
             ),
         ]
         hit = next(((o, n) for o, n in partial_candidates if s.count(o) == 1), None)
