@@ -112,7 +112,7 @@ if asp.exists():
         if s.count(tab_anchor) == 1:
             s = s.replace(
                 tab_anchor,
-                "\\t\\tupdate_visibility();\\n\\t\\tupdate_auto_update_visibility();\\n\\t},\\n\\t10: function()",
+                "\t\tupdate_visibility();\n\t\tupdate_auto_update_visibility();\n\t},\n\t10: function()",
                 1,
             )
         else:
@@ -174,8 +174,15 @@ if asp.exists():
             ok = False
             warn("rule update row not found")
 
+        if not ok:
+            raise SystemExit("ERROR: auto-update web UI patch incomplete; refusing to build a broken package")
+
+        # 防止 Python 字符串转义错误把字面量 \\t / \\n 写进 ASP JavaScript。
+        if "\\\\t\\\\tupdate_visibility" in s or "\\\\n\\\\tupdate_auto_update_visibility" in s:
+            raise SystemExit("ERROR: invalid escaped JavaScript inserted in settings tab callback")
+
         write(asp, s)
-        print("    web ui: patched" if ok else "    web ui: partially patched")
+        print("    web ui: patched and validated")
 
 # --------------------------------------------------------------------------
 # 2) ssconfig.sh：启动/重启时注册定时任务
