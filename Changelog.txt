@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.7.9（20261215）
+   - update	Fix broken JavaScript escaping in auto-update UI patch
+   - update	Fix mod patch function boundary after auto-update injection
+   - update	Fix delegated auto-update schedule change handling
+
 3.6.7.8（20261215）
    - update	Fix mod patch function boundary after auto-update injection
    - update	Fix delegated auto-update schedule change handling
