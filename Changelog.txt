@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.7.6（20261215）
+   - update	Fix auto-update schedule visibility after settings tab render
+   - update	Fix auto-update patch syntax and cron schedule override
+   - update	Make plugin schedule visibility independent and explicit
+
 3.6.7.5（20261215）
    - update	Fix auto-update patch syntax and cron schedule override
    - update	Make plugin schedule visibility independent and explicit
