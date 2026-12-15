@@ -110,7 +110,9 @@ if asp.exists():
 
     # 显隐逻辑只保留周、日、时、分四类控件。
     start = s.find("function update_rule_schedule_visibility() {")
-    end = s.find("\nfunction update_visibility() {", start)
+    end_candidates = [s.find("\nfunction update_visibility() {", start), s.find("\nfunction update_auto_update_visibility() {", start)]
+    end_candidates = [pos for pos in end_candidates if pos >= 0]
+    end = min(end_candidates) if end_candidates else -1
     if start < 0 or end < 0:
         raise SystemExit("ERROR: rule schedule visibility function boundary not found")
     visibility = """function update_rule_schedule_visibility() {
