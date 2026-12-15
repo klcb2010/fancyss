@@ -94,10 +94,19 @@ sync_binary(){
 	
 	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@aarch64-linux-musl@generic+v8a@fast+lto$upx ${CURR_PATH}/fancyss/bin-mtk/chinadns-ng
 	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@aarch64-linux-musl@generic+v8a@fast+lto$upx ${CURR_PATH}/fancyss/bin-hnd_v8/chinadns-ng
+	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@aarch64-linux-musl@generic+v8a@fast+lto$upx ${CURR_PATH}/fancyss/bin-ipq64/chinadns-ng
 	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@arm-linux-musleabi@generic+v7a@fast+lto$upx ${CURR_PATH}/fancyss/bin-ipq32/chinadns-ng
 	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@arm-linux-musleabi@generic+v7a@fast+lto$upx ${CURR_PATH}/fancyss/bin-hnd/chinadns-ng
 	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@arm-linux-musleabi@generic+v7a@fast+lto$upx ${CURR_PATH}/fancyss/bin-qca/chinadns-ng
 	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@arm-linux-musleabi@generic+v5te+soft_float@fast+lto$upx ${CURR_PATH}/fancyss/bin-arm/chinadns-ng
+
+	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@aarch64-linux-musl ${CURR_PATH}/fancyss/bin-mtk/dns_cache_mgr
+	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@aarch64-linux-musl ${CURR_PATH}/fancyss/bin-hnd_v8/dns_cache_mgr
+	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@aarch64-linux-musl ${CURR_PATH}/fancyss/bin-ipq64/dns_cache_mgr
+	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@arm-linux-musleabi@v7a ${CURR_PATH}/fancyss/bin-ipq32/dns_cache_mgr
+	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@arm-linux-musleabi@v7a ${CURR_PATH}/fancyss/bin-hnd/dns_cache_mgr
+	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@arm-linux-musleabi@v7a ${CURR_PATH}/fancyss/bin-qca/dns_cache_mgr
+	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@arm-linux-musleabi@v5te ${CURR_PATH}/fancyss/bin-arm/dns_cache_mgr
 
 	local GEOTOOL_VER="v$(zig_tool_version geotool)"
 	cp -rf ${CURR_PATH}/binaries/geotool/geotool-${GEOTOOL_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-mtk/geotool
@@ -184,6 +193,24 @@ sync_binary(){
 	cp -rf ${CURR_PATH}/binaries/webtest-tool/webtestctl-${WEBTESTTOOL_VER}-linux-armv7hf ${CURR_PATH}/fancyss/bin-hnd/webtestctl
 	cp -rf ${CURR_PATH}/binaries/webtest-tool/webtestctl-${WEBTESTTOOL_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-qca/webtestctl
 	cp -rf ${CURR_PATH}/binaries/webtest-tool/webtestctl-${WEBTESTTOOL_VER}-linux-armv5te ${CURR_PATH}/fancyss/bin-arm/webtestctl
+
+	local TIMEOUT_ZIG_VER="v$(zig_tool_version timeout-zig)"
+	cp -rf ${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-mtk/timeout-zig
+	cp -rf ${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-hnd_v8/timeout-zig
+	cp -rf ${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-ipq64/timeout-zig
+	cp -rf ${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-ipq32/timeout-zig
+	cp -rf ${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-armv7hf ${CURR_PATH}/fancyss/bin-hnd/timeout-zig
+	cp -rf ${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-qca/timeout-zig
+	cp -rf ${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-armv5te ${CURR_PATH}/fancyss/bin-arm/timeout-zig
+
+	local DNSCLIENT_VER="v$(zig_tool_version dnsclient-zig)"
+	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-mtk/dnsclient
+	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-hnd_v8/dnsclient
+	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-ipq64/dnsclient
+	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-ipq32/dnsclient
+	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv7hf ${CURR_PATH}/fancyss/bin-hnd/dnsclient
+	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-qca/dnsclient
+	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv5te ${CURR_PATH}/fancyss/bin-arm/dnsclient
 }
 
 verify_zig_tool_binaries(){
@@ -294,6 +321,24 @@ verify_zig_tool_binaries(){
 	verify_zig_copy "${CURR_PATH}/binaries/webtest-tool/webtestctl-${WEBTESTTOOL_VER}-linux-armv7hf" hnd webtestctl
 	verify_zig_copy "${CURR_PATH}/binaries/webtest-tool/webtestctl-${WEBTESTTOOL_VER}-linux-armv7a" qca webtestctl
 	verify_zig_copy "${CURR_PATH}/binaries/webtest-tool/webtestctl-${WEBTESTTOOL_VER}-linux-armv5te" arm webtestctl
+
+	local TIMEOUT_ZIG_VER="v$(zig_tool_version timeout-zig)"
+	verify_zig_copy "${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-aarch64" mtk timeout-zig
+	verify_zig_copy "${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-aarch64" hnd_v8 timeout-zig
+	verify_zig_copy "${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-aarch64" ipq64 timeout-zig
+	verify_zig_copy "${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-armv7a" ipq32 timeout-zig
+	verify_zig_copy "${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-armv7hf" hnd timeout-zig
+	verify_zig_copy "${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-armv7a" qca timeout-zig
+	verify_zig_copy "${CURR_PATH}/binaries/timeout-zig/timeout-zig-${TIMEOUT_ZIG_VER}-linux-armv5te" arm timeout-zig
+
+	local DNSCLIENT_VER="v$(zig_tool_version dnsclient-zig)"
+	verify_zig_copy "${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-aarch64" mtk dnsclient
+	verify_zig_copy "${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-aarch64" hnd_v8 dnsclient
+	verify_zig_copy "${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-aarch64" ipq64 dnsclient
+	verify_zig_copy "${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv7a" ipq32 dnsclient
+	verify_zig_copy "${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv7hf" hnd dnsclient
+	verify_zig_copy "${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv7a" qca dnsclient
+	verify_zig_copy "${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv5te" arm dnsclient
 
 	return ${missing}
 }

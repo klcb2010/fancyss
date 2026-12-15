@@ -894,103 +894,18 @@ run_bg(){
 	env -i PATH=${PATH} "$@" >/dev/null 2>&1 &
 }
 
-__timeout_init() {
-	# Determine best available timeout implementation:
-	# 1) system timeout (GNU/coreutils or BusyBox applet)
-	# 2) busybox timeout applet (no symlink)
-	# 3) shell fallback (sleep + kill + wait)
-	__TIMEOUT_CMD=""
-	__TIMEOUT_STYLE=""
-
-	if command -v timeout >/dev/null 2>&1; then
-		__TIMEOUT_CMD="timeout"
-	elif command -v busybox >/dev/null 2>&1; then
-		# Some firmwares ship timeout applet without /bin/timeout symlink
-		if busybox timeout --help >/dev/null 2>&1; then
-			__TIMEOUT_CMD="busybox timeout"
-		fi
-	fi
-
-	if [ -n "${__TIMEOUT_CMD}" ]; then
-		# Prefer GNU/coreutils style: timeout DURATION CMD...
-		# BusyBox uses: timeout -t SECONDS [CMD...]
-		if env -i PATH=${PATH} ${__TIMEOUT_CMD} --help 2>&1 | grep -q -- "-t SECS"; then
-			# Some BusyBox timeout returns 0 even on timeout; avoid it to keep 124 semantics.
-			env -i PATH=${PATH} ${__TIMEOUT_CMD} -t 1 sh -c "sleep 2" >/dev/null 2>&1
-			if [ "$?" = "124" ]; then
-				__TIMEOUT_STYLE="bb"
-			else
-				__TIMEOUT_CMD=""
-				__TIMEOUT_STYLE=""
-			fi
-		elif env -i PATH=${PATH} ${__TIMEOUT_CMD} 1 sh -c ":" >/dev/null 2>&1; then
-			__TIMEOUT_STYLE="gnu"
-		else
-			__TIMEOUT_CMD=""
-			__TIMEOUT_STYLE=""
-		fi
-	fi
-}
-
 __timeout_run() {
 	# Usage: __timeout_run <seconds> <cmd...>
-	# Returns 124 on timeout (GNU timeout convention).
+	# Always uses bundled /koolshare/bin/timeout-zig (GNU semantics, returns 124 on timeout).
 	local _t="$1"
+	local _rc=0
 	shift
 
 	[ -z "${1}" ] && return 127
 
-	if [ -z "${__TIMEOUT_STYLE}" -a -z "${__TIMEOUT_CMD}" ]; then
-		__timeout_init
-	fi
-
-	if [ -n "${__TIMEOUT_CMD}" -a "${__TIMEOUT_STYLE}" = "gnu" ]; then
-		env -i PATH=${PATH} ${__TIMEOUT_CMD} "${_t}" "$@"
-		return $?
-	elif [ -n "${__TIMEOUT_CMD}" -a "${__TIMEOUT_STYLE}" = "bb" ]; then
-		env -i PATH=${PATH} ${__TIMEOUT_CMD} -t "${_t}" "$@"
-		return $?
-	fi
-
-	# Shell fallback: run command in background, kill it if still running after _t seconds.
-	# Avoid setsid on BusyBox as it can detach and make wait() return immediately.
-	local _cmd_pid _timer_pid _rc _timer_rc _kill_target _flag
-	env -i PATH=${PATH} "$@" &
-	_cmd_pid=$!
-	_kill_target="${_cmd_pid}"
-	_flag="/tmp/.timeout_${$}_${_cmd_pid}"
-
-	(
-		sleep "${_t}"
-		if kill -0 "${_cmd_pid}" >/dev/null 2>&1; then
-			echo 1 > "${_flag}"
-			kill -TERM ${_kill_target} >/dev/null 2>&1
-			sleep 1
-			kill -KILL ${_kill_target} >/dev/null 2>&1
-			exit 124
-		fi
-		exit 0
-	) &
-	_timer_pid=$!
-
-	wait "${_cmd_pid}"
+	env -i PATH="${PATH}" ${TZ:+TZ="${TZ}"} /koolshare/bin/timeout-zig -k 2 "${_t}" "$@"
 	_rc=$?
-
-	# If timeout fired, honor it.
-	if [ -f "${_flag}" ]; then
-		rm -f "${_flag}"
-		wait "${_timer_pid}" >/dev/null 2>&1
-		return 124
-	fi
-
-	# Stop timer early if command finished before timeout.
-	if kill -0 "${_timer_pid}" >/dev/null 2>&1; then
-		kill "${_timer_pid}" >/dev/null 2>&1
-	fi
-	wait "${_timer_pid}" >/dev/null 2>&1
-	_timer_rc=$?
-
-	[ "${_timer_rc}" = "124" ] && return 124
+	[ "${_rc}" = "137" ] && return 124
 	return "${_rc}"
 }
 
@@ -1263,17 +1178,6 @@ get_avail_ports(){
 kill_used_port(){
 	# ports will be used in fancyss
 	local ports="3333 3334 23456 7913 1051 1052 2051 2052 2055 2056 1091 1092 1093"
-	local relay_port
-	local relay_port_base="${SMARTDNS_RELAY_PORT_BASE}"
-	local relay_port_max="${SMARTDNS_RELAY_PORT_MAX}"
-	printf '%s' "${relay_port_base}" | grep -Eq '^[0-9]+$' || relay_port_base=1055
-	printf '%s' "${relay_port_max}" | grep -Eq '^[0-9]+$' || relay_port_max=1070
-	relay_port=${relay_port_base}
-	while [ "${relay_port}" -le "${relay_port_max}" ]
-	do
-		ports="${ports} ${relay_port}"
-		relay_port=$((relay_port + 1))
-	done
 	fss_cleanup_listener_ports "$ports"
 }
 
