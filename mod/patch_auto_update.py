@@ -122,10 +122,10 @@ if asp.exists():
             row = (
                 prefix + "{ title: '插件自动更新', hint:'44', multi: [\n"
                 + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'u', style:'width:auto', options:[[\"1\", \"每天\"], [\"2\", \"每周\"], [\"3\", \"每月\"], [\"0\", \"禁用\"]], value:'1'},\n"
-                + prefix + "\t{ id:'ss_basic_auto_update_week', type:'select', style:'width:auto', options:option_rule_week, value:'1'},\n"
-                + prefix + "\t{ id:'ss_basic_auto_update_day', type:'select', style:'width:auto', options:option_rule_day, value:'1'},\n"
-                + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', style:'width:auto', options:option_ruleu, value:'4'},\n"
-                + prefix + "\t{ id:'ss_basic_auto_update_min', type:'select', style:'width:auto', options:option_rule_min, value:'30'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_week', type:'select', func:'u', style:'width:auto', options:option_rule_week, value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_day', type:'select', func:'u', style:'width:auto', options:option_rule_day, value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', func:'u', style:'width:auto', options:option_ruleu, value:'4'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_min', type:'select', func:'u', style:'width:auto', options:option_rule_min, value:'30'},\n"
                 + prefix + "\t{ suffix: '&nbsp;<a type=\"button\" class=\"ss_btn\" style=\"cursor:pointer\" onclick=\"updatelist(3)\">保存设置</a>' },\n"
                 + prefix + "]},\n"
             )
