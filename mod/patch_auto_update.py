@@ -102,7 +102,7 @@ if asp.exists():
         )
         s = s.replace(
             "id:'ss_basic_auto_update', type:'select', func:'u',",
-            "id:'ss_basic_auto_update', type:'select', func:'onchange=\\"update_auto_update_visibility();\\"',",
+            "id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"',",
             1,
         )
 
@@ -148,7 +148,7 @@ if asp.exists():
             line_end = close + len("]},\n")
             row = (
                 prefix + "{ title: '插件自动更新', hint:'44', multi: [\n"
-                + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'u', style:'width:auto', options:[[\"1\", \"每天\"], [\"2\", \"每周\"], [\"3\", \"每月\"], [\"0\", \"禁用\"]], value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"', style:'width:auto', options:[[\"1\", \"每天\"], [\"2\", \"每周\"], [\"3\", \"每月\"], [\"0\", \"禁用\"]], value:'1'},\n"
                 + prefix + "\t{ id:'ss_basic_auto_update_week', type:'select', func:'u', style:'width:auto', options:option_rule_week, value:'1'},\n"
                 + prefix + "\t{ id:'ss_basic_auto_update_day', type:'select', func:'u', style:'width:auto', options:option_rule_day, value:'1'},\n"
                 + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', func:'u', style:'width:auto', options:option_ruleu, value:'4'},\n"
@@ -224,16 +224,7 @@ CRON_BLOCK_CRON = """\t# 定时检查并更新 fancyss 本体
 
 """
 
-CRON_BLOCK_CRON = """\t# 定时检查并更新 fancyss 本体（默认开启）
-\tcru d ssautoupdate
-\tif [ "${ss_basic_auto_update:-1}" = "1" ]; then
-\t\tauto_update_min="${ss_basic_auto_update_min:-30}"
-		case "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
-		[ "$auto_update_min" -le 59 ] || auto_update_min=30
-		cru a ssautoupdate "$auto_update_min ${ss_basic_auto_update_time:-4} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
-\tfi
 
-"""
 
 targets = [
     (ROOT / "fancyss/ss/ssconfig.sh", CRON_BLOCK_CONFIG),
