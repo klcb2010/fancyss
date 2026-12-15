@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.7.8（20261215）
+   - update	Fix mod patch function boundary after auto-update injection
+   - update	Fix delegated auto-update schedule change handling
+   - update	Fix auto-update schedule visibility after settings tab render
+
 3.6.7.7（20261215）
    - update	Fix delegated auto-update schedule change handling
    - update	Fix auto-update schedule visibility after settings tab render
