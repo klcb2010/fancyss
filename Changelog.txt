@@ -1,5 +1,14 @@
 fancyss Changelog
 
+3.6.7.1（20261215）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	release: build fancyss 3.6.7 packages
+   - update	Fix schedule patch quoting and cron field matching
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
+   - update	Add daily weekly monthly plugin auto-update schedules
+   - update	refactor(subscribe): slim ss_node_subscribe/ss_local_import, drop isutf8, and build 3.6.7 release packages
+
 3.6.6.3（20261215）
    - update	Fix rule preview removal patch boundary
    - update	Remove redundant rule schedule preview from UI
