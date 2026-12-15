@@ -135,7 +135,10 @@ CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体（默认开启�
 \tcru d ssautoupdate >/dev/null 2>&1
 \tif [ "${ss_basic_auto_update:-1}" = "1" ]; then
 \t\tauto_update_hour="${ss_basic_auto_update_time:-4}"
-\t\tauto_update_min="${ss_basic_auto_update_min:-30}"\n\t\tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac\n\t\t[ "$auto_update_min" -le 59 ] || auto_update_min=30\n\t\techo_date "⏰️fancyss自动更新任务启用，每天${auto_update_hour}:$(printf '%02d' "$auto_update_min")检测新版本."
+\t\tauto_update_min="${ss_basic_auto_update_min:-30}"
+		case "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
+		[ "$auto_update_min" -le 59 ] || auto_update_min=30
+		echo_date "⏰️fancyss自动更新任务启用，每天${auto_update_hour}:$(printf '%02d' "$auto_update_min")检测新版本."
 \t\tcru a ssautoupdate "$auto_update_min ${auto_update_hour} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
 \telse
 \t\techo_date "❎️fancyss自动更新任务未启用！"
@@ -146,7 +149,10 @@ CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体（默认开启�
 CRON_BLOCK_CRON = """\t# 定时检查并更新 fancyss 本体（默认开启）
 \tcru d ssautoupdate
 \tif [ "${ss_basic_auto_update:-1}" = "1" ]; then
-\t\tauto_update_min="${ss_basic_auto_update_min:-30}"\n\t\tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac\n\t\t[ "$auto_update_min" -le 59 ] || auto_update_min=30\n\t\tcru a ssautoupdate "$auto_update_min ${ss_basic_auto_update_time:-4} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
+\t\tauto_update_min="${ss_basic_auto_update_min:-30}"
+		case "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
+		[ "$auto_update_min" -le 59 ] || auto_update_min=30
+		cru a ssautoupdate "$auto_update_min ${ss_basic_auto_update_time:-4} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
 \tfi
 
 """
