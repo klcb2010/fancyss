@@ -299,4 +299,27 @@ python3 "${MOD_DIR}/patch_anytls_bin.py" "${REPO_ROOT}"
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_anytls_runtime.py" "${REPO_ROOT}"
 
+# ---------------------------------------------------------------
+# 11) 规则自动更新：仅修改管理页分组标题（通过 mod 注入，避免上游同步覆盖）
+# ---------------------------------------------------------------
+python3 - "${REPO_ROOT}/${WEB_ASP}" <<'PY_RULE_TITLE'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+s = path.read_text(encoding="utf-8", errors="surrogateescape")
+old = "{ title: '规则定时更新任务', hint:'44', multi: ["
+new = "{ title: '规则自动更新', hint:'44', multi: ["
+if old in s:
+    if s.count(old) != 1:
+        raise SystemExit("ERROR: duplicate rule schedule title; refusing ambiguous patch")
+    s = s.replace(old, new, 1)
+elif s.count(new) == 1:
+    pass
+else:
+    raise SystemExit("ERROR: rule schedule title anchor not found or duplicated")
+path.write_text(s, encoding="utf-8", errors="surrogateescape")
+print("    rule schedule title: injected")
+PY_RULE_TITLE
+
 echo ">>> mod/apply.sh: done"
