@@ -99,7 +99,7 @@ elif 'id="rule_schedule_preview"' not in s:
 start_token = 'var previewEl = E("rule_schedule_preview");'
 if start_token in s:
     start = s.index(start_token)
-    end_token = "\\n}\\nfunction update_visibility()"
+    end_token = "\n}\nfunction update_visibility()"
     end = s.find(end_token, start)
     if end < 0:
         raise SystemExit("ERROR: cannot locate end of rule schedule preview block")
