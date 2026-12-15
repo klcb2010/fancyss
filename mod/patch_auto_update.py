@@ -7,7 +7,7 @@
   - fancyss/scripts/ss_cron.sh            局部应用时同样注册，并读取开关字段
   - fancyss/scripts/ss_partial_apply.sh   让开关字段参与 cron 变更判定
 
-开关字段：ss_basic_auto_update(1/0，缺省=1 即开启)、ss_basic_auto_update_time(0-23，缺省 4)
+配置字段：ss_basic_auto_update(1/0，缺省=1 即开启)、ss_basic_auto_update_time(0-23，缺省 4)、ss_basic_auto_update_min(0-59，缺省 30)
 """
 
 import pathlib
@@ -47,7 +47,8 @@ if asp.exists():
                 anchor,
                 anchor
                 + '\t  "ss_basic_auto_update",\n'
-                + '\t  "ss_basic_auto_update_time",\n',
+                + '\t  "ss_basic_auto_update_time",\n'
+                + '\t  "ss_basic_auto_update_min",\n',
             )
         else:
             ok = False
@@ -64,7 +65,10 @@ if asp.exists():
                 anchor,
                 anchor
                 + '\tvar _auel = document.getElementById("ss_basic_auto_update");\n'
-                + '\tif (_auel) showhide("ss_basic_auto_update_time", _auel.value == "1");\n',
+                + '\tif (_auel) {\n'
+                + '\t\tshowhide("ss_basic_auto_update_time", _auel.value == "1");\n'
+                + '\t\tshowhide("ss_basic_auto_update_min", _auel.value == "1");\n'
+                + '\t}\n',
             )
         else:
             ok = False
@@ -76,6 +80,7 @@ if asp.exists():
             "\tif (arg == 3) {\n"
             '\t\tdbus_post["ss_basic_auto_update"] = E("ss_basic_auto_update").value;\n'
             '\t\tdbus_post["ss_basic_auto_update_time"] = E("ss_basic_auto_update_time").value;\n'
+            '\t\tdbus_post["ss_basic_auto_update_min"] = E("ss_basic_auto_update_min").value;\n'
             '\t\tpush_data("ss_update.sh", "cron", dbus_post);\n'
             "\t\treturn;\n"
             "\t}\n"
@@ -111,6 +116,7 @@ if asp.exists():
                 prefix + "{ title: '插件自动更新', hint:'44', multi: [\n"
                 + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'u', style:'width:auto', options:[[\"0\", \"关闭\"], [\"1\", \"开启\"]], value:'1'},\n"
                 + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', style:'width:auto', options:option_ruleu, value:'4'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_min', type:'select', style:'width:auto', options:option_rule_min, value:'30'},\n"
                 + prefix + "\t{ suffix: '&nbsp;<a type=\"button\" class=\"ss_btn\" style=\"cursor:pointer\" onclick=\"updatelist(3)\">保存设置</a>' },\n"
                 + prefix + "]},\n"
             )
@@ -129,8 +135,8 @@ CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体（默认开启�
 \tcru d ssautoupdate >/dev/null 2>&1
 \tif [ "${ss_basic_auto_update:-1}" = "1" ]; then
 \t\tauto_update_hour="${ss_basic_auto_update_time:-4}"
-\t\techo_date "⏰️fancyss自动更新任务启用，每天${auto_update_hour}:30检测新版本."
-\t\tcru a ssautoupdate "30 ${auto_update_hour} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
+\t\tauto_update_min="${ss_basic_auto_update_min:-30}"\n\t\tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac\n\t\t[ "$auto_update_min" -le 59 ] || auto_update_min=30\n\t\techo_date "⏰️fancyss自动更新任务启用，每天${auto_update_hour}:$(printf '%02d' "$auto_update_min")检测新版本."
+\t\tcru a ssautoupdate "$auto_update_min ${auto_update_hour} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
 \telse
 \t\techo_date "❎️fancyss自动更新任务未启用！"
 \tfi
@@ -140,7 +146,7 @@ CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体（默认开启�
 CRON_BLOCK_CRON = """\t# 定时检查并更新 fancyss 本体（默认开启）
 \tcru d ssautoupdate
 \tif [ "${ss_basic_auto_update:-1}" = "1" ]; then
-\t\tcru a ssautoupdate "30 ${ss_basic_auto_update_time:-4} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
+\t\tauto_update_min="${ss_basic_auto_update_min:-30}"\n\t\tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac\n\t\t[ "$auto_update_min" -le 59 ] || auto_update_min=30\n\t\tcru a ssautoupdate "$auto_update_min ${ss_basic_auto_update_time:-4} * * * /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
 \tfi
 
 """
@@ -200,14 +206,14 @@ for path, block in targets:
 partial = ROOT / "fancyss/scripts/ss_partial_apply.sh"
 if partial.exists():
     s = read(partial)
-    if "auto_update(_time)?" in s:
+    if "auto_update(_(time|min))?" in s:
         print("    ss_partial_apply.sh: already patched")
     else:
         partial_candidates = [
-            ("ss_basic_(rule_update(_", "ss_basic_(auto_update(_time)?|rule_update(_"),
+            ("ss_basic_(rule_update(_", "ss_basic_(auto_update(_(time|min))?|rule_update(_"),
             (
                 "(rule_update(_time)?|node_update(_day|_hr)?",
-                "(rule_update(_time)?|auto_update(_time)?|node_update(_day|_hr)?",
+                "(rule_update(_time)?|auto_update(_(time|min))?|node_update(_day|_hr)?",
             ),
         ]
         hit = next(((o, n) for o, n in partial_candidates if s.count(o) == 1), None)
