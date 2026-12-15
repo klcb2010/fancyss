@@ -23819,7 +23819,7 @@ function toggleKeyMask(o, show){
 																{ suffix: '</div>' },
 																{ suffix: '<div class="rule-summary-sub">大陆：IPv4 <em id="rule_count_chnroute">'+ chnl +'</em> 段（<em id="rule_chnroute_ips">'+ chnn +'</em> 个 IP）· IPv6 <em id="rule_count_chnroute6">--</em> 段</div>' },
 															]},
-															{ title: '规则自动更新', hint:'44', multi: [
+															{ title: '规则定时更新任务', hint:'44', multi: [
 																{ id:'ss_basic_rule_update', type:'select', func:'u', style:'width:auto', options:[["0", "禁用"], ["1", "每天"], ["2", "每周"], ["3", "每月"], ["4", "每隔"], ["5", "自定义小时"]], value:'0'},
 																{ id:'ss_basic_rule_update_week', type:'select', func:'u', style:'width:auto', options:option_rule_week, value:'1'},
 																{ id:'ss_basic_rule_update_day', type:'select', func:'u', style:'width:auto', options:option_rule_day, value:'1'},
