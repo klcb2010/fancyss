@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.7.7（20261215）
+   - update	Fix delegated auto-update schedule change handling
+   - update	Fix auto-update schedule visibility after settings tab render
+   - update	Fix auto-update patch syntax and cron schedule override
+
 3.6.7.6（20261215）
    - update	Fix auto-update schedule visibility after settings tab render
    - update	Fix auto-update patch syntax and cron schedule override
