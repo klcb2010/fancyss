@@ -121,7 +121,7 @@ if asp.exists():
             line_end = close + len("]},\n")
             row = (
                 prefix + "{ title: '插件自动更新', hint:'44', multi: [\n"
-                + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'u', style:'width:auto', options:[[\\\"1\\\", \\\"每天\\\"], [\\\"2\\\", \\\"每周\\\"], [\\\"3\\\", \\\"每月\\\"], [\\\"0\\\", \\\"禁用\\\"]], value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'u', style:'width:auto', options:[[\"1\", \"每天\"], [\"2\", \"每周\"], [\"3\", \"每月\"], [\"0\", \"禁用\"]], value:'1'},\n"
                 + prefix + "\t{ id:'ss_basic_auto_update_week', type:'select', style:'width:auto', options:option_rule_week, value:'1'},\n"
                 + prefix + "\t{ id:'ss_basic_auto_update_day', type:'select', style:'width:auto', options:option_rule_day, value:'1'},\n"
                 + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', style:'width:auto', options:option_ruleu, value:'4'},\n"
@@ -241,12 +241,12 @@ for path, block in targets:
     # 独立判断：旧版本可能只插入了 cron 块、没插 key 列表，不能因为 MARK 存在就跳过。
     if path.name == "ss_cron.sh":
         key_anchor = "for key in ss_basic_rule_update ss_basic_rule_update_time "
-        if "for key in ss_basic_auto_update " in s and "ss_basic_auto_update_min" in s:
+        if "for key in ss_basic_auto_update " in s and "ss_basic_auto_update_week" in s and "ss_basic_auto_update_day" in s:
             print("    ss_cron.sh: key list already patched")
         elif s.count(key_anchor) == 1:
             s = s.replace(
                 key_anchor,
-                for key in ss_basic_auto_update ss_basic_auto_update_time ss_basic_auto_update_min ss_basic_auto_update_week ss_basic_auto_update_day 
+                "for key in ss_basic_auto_update ss_basic_auto_update_time ss_basic_auto_update_min ss_basic_auto_update_week ss_basic_auto_update_day "
                 "ss_basic_rule_update ss_basic_rule_update_time ",
             )
             changed = True
@@ -267,7 +267,7 @@ if partial.exists():
         print("    ss_partial_apply.sh: already patched")
     else:
         partial_candidates = [
-            ("ss_basic_(rule_update(_", "ss_basic_(auto_update(_(time|min))?|rule_update(_"),
+            ("ss_basic_(rule_update(_", "ss_basic_(auto_update(_(time|min|week|day))?|rule_update(_"),
             (
                 "(rule_update(_time)?|node_update(_day|_hr)?",
                 "(rule_update(_time)?|auto_update(_(time|min|week|day))?|node_update(_day|_hr)?",
