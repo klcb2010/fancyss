@@ -69,15 +69,42 @@ if asp.exists():
                 + '\tvar _auel = document.getElementById("ss_basic_auto_update");\n'
                 + '\tif (_auel) {\n'
                 + '\t\tvar _aumode = String(_auel.value || "1");\n'
-                + '\t\tshowhide("ss_basic_auto_update_time", _aumode != "0");\n'
-                + '\t\tshowhide("ss_basic_auto_update_min", _aumode != "0");\n'
-                + '\t\tshowhide("ss_basic_auto_update_week", _aumode == "2");\n'
-                + '\t\tshowhide("ss_basic_auto_update_day", _aumode == "3");\n'
                 + '\t}\n',
             )
         else:
             ok = False
             warn("update_visibility anchor not found")
+
+        # 独立显隐函数：不依赖规则更新的预览/显隐逻辑。
+        vis_func = """function update_auto_update_visibility() {
+\tvar modeEl = E("ss_basic_auto_update");
+\tif (!modeEl) return;
+\tvar mode = String(modeEl.value || "1");
+\tshowhide("ss_basic_auto_update_week", mode === "2");
+\tshowhide("ss_basic_auto_update_day", mode === "3");
+\tshowhide("ss_basic_auto_update_time", mode !== "0");
+\tshowhide("ss_basic_auto_update_min", mode !== "0");
+}
+"""
+        if "function update_auto_update_visibility()" not in s:
+            vis_anchor = "function update_visibility() {"
+            if s.count(vis_anchor) == 1:
+                s = s.replace(vis_anchor, vis_func + vis_anchor, 1)
+            else:
+                ok = False
+                warn("update_visibility function anchor not found")
+
+        # 在统一显隐入口调用，并由插件周期下拉框直接触发。
+        s = s.replace(
+            "\tupdate_rule_schedule_visibility();\n",
+            "\tupdate_rule_schedule_visibility();\n\tupdate_auto_update_visibility();\n",
+            1,
+        )
+        s = s.replace(
+            "id:'ss_basic_auto_update', type:'select', func:'u',",
+            "id:'ss_basic_auto_update', type:'select', func:'onchange=\\"update_auto_update_visibility();\\"',",
+            1,
+        )
 
         # 1c) 保存逻辑
         anchor = "\tif (arg == 1) {\n"
