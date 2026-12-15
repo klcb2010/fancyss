@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.6.6.3（20261215）
+   - update	Fix rule preview removal patch boundary
+   - update	Remove redundant rule schedule preview from UI
+   - update	Fix generated cron block line breaks
+   - update	Include auto-update minute in cron settings
+   - update	Add minute selector to plugin auto-update schedule
+
 3.6.6.2（20261215）
    - update	Fix generated cron block line breaks
    - update	Include auto-update minute in cron settings
