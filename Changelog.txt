@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.7.5（20261215）
+   - update	Fix auto-update patch syntax and cron schedule override
+   - update	Make plugin schedule visibility independent and explicit
+   - update	Fix plugin schedule selector visibility callbacks
+
 3.6.7.4（20261215）
    - update	Make plugin schedule visibility independent and explicit
    - update	Fix plugin schedule selector visibility callbacks
