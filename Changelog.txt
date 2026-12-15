@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.7.10（20261215）
+   - update	Rename rule schedule label in UI
+   - update	Fix broken JavaScript escaping in auto-update UI patch
+   - update	Fix mod patch function boundary after auto-update injection
+
 3.6.7.9（20261215）
    - update	Fix broken JavaScript escaping in auto-update UI patch
    - update	Fix mod patch function boundary after auto-update injection
