@@ -77,20 +77,14 @@ if asp.exists():
 
         # 独立显隐函数：不依赖规则更新的预览/显隐逻辑。
         vis_func = """function update_auto_update_visibility() {
-\tvar modeEl = E("ss_basic_auto_update");
-\tif (!modeEl) return;
-\t// Bind after the settings tab has rendered; do not rely only on the table renderer's custom func attribute.
-\tif (!modeEl._autoUpdateVisibilityBound) {
-\t\tmodeEl.addEventListener("change", update_auto_update_visibility, false);
-\t\tmodeEl._autoUpdateVisibilityBound = true;
-\t}
-\tvar mode = String(modeEl.value || "1");
-\tshowhide("ss_basic_auto_update_week", mode === "2");
-\tshowhide("ss_basic_auto_update_day", mode === "3");
-\tshowhide("ss_basic_auto_update_time", mode !== "0");
-\tshowhide("ss_basic_auto_update_min", mode !== "0");
-}
-"""
+	var modeEl = E("ss_basic_auto_update");
+	if (!modeEl) return;
+	var mode = String(modeEl.value || "1");
+	showhide("ss_basic_auto_update_week", mode === "2");
+	showhide("ss_basic_auto_update_day", mode === "3");
+	showhide("ss_basic_auto_update_time", mode !== "0");
+	showhide("ss_basic_auto_update_min", mode !== "0");
+}"""
         if "function update_auto_update_visibility()" not in s:
             vis_anchor = "function update_visibility() {"
             if s.count(vis_anchor) == 1:
@@ -102,7 +96,9 @@ if asp.exists():
         # 在统一显隐入口调用，并由插件周期下拉框直接触发。
         s = s.replace(
             "\tupdate_rule_schedule_visibility();\n",
-            "\tupdate_rule_schedule_visibility();\n\tupdate_auto_update_visibility();\n",
+            "\tupdate_rule_schedule_visibility();\n"
+            + '\t$(document).off("change.autoUpdate", "#ss_basic_auto_update").on("change.autoUpdate", "#ss_basic_auto_update", update_auto_update_visibility);\n'
+            + "\tupdate_auto_update_visibility();\n",
             1,
         )
         s = s.replace(
@@ -112,7 +108,7 @@ if asp.exists():
         )
 
         # 设置页 tab 9 显示完成后再执行一次，确保控件已进入 DOM。
-        tab_anchor = "\\t\\tupdate_visibility();\\n\\t},\\n\\t10: function()"
+        tab_anchor = "\t\tupdate_visibility();\n\t},\n\t10: function()"
         if s.count(tab_anchor) == 1:
             s = s.replace(
                 tab_anchor,
