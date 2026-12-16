@@ -683,7 +683,6 @@ prepare_system() {
 	# Default enabled in UI: block QUIC to avoid HTTP/3 direct-connect bypassing TCP-only proxy.
 	set_default "ss_basic_block_quic" "1"
 	set_default "ss_basic_proxy_ipv6" "0"
-	set_default "ss_basic_node_ipv4_only" "0"
 	normalize_server_resolv_mode
 	
 	# 0. set skin, 不管是否能启动成功，都检测下皮肤是否正确，如果不对，则设置下皮肤
@@ -1157,17 +1156,14 @@ refresh_node_direct_domain_file() {
 }
 
 refresh_node_direct_dns() {
-	local airport_servers=""
-	# Refresh domain/policy targets first so smartdns_prepare_airport_servers sees the latest partition.
-	case "${ss_basic_enable}:${ss_basic_dns_plan}" in
-	1:1|1:2)
-		fss_require_base_dns || return 1
-		refresh_node_direct_domain_file || return 1
-		if [ "${ss_basic_dns_plan}" = "2" ] && [ "${AIRPORT_DNS_ACTIVE}" = "1" ]; then
-			airport_servers=$(smartdns_prepare_airport_servers) || return 1
-		fi
+	refresh_node_direct_domain_file || return 1
+	[ "${ss_basic_enable}" = "1" ] || return 0
+	case "${ss_basic_dns_plan}" in
+	1|2)
 		;;
-	*) refresh_node_direct_domain_file; return $? ;;
+	*)
+		return 0
+		;;
 	esac
 	stop_dns_process
 	restart_dnsmasq
@@ -1176,33 +1172,30 @@ refresh_node_direct_dns() {
 
 refresh_current_node_server_ip_runtime() {
 	local resolved_ip=""
-	local node_dns_family="-46"
-	[ "${ss_basic_node_ipv4_only}" = "1" ] && node_dns_family="-4"
 	[ -n "${ss_basic_server_orig}" ] || return 1
 	[ -n "$(is_domain "${ss_basic_server_orig}")" ] || return 1
 
 	if [ "${CURRENT_NODE_SERVER_RESOLVED_HOST}" = "${ss_basic_server_orig}" ] && [ -n "${CURRENT_NODE_SERVER_RESOLVED_IP}" ];then
 		__valid_ip46 "${CURRENT_NODE_SERVER_RESOLVED_IP}" >/dev/null 2>&1
-		local _cached_rc=$?
-		if [ "${_cached_rc}" = "0" ] || { [ "${_cached_rc}" = "1" ] && [ "${ss_basic_node_ipv4_only}" != "1" ]; }; then
+		if [ "$?" = "0" -o "$?" = "1" ];then
 			echo_date "节点服务器域名运行时解析复用缓存：${ss_basic_server_orig} -> ${CURRENT_NODE_SERVER_RESOLVED_IP}"
 			return 0
 		fi
 	fi
 
-	resolved_ip=$(run dnsclient ${node_dns_family} -p 53 -t 1 -i 0 @127.0.0.1 "${ss_basic_server_orig}" 2>/dev/null | head -n1)
-	__valid_ip46 "${resolved_ip}" >/dev/null 2>&1
-	local _rc=$?
-	if [ "${_rc}" != "0" ] && ! { [ "${_rc}" = "1" ] && [ "${ss_basic_node_ipv4_only}" != "1" ]; }; then
-		local direct_dns="${ISP_DNS1:-}"
-		[ -n "${direct_dns}" ] || direct_dns="223.5.5.5"
-		resolved_ip=$(run dnsclient ${node_dns_family} -t 1 -i 0 "@${direct_dns}" "${ss_basic_server_orig}" 2>/dev/null | head -n1)
+	# DNS 服务刚重启时可能尚未完成监听或上游初始化，不要只查询一次就判定失败。
+	local attempt=1
+	while [ "${attempt}" -le 3 ]
+	do
+		resolved_ip=$(run dnsclient -46 -p 53 -t 2 -i 1 @127.0.0.1 "${ss_basic_server_orig}" 2>/dev/null | head -n1)
 		__valid_ip46 "${resolved_ip}" >/dev/null 2>&1
-		_rc=$?
-		if [ "${_rc}" != "0" ] && ! { [ "${_rc}" = "1" ] && [ "${ss_basic_node_ipv4_only}" != "1" ]; }; then
-			resolved_ip=""
+		if [ "$?" = "0" -o "$?" = "1" ];then
+			break
 		fi
-	fi
+		resolved_ip=""
+		[ "${attempt}" -ge 3 ] || sleep 1
+		attempt=$((attempt + 1))
+	done
 	[ -n "${resolved_ip}" ] || return 1
 	record_current_node_server_ip "${resolved_ip}" || return 1
 	echo_date "节点服务器域名运行时解析成功：${ss_basic_server_orig} -> ${resolved_ip}"
@@ -1805,13 +1798,9 @@ smartdns_airport_dns_group_name() {
 	printf 'airport_dns_%s\n' "${airport_identity}"
 }
 
-# Emit the servers for one subscription only if it has a usable numeric endpoint.
-# SmartDNS falls back to its default group when an explicitly selected group is empty.
-smartdns_airport_servers_by_target() {
-	local target_id="$1"
-	local urls_file="$2"
-	local map_file="$3"
-	local group_name="$(smartdns_airport_group_name "${target_id}")"
+smartdns_append_airport_node_servers_by_identity() {
+	local outfile="$1"
+	local airport_identity="$2"
 	local sep="$(printf '\037')"
 	local proto raw addr port host host_ip
 	local group_name=""
@@ -1844,131 +1833,18 @@ smartdns_airport_servers_by_target() {
 			echo "server-quic ${raw} -group ${group_name} -exclude-default-group" >> "${outfile}"
 			;;
 		esac
-		line="${line} -group ${group_name} -exclude-default-group"
-		ip=""
-		if [ -n "${host_ip}" ] && [ "${proto}" = tls ];then
-			# tls://name@IP is an explicit bootstrap address.
-			line="server-tls ${host}:${port} -group ${group_name} -exclude-default-group"
-			ip="${host_ip}"
-		elif [ -n "${host}" ];then
-			ip="$(awk -v host="${host}" '$1 == host {print $2; exit}' "${map_file}")"
-		fi
-		if [ -n "${ip}" ];then
-			printf '%s -host-ip %s\n' "${line}" "${ip}"
-			ready=1
-		else
-			printf '%s\n' "${line}"
-			# An unresolved sibling can register later, alongside a ready server.
-			[ -n "${host}" ] || ready=1
-		fi
-	done <<-EOF
-	$(fss_airport_runtime_iter_dns_items_tsv_from_file "${urls_file}" 2>/dev/null)
-	EOF
-	[ "${ready}" = "1" ]
+	done
 }
-
-# Resolve upstream names with the same domestic servers (including TCP/DoT)
-# before publishing the main listener. Never use the router's default resolver.
-smartdns_prepare_airport_servers() (
-	local targets=""
-	targets="$(fss_airport_runtime_iter_targets_tsv 2>/dev/null)" || return 0
-	[ -n "${targets}" ] || return 0
-	bootstrap_dir="/tmp/fss_airport_bootstrap.$$.${RANDOM:-0}"
-	bootstrap_pid=""
-	local bind_port="" name="" ip="" tries=0
-	local target_id="" airport_identity="" airport_label="" airport_plan="" domain_file="" urls_file=""
-	umask 077
-	mkdir "${bootstrap_dir}" || return 1
-	trap '[ -z "${bootstrap_pid}" ] || { kill "${bootstrap_pid}" 2>/dev/null; wait "${bootstrap_pid}" 2>/dev/null; }; rm -rf "${bootstrap_dir}"' EXIT
-	trap 'exit 1' HUP INT TERM
-	: > "${bootstrap_dir}/map"
-	fss_airport_runtime_iter_current_dns_items_tsv | awk -F "$(printf '\037')" '$5 != "" && $6 == "" {print $5}' | sort -u > "${bootstrap_dir}/names"
-	if [ -s "${bootstrap_dir}/names" ];then
-		bind_port="$(get_rand_port)"
-		[ -n "${bind_port}" ] || return 1
-		cat > "${bootstrap_dir}/smartdns.conf" <<-EOF
-			bind 127.0.0.1:${bind_port}
-			speed-check-mode none
-			dualstack-ip-selection no
-			cache-size 0
-			cache-persist no
-			blacklist-ip 10.0.0.0/8
-			ca-file /etc/ssl/certs/ca-certificates.crt
-			log-file ${bootstrap_dir}/smartdns.log
-			log-level error
-		EOF
-		smartdns_append_group_servers "${bootstrap_dir}/smartdns.conf" 1 chn chn_group >&2
-		# A hostname-only domestic group would itself need the system resolver.
-		local anchor=0 server arg
-		while read -r server arg extras; do
-			case "${server}" in
-			server|server-tcp)
-				case "${arg}" in
-				\[*\]:*) arg="${arg%]:*}"; arg="${arg#\[}" ;;
-				*:*:*) : ;;
-				*) arg="${arg%:*}" ;;
-				esac ;;
-			server-tls) arg="${extras##* -host-ip }"; arg="${arg%% *}" ;;
-			*) continue ;;
-			esac
-			if fss_dns_is_ip_literal "${arg}";then anchor=1; break; fi
-		done < "${bootstrap_dir}/smartdns.conf"
-		if [ "${anchor}" != "1" ];then
-			echo_date "专属 DNS 引导需要国内 DNS 组至少有一个 IP 上游或指定 IP 的 DoT 上游。" >&2
-			return 1
-		fi
-		smartdns -f -p - -c "${bootstrap_dir}/smartdns.conf" > /dev/null 2>&1 &
-		bootstrap_pid=$!
-		until fss_listener_owners udp4 "$bind_port" "$bootstrap_pid" local4 >/dev/null; do
-			kill -0 "${bootstrap_pid}" 2>/dev/null && [ "${tries}" -lt 30 ] || return 1
-			usleep 100000
-			tries=$((tries + 1))
-		done
-		while IFS= read -r name; do
-			[ -n "${name}" ] || continue
-			# One configured upstream stays one SmartDNS server, including on dual stack.
-			ip="$(dnsclient -46 -q -p "${bind_port}" -t 1 -i 2 @127.0.0.1 "${name}" 2>/dev/null | head -n1)"
-			fss_dns_is_ip_literal "${ip}" || continue
-			printf '%s %s\n' "${name}" "${ip}" >> "${bootstrap_dir}/map"
-		done < "${bootstrap_dir}/names"
-		kill -0 "${bootstrap_pid}" 2>/dev/null || return 1
-	fi
-	while IFS="$(printf '\037')" read -r target_id airport_identity airport_label airport_plan domain_file urls_file; do
-		[ -n "${target_id}" ] && [ -s "${urls_file}" ] || continue
-		smartdns_airport_servers_by_target "${target_id}" "${urls_file}" "${bootstrap_dir}/map" || {
-			echo_date "机场【${airport_label:-${airport_identity}}】的专属 DNS（${target_id}）暂无可用引导地址。" >&2
-			return 1
-		}
-	done <<-EOF
-	${targets}
-	EOF
-)
 
 smartdns_append_ipv6_policy() {
 	local outfile="$1"
 	local mode="$2"
 	local has_node_direct="0"
-	local node_v6_act="-6"
 	local airport_identity=""
 	local airport_dns_group=""
 	local airport_dns_file=""
-	local target_id="" _aid="" _albl="" _apln="" airport_domain_file="" _turls="" airport_group=""
 	[ -s /tmp/ss_node_domains.txt ] && has_node_direct="1"
-	[ "${ss_basic_node_ipv4_only}" = "1" ] && node_v6_act="#6"
-	smartdns_append_node_and_airport_ipv6_lines() {
-		if [ "${has_node_direct}" = "1" ];then
-			echo "address /domain-set:node_direct/${node_v6_act}" >> "${outfile}"
-		fi
-		if [ "${ss_basic_node_ipv4_only}" = "1" ];then
-			while IFS="$(printf '\037')" read -r target_id _aid _albl _apln airport_domain_file _turls
-			do
-				[ -n "${target_id}" ] && [ -s "${airport_domain_file}" ] || continue
-				airport_group="$(smartdns_airport_group_name "${target_id}" 2>/dev/null)" || continue
-				echo "address /domain-set:${airport_group}/#6" >> "${outfile}"
-			done <<-EOF
-$(fss_airport_runtime_iter_targets_tsv 2>/dev/null)
-			EOF
-		fi
+	smartdns_append_airport_dns_ipv6_lines() {
 		while IFS="$(printf '\037')" read -r airport_identity _airport_label _airport_plan
 		do
 			[ -n "${airport_identity}" ] || continue
@@ -1983,7 +1859,10 @@ $(fss_airport_special_iter_active_tsv 2>/dev/null)
 		cat >> "${outfile}" <<-'EOF'
 force-AAAA-SOA no
 EOF
-		smartdns_append_node_and_airport_ipv6_lines
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
 		return
 	fi
 	case "${mode}" in
@@ -1994,7 +1873,10 @@ address /domain-set:gfwlist/#6
 address /domain-set:black_list/#6
 address /domain-set:rotlist/#6
 EOF
-		smartdns_append_node_and_airport_ipv6_lines
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
 		;;
 	2|3)
 		cat >> "${outfile}" <<-'EOF'
@@ -2002,277 +1884,31 @@ force-AAAA-SOA yes
 address /domain-set:chnlist/-6
 address /domain-set:white_list/-6
 EOF
-		smartdns_append_node_and_airport_ipv6_lines
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
 		;;
 	5)
 		cat >> "${outfile}" <<-'EOF'
 force-AAAA-SOA yes
 address /domain-set:white_list/-6
 EOF
-		smartdns_append_node_and_airport_ipv6_lines
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
 		;;
 	*)
 		cat >> "${outfile}" <<-'EOF'
 force-AAAA-SOA no
 EOF
-		smartdns_append_node_and_airport_ipv6_lines
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
 		;;
 	esac
-}
-
-smartdns_load_cache_cfg() {
-	local mode="${1:-1}"
-	local raw_b64="" decoded="" vals=""
-	SMRT_CACHE_ENABLE=1
-	SMRT_CACHE_SIZE=4096
-	SMRT_CACHE_TTL_MIN=0
-	SMRT_CACHE_TTL_MAX=600
-	SMRT_CACHE_TTL_REPLY_MAX=60
-	SMRT_CACHE_PREFETCH=1
-	if [ "${mode}" = "3" ]; then
-		SMRT_CACHE_SERVE_EXPIRED=0
-	else
-		SMRT_CACHE_SERVE_EXPIRED=1
-	fi
-	SMRT_CACHE_SERVE_EXPIRED_TTL=3600
-	SMRT_CACHE_SERVE_EXPIRED_REPLY_TTL=3
-	SMRT_CACHE_PERSIST=0
-	SMRT_CACHE_CHECKPOINT=3600
-
-	raw_b64="$(dbus get ss_basic_smrt_cache_cfg 2>/dev/null)"
-	[ -n "${raw_b64}" ] || return 0
-	decoded="$(printf '%s' "${raw_b64}" | base64 -d 2>/dev/null || true)"
-	[ -n "${decoded}" ] || return 0
-	vals="$(printf '%s' "${decoded}" | jq -r '
-		def clamp($v; $lo; $hi; $def):
-			if ($v | type) == "number" then
-				($v | floor) | if . < $lo then $lo elif . > $hi then $hi else . end
-			elif ($v | type) == "string" and ($v | test("^[0-9]+$")) then
-				($v | tonumber | floor) | if . < $lo then $lo elif . > $hi then $hi else . end
-			elif ($v | type) == "boolean" then
-				if $v then 1 else 0 end
-			else $def end;
-		[
-			clamp(.enable; 0; 1; 1),
-			clamp(.size; 0; 65536; 4096),
-			clamp(.ttl_min; 0; 86400; 0),
-			clamp(.ttl_max; 0; 604800; 600),
-			clamp(.ttl_reply_max; 0; 86400; 60),
-			clamp(.prefetch; 0; 1; 1),
-			(if has("serve_expired") then clamp(.serve_expired; 0; 1; 1) else -1 end),
-			clamp(.serve_expired_ttl; 0; 604800; 3600),
-			clamp(.serve_expired_reply_ttl; 0; 3600; 3),
-			clamp(.persist; 0; 1; 0),
-			clamp(.checkpoint; 60; 86400; 3600)
-		] | map(tostring) | join(" ")
-	' 2>/dev/null || true)"
-	[ -n "${vals}" ] || return 0
-	local _se=""
-	read -r SMRT_CACHE_ENABLE SMRT_CACHE_SIZE SMRT_CACHE_TTL_MIN SMRT_CACHE_TTL_MAX \
-		SMRT_CACHE_TTL_REPLY_MAX SMRT_CACHE_PREFETCH _se \
-		SMRT_CACHE_SERVE_EXPIRED_TTL SMRT_CACHE_SERVE_EXPIRED_REPLY_TTL \
-		SMRT_CACHE_PERSIST SMRT_CACHE_CHECKPOINT <<-EOF
-		${vals}
-	EOF
-	if [ "${_se}" = "0" ] || [ "${_se}" = "1" ]; then
-		SMRT_CACHE_SERVE_EXPIRED="${_se}"
-	fi
-	if [ "${SMRT_CACHE_TTL_MAX}" -gt 0 ] && [ "${SMRT_CACHE_TTL_MIN}" -gt "${SMRT_CACHE_TTL_MAX}" ]; then
-		SMRT_CACHE_TTL_MIN="${SMRT_CACHE_TTL_MAX}"
-	fi
-}
-
-smartdns_write_nocache_domains() {
-	local outfile="${1:-/tmp/smartdns_nocache.txt}"
-	local raw_b64="" cfg_b64=""
-	: > "${outfile}"
-	raw_b64="$(dbus get ss_basic_smrt_nocache 2>/dev/null)"
-	cfg_b64="$(dbus get ss_basic_smrt_cache_cfg 2>/dev/null)"
-	if [ -z "${raw_b64}" ] && [ -z "${cfg_b64}" ]; then
-		echo "asuscomm.com" > "${outfile}"
-		return 0
-	fi
-	[ -n "${raw_b64}" ] || return 0
-	printf '%s' "${raw_b64}" | base64 -d 2>/dev/null | awk '
-		{
-			sub(/\r$/, "")
-			sub(/#.*/, "")
-			gsub(/^[ \t]+|[ \t]+$/, "")
-			if ($0 == "") next
-			gsub(/^\*\./, "")
-			gsub(/^\./, "")
-			gsub(/\.$/, "")
-			d = tolower($0)
-			if (d ~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/ && !(d in seen)) {
-				seen[d] = 1
-				print d
-			}
-		}
-	' > "${outfile}"
-}
-
-smartdns_write_chnlist_noipset_domains() {
-	local outfile="${1:-/tmp/smartdns_chnlist_noipset.txt}"
-	local shunt_proxy_file="$2"
-	local tmpfile="${outfile}.$$"
-	local tld_regex=""
-	: > "${tmpfile}"
-	if [ ! -s /tmp/chnlist.txt ]; then
-		mv -f "${tmpfile}" "${outfile}" 2>/dev/null || rm -f "${tmpfile}"
-		return 0
-	fi
-	# Prevent chnlist subdomains (e.g. dl.google.com, fonts.googleapis.com, connectivitycheck.gstatic.com)
-	# from inheriting parent proxy ipset rules (gfwlist/black_list/rotlist/shunt_proxy) in SmartDNS,
-	# without setting DOMAIN_FLAG_IPSET_*_IGN on domains that also have explicit ipset rules.
-	tld_regex=$({
-		[ -s /tmp/gfwlist.txt ] && cat /tmp/gfwlist.txt
-		[ -s /tmp/black_list.txt ] && cat /tmp/black_list.txt
-		[ -s /tmp/rotlist.txt ] && cat /tmp/rotlist.txt
-		[ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ] && cat "${shunt_proxy_file}"
-	} | awk 'NF && index($0, ".") == 0 { d = tolower($0); if (d ~ /^[a-z0-9-]+$/ && !(d in seen)) { seen[d] = 1; printf "%s%s", (n++ ? "|" : ""), d } }')
-	{
-		echo "__SEC_P__"
-		[ -s /tmp/gfwlist.txt ] && cat /tmp/gfwlist.txt
-		[ -s /tmp/black_list.txt ] && cat /tmp/black_list.txt
-		[ -s /tmp/rotlist.txt ] && cat /tmp/rotlist.txt
-		[ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ] && cat "${shunt_proxy_file}"
-		echo "__SEC_W__"
-		[ -s /tmp/white_list.txt ] && cat /tmp/white_list.txt
-		echo "__SEC_C__"
-		grep '\..*\.' /tmp/chnlist.txt 2>/dev/null || true
-		[ -n "${tld_regex}" ] && grep -E "\.(${tld_regex})$" /tmp/chnlist.txt 2>/dev/null || true
-	} | awk '
-		$0 == "__SEC_P__" { sec = 1; next }
-		$0 == "__SEC_W__" { sec = 2; next }
-		$0 == "__SEC_C__" { sec = 3; next }
-		{
-			d = tolower($0)
-			if (d == "") next
-			if (sec == 1) {
-				p[d] = 1
-				o[d] = 1
-				pos = index(d, ".")
-				while (pos > 0) {
-					d = substr(d, pos + 1)
-					anc_o[d] = 1
-					pos = index(d, ".")
-				}
-				next
-			}
-			if (sec == 2) {
-				o[d] = 1
-				pos = index(d, ".")
-				while (pos > 0) {
-					d = substr(d, pos + 1)
-					anc_o[d] = 1
-					pos = index(d, ".")
-				}
-				next
-			}
-			if (sec == 3) {
-				if ((d in seen) || (d in o) || (d in anc_o)) next
-				orig = d
-				pos = index(d, ".")
-				while (pos > 0) {
-					d = substr(d, pos + 1)
-					if (d in p) {
-						seen[orig] = 1
-						print orig
-						break
-					}
-					pos = index(d, ".")
-				}
-			}
-		}
-	' > "${tmpfile}"
-	mv -f "${tmpfile}" "${outfile}" 2>/dev/null || rm -f "${tmpfile}"
-}
-
-generate_runtime_hosts_file() {
-	local outfile="${1:-/tmp/etc/fss_hosts}"
-	local tmpfile="${outfile}.$$"
-	local seen_files="" f="" real_f="" dnsmasq_conf="" fsize=0
-
-	[ -r /etc/dnsmasq.conf ] && dnsmasq_conf="/etc/dnsmasq.conf"
-	[ -z "${dnsmasq_conf}" ] && [ -r /tmp/etc/dnsmasq.conf ] && dnsmasq_conf="/tmp/etc/dnsmasq.conf"
-
-	{
-		# 1. Primary Asus/Merlin hosts files (/etc -> /tmp/etc on Asuswrt)
-		for f in /etc/hosts /tmp/etc/hosts /etc/hosts.dnsmasq /tmp/etc/hosts.dnsmasq; do
-			[ -r "${f}" ] && [ -s "${f}" ] || continue
-			real_f="$(readlink -f "${f}" 2>/dev/null || echo "${f}")"
-			[ -n "${real_f}" ] || real_f="${f}"
-			case "${seen_files}" in
-			*"|${real_f}|"*) continue ;;
-			esac
-			seen_files="${seen_files}|${real_f}|"
-			cat "${f}" 2>/dev/null
-			echo ""
-		done
-
-		# 2. Extra addn-hosts files declared in /etc/dnsmasq.conf (skip oversized adblock lists > 256KB)
-		if [ -n "${dnsmasq_conf}" ]; then
-			while IFS= read -r f; do
-				[ -n "${f}" ] && [ -r "${f}" ] && [ -s "${f}" ] || continue
-				real_f="$(readlink -f "${f}" 2>/dev/null || echo "${f}")"
-				[ -n "${real_f}" ] || real_f="${f}"
-				case "${seen_files}" in
-				*"|${real_f}|"*) continue ;;
-				esac
-				fsize="$(wc -c < "${real_f}" 2>/dev/null | awk '{print $1}')"
-				[ -n "${fsize}" ] && [ "${fsize}" -gt 262144 ] 2>/dev/null && continue
-				seen_files="${seen_files}|${real_f}|"
-				cat "${real_f}" 2>/dev/null
-				echo ""
-			done <<-EOF
-$(tr -d '\r' < "${dnsmasq_conf}" 2>/dev/null | awk -F '=' '/^[ \t]*addn-hosts=/ { sub(/[ \t]*#.*$/, "", $2); sub(/^[ \t]+/, "", $2); sub(/[ \t]+$/, "", $2); if ($2 != "") print $2 }')
-			EOF
-
-			# 3. Single-IP address=/domain[/domain2...]/ip entries in /etc/dnsmasq.conf (e.g. findasus.local)
-			tr -d '\r' < "${dnsmasq_conf}" 2>/dev/null | awk '
-				/^[ \t]*address=\// {
-					line = $0
-					sub(/^[ \t]*address=\//, "", line)
-					sub(/[ \t]*#.*$/, "", line)
-					n = split(line, parts, "/")
-					if (n < 2) next
-					ip = parts[n]
-					gsub(/^[ \t]+|[ \t]+$/, "", ip)
-					if (ip == "" || ip == "#" || ip == "0.0.0.0" || ip == "::") next
-					if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || (index(ip, ":") > 0 && ip ~ /^[0-9a-fA-F:]+$/)) {
-						for (i = 1; i < n; i++) {
-							dom = parts[i]
-							gsub(/^[ \t]+|[ \t]+$/, "", dom)
-							sub(/^\.+/, "", dom)
-							sub(/\.+$/, "", dom)
-							if (dom != "") print ip, dom
-						}
-					}
-				}
-			'
-		fi
-	} | tr -d '\r' | awk '
-		{
-			sub(/#.*$/, "")
-			if (NF < 2) next
-			ip = $1
-			if (!(ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || (index(ip, ":") > 0 && ip ~ /^[0-9a-fA-F:]+$/))) next
-			if (ip == "0.0.0.0" || ip == "::") next
-			out = ""
-			for (i = 2; i <= NF; i++) {
-				h = $i
-				sub(/\.+$/, "", h)
-				if (h == "") continue
-				key = ip " " tolower(h)
-				if (!(key in seen)) {
-					seen[key] = 1
-					out = (out == "" ? h : out " " h)
-				}
-			}
-			if (out != "") print ip, out
-		}
-	' > "${tmpfile}"
-	mv -f "${tmpfile}" "${outfile}" 2>/dev/null || rm -f "${tmpfile}"
 }
 
 smartdns_generate_runtime_conf() {
@@ -2288,14 +1924,10 @@ smartdns_generate_runtime_conf() {
 	local airport_dns_file=""
 	[ "${ss_basic_dns_serverx}" = "1" ] && listen_port="53"
 	: > "${outfile}"
-	generate_runtime_hosts_file /tmp/etc/fss_hosts
 	[ "${mode}" = "3" ] && generate_smartdns_whitelist_file /tmp/whitelist_ip.txt
 	cat > "${outfile}" <<-EOF
 # Auto-generated by fancyss.
 bind [::]:${listen_port}
-EOF
-	[ -s /tmp/etc/fss_hosts ] && echo "hosts-file /tmp/etc/fss_hosts" >> "${outfile}"
-	cat >> "${outfile}" <<-EOF
 
 domain-set -name chnlist -file /tmp/chnlist.txt
 domain-set -name gfwlist -file /tmp/gfwlist.txt
@@ -2306,20 +1938,14 @@ EOF
 	while IFS="$(printf '\037')" read -r airport_identity airport_label airport_plan
 	do
 		[ -n "${airport_identity}" ] || continue
+		airport_group="$(smartdns_airport_group_name "${airport_identity}" 2>/dev/null)" || continue
 		airport_dns_group="$(smartdns_airport_dns_group_name "${airport_identity}" 2>/dev/null)" || continue
+		airport_domain_file="$(fss_airport_special_runtime_domain_file "${airport_identity}" 2>/dev/null)" || continue
 		airport_dns_file="$(fss_airport_special_runtime_dns_file "${airport_identity}" 2>/dev/null)" || continue
 		[ -s "${airport_dns_file}" ] && echo "domain-set -name ${airport_dns_group} -file ${airport_dns_file}" >> "${outfile}"
+		[ -s "${airport_domain_file}" ] && echo "domain-set -name ${airport_group} -file ${airport_domain_file}" >> "${outfile}"
 	done <<-EOF
 $(fss_airport_special_iter_active_tsv 2>/dev/null)
-	EOF
-	local target_id="" target_urls_file=""
-	while IFS="$(printf '\037')" read -r target_id airport_identity airport_label airport_plan airport_domain_file target_urls_file
-	do
-		[ -n "${target_id}" ] && [ -s "${airport_domain_file}" ] || continue
-		airport_group="$(smartdns_airport_group_name "${target_id}" 2>/dev/null)" || continue
-		echo "domain-set -name ${airport_group} -file ${airport_domain_file}" >> "${outfile}"
-	done <<-EOF
-$(fss_airport_runtime_iter_targets_tsv 2>/dev/null)
 	EOF
 	[ -s /tmp/ss_node_domains.txt ] && echo "domain-set -name node_direct -file /tmp/ss_node_domains.txt" >> "${outfile}"
 	[ "${ss_basic_block_resov}" = "1" ] && echo "domain-set -name block_list -file /tmp/block_list.txt" >> "${outfile}"
@@ -2339,22 +1965,17 @@ $(fss_airport_runtime_iter_targets_tsv 2>/dev/null)
 	while IFS="$(printf '\037')" read -r airport_identity airport_label airport_plan
 	do
 		[ -n "${airport_identity}" ] || continue
+		airport_group="$(smartdns_airport_group_name "${airport_identity}" 2>/dev/null)" || continue
 		airport_dns_group="$(smartdns_airport_dns_group_name "${airport_identity}" 2>/dev/null)" || continue
+		airport_domain_file="$(fss_airport_special_runtime_domain_file "${airport_identity}" 2>/dev/null)" || continue
 		airport_dns_file="$(fss_airport_special_runtime_dns_file "${airport_identity}" 2>/dev/null)" || continue
-		[ -s "${airport_dns_file}" ] && echo "domain-rules /domain-set:${airport_dns_group}/ -p #4:ignlist,#6:ignlist6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n ${direct_chn_group}" >> "${outfile}"
+		[ -s "${airport_dns_file}" ] && echo "domain-rules /domain-set:${airport_dns_group}/ -p #4:chnlist,#6:chnlist6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn" >> "${outfile}"
+		[ -s "${airport_domain_file}" ] && echo "domain-rules /domain-set:${airport_group}/ -c none -n ${airport_group}" >> "${outfile}"
 	done <<-EOF
 $(fss_airport_special_iter_active_tsv 2>/dev/null)
 	EOF
-	while IFS="$(printf '\037')" read -r target_id airport_identity airport_label airport_plan airport_domain_file target_urls_file
-	do
-		[ -n "${target_id}" ] && [ -s "${airport_domain_file}" ] || continue
-		airport_group="$(smartdns_airport_group_name "${target_id}" 2>/dev/null)" || continue
-		echo "domain-rules /domain-set:${airport_group}/ -p #4:ignlist,#6:ignlist6 -c none -n ${airport_group}" >> "${outfile}"
-	done <<-EOF
-$(fss_airport_runtime_iter_targets_tsv 2>/dev/null)
-	EOF
-	[ -s /tmp/ss_node_domains.txt ] && echo "domain-rules /domain-set:node_direct/ -p #4:ignlist,#6:ignlist6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n ${direct_chn_group}" >> "${outfile}"
-	cat >> "${outfile}" <<-EOF
+	[ -s /tmp/ss_node_domains.txt ] && echo "domain-rules /domain-set:node_direct/ -p #4:chnlist,#6:chnlist6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn" >> "${outfile}"
+	cat >> "${outfile}" <<-'EOF'
 
 domain-rules /domain-set:chnlist/ -p #4:chnlist,#6:chnlist6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn
 domain-rules /domain-set:white_list/ -p #4:white_list,#6:white_list6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn
@@ -3022,247 +2643,8 @@ start_chinadns_ng(){
 	cat >>"/tmp/chinadns_ng.conf" <<-EOF
 		# 当前节点服务器域名直连解析
 	EOF
-chinadns_resolve_airport_host_ip() {
-	local host="$1"
-	local dns_srv=""
-	local resolved=""
-	[ -n "${host}" ] || return 1
-	for dns_srv in "${ISP_DNS1:-}" "223.5.5.5" "119.29.29.29"; do
-		[ -n "${dns_srv}" ] || continue
-		resolved="$(run dnsclient -4 -t 2 -i 0 "@${dns_srv}" "${host}" 2>/dev/null | head -n1)"
-		if fss_dns_is_ip_literal "${resolved}" 2>/dev/null; then
-			printf '%s\n' "${resolved}"
-			return 0
-		fi
-	done
-	return 1
-}
-
-chinadns_append_airport_groups() {
-	local outfile="$1"
-	local cdns_line="$2"
-	local targets=""
-	local sep="$(printf '\037')"
-	local idx=0
-	local target_count=0
-	local sidecar_port=7914
-	local target_id="" airport_identity="" airport_label="" airport_plan=""
-	local airport_domain_file="" urls_file=""
-
-	[ "${AIRPORT_DNS_ACTIVE}" = "1" ] || return 0
-	targets="$(fss_airport_runtime_iter_targets_tsv 2>/dev/null)" || return 0
-	[ -n "${targets}" ] || return 0
-	rm -f /tmp/smartdns_airport_sidecar_*.conf >/dev/null 2>&1
-	local _stale_sc_pids=""
-	_stale_sc_pids="$(ps w 2>/dev/null | awk '/[s]martdns.*smartdns_airport_sidecar_/{print $1}')"
-	[ -n "${_stale_sc_pids}" ] && kill ${_stale_sc_pids} >/dev/null 2>&1 || true
-
-	target_count="$(printf '%s\n' "${targets}" | sed '/^[[:space:]]*$/d' | wc -l | tr -d ' ')"
-
-	# ChinaDNS-NG supports up to 20 custom groups (node/white/black/router/null use up to 5).
-	# Up to 12 airport/policy strategy groups run natively in ChinaDNS-NG; above 12, consolidate into one lightweight smartdns sidecar.
-	if [ "${target_count}" -gt 12 ]; then
-		local sidecar_file="/tmp/smartdns_airport_sidecar_all.conf"
-		cat > "${sidecar_file}" <<-EOF
-			bind 127.0.0.1:${sidecar_port}
-			cache-size 256
-			prefetch-domain no
-			speed-check-mode none
-			ca-file /etc/ssl/certs/ca-certificates.crt
-		EOF
-		[ "${ss_basic_node_ipv4_only}" = "1" ] && echo "force-AAAA-SOA yes" >> "${sidecar_file}"
-		local proto="" raw="" addr="" port="" host="" host_ip="" target_ip="" grp=""
-		while IFS="${sep}" read -r target_id airport_identity airport_label airport_plan airport_domain_file urls_file
-		do
-			[ -n "${target_id}" ] && [ -s "${airport_domain_file}" ] && [ -s "${urls_file}" ] || continue
-			grp="$(smartdns_airport_group_name "${target_id}" 2>/dev/null)" || continue
-			printf 'domain-set -name %s -file %s\n' "${grp}" "${airport_domain_file}" >> "${sidecar_file}"
-			printf 'domain-rules /domain-set:%s/ -c none -n %s\n' "${grp}" "${grp}" >> "${sidecar_file}"
-			while IFS="${sep}" read -r proto raw addr port host host_ip
-			do
-				[ -n "${proto}" ] || continue
-				target_ip=""
-				if [ -n "${host_ip}" ]; then
-					target_ip="${host_ip}"
-				elif [ -n "${host}" ]; then
-					target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
-				fi
-				case "${proto}" in
-				https)
-					if [ -n "${target_ip}" ]; then
-						printf 'server-https %s -group %s -exclude-default-group -host-ip %s\n' "${raw}" "${grp}" "${target_ip}" >> "${sidecar_file}"
-					else
-						printf 'server-https %s -group %s -exclude-default-group\n' "${raw}" "${grp}" >> "${sidecar_file}"
-					fi
-					;;
-				tls)
-					if [ -n "${target_ip}" ] && [ -n "${host}" ]; then
-						printf 'server-tls %s:%s -group %s -exclude-default-group -host-ip %s\n' "${host}" "${port}" "${grp}" "${target_ip}" >> "${sidecar_file}"
-					else
-						printf 'server-tls %s -group %s -exclude-default-group\n' "${raw#tls://}" "${grp}" >> "${sidecar_file}"
-					fi
-					;;
-				quic)
-					if [ -n "${target_ip}" ]; then
-						printf 'server-quic %s -group %s -exclude-default-group -host-ip %s\n' "${raw}" "${grp}" "${target_ip}" >> "${sidecar_file}"
-					else
-						printf 'server-quic %s -group %s -exclude-default-group\n' "${raw}" "${grp}" >> "${sidecar_file}"
-					fi
-					;;
-				tcp)
-					[ -n "${addr}" ] && printf 'server-tcp %s -group %s -exclude-default-group\n' "$(smartdns_format_addr "${addr}" "${port}")" "${grp}" >> "${sidecar_file}"
-					;;
-				udp)
-					[ -n "${addr}" ] && printf 'server %s -group %s -exclude-default-group\n' "$(smartdns_format_addr "${addr}" "${port}")" "${grp}" >> "${sidecar_file}"
-					;;
-				esac
-			done <<-EOF
-			$(fss_airport_runtime_iter_dns_items_tsv_from_file "${urls_file}" 2>/dev/null)
-			EOF
-		done <<-EOF
-		${targets}
-		EOF
-		if [ -s "${FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE}" ]; then
-			echo_date "ℹ️检测到 ${target_count} 组机场/域名专属 DNS 策略，启动统一旁路 smartdns（127.0.0.1:${sidecar_port}）以避免超过 chinadns-ng 自定义组上限。"
-			run_bg smartdns -f -p - -c "${sidecar_file}"
-			cat >> "${outfile}" <<-EOF
-				# 机场及域名策略专属节点域名（统一旁路 smartdns）
-				group airport_1
-				group-dnl ${FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE}
-				group-upstream udp://127.0.0.1#${sidecar_port}
-				group-ipset ignlist,ignlist6
-
-			EOF
-		fi
-		return 0
-	fi
-
-	while IFS="${sep}" read -r target_id airport_identity airport_label airport_plan airport_domain_file urls_file
-	do
-		[ -n "${target_id}" ] && [ -s "${airport_domain_file}" ] && [ -s "${urls_file}" ] || continue
-		idx=$((idx + 1))
-
-		local native_list=""
-		local sidecar_file="/tmp/smartdns_airport_sidecar_${idx}.conf"
-		local sidecar_has=0
-		local proto="" raw="" addr="" port="" host="" host_ip=""
-		local target_ip="" entry="" req_path="" no_scheme=""
-
-		while IFS="${sep}" read -r proto raw addr port host host_ip
-		do
-			[ -n "${proto}" ] || continue
-			entry=""
-			case "${proto}" in
-			https)
-				no_scheme="${raw#*://}"
-				case "${no_scheme}" in
-				*/*) req_path="/${no_scheme#*/}" ;;
-				*) req_path="/dns-query" ;;
-				esac
-				if [ -n "${host}" ]; then
-					target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
-					[ -n "${target_ip}" ] && entry="https://${host}@${target_ip}#${port}${req_path}"
-				elif [ -n "${addr}" ]; then
-					entry="https://${addr}#${port}${req_path}"
-				fi
-				;;
-			tls)
-				if [ -n "${host_ip}" ] && [ -n "${host}" ]; then
-					entry="tls://${host}@${host_ip}#${port}"
-				elif [ -n "${host}" ]; then
-					target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
-					[ -n "${target_ip}" ] && entry="tls://${host}@${target_ip}#${port}"
-				elif [ -n "${addr}" ]; then
-					entry="tls://${addr}#${port}"
-				fi
-				;;
-			tcp|udp)
-				if [ -n "${addr}" ]; then
-					entry="${proto}://${addr}#${port}"
-				fi
-				;;
-			quic)
-				if [ "${sidecar_has}" = "0" ]; then
-					cat > "${sidecar_file}" <<-EOF
-						bind 127.0.0.1:${sidecar_port}
-						cache-size 256
-						prefetch-domain no
-						speed-check-mode none
-					EOF
-					[ "${ss_basic_node_ipv4_only}" = "1" ] && echo "force-AAAA-SOA yes" >> "${sidecar_file}"
-					sidecar_has=1
-				fi
-				target_ip=""
-				[ -n "${host}" ] && target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
-				if [ -n "${target_ip}" ]; then
-					printf 'server-quic %s -host-ip %s\n' "${raw}" "${target_ip}" >> "${sidecar_file}"
-				else
-					printf 'server-quic %s\n' "${raw}" >> "${sidecar_file}"
-				fi
-				;;
-			esac
-			if [ -n "${entry}" ]; then
-				if [ -n "${native_list}" ]; then
-					native_list="${native_list},${entry}"
-				else
-					native_list="${entry}"
-				fi
-			fi
-		done <<-EOF
-		$(fss_airport_runtime_iter_dns_items_tsv_from_file "${urls_file}" 2>/dev/null)
-		EOF
-
-		if [ -n "${native_list}" ]; then
-			rm -f "${sidecar_file}" >/dev/null 2>&1
-			echo_date "ℹ️机场【${airport_label:-${airport_identity}}】（${target_id}）专属 DNS 由 chinadns-ng 原生接管，无需启动 smartdns。"
-			cat >> "${outfile}" <<-EOF
-				# 机场【${airport_label:-${airport_identity}}】（${target_id}）专属节点域名（chinadns-ng 原生）
-				group airport_${idx}
-				group-dnl ${airport_domain_file}
-				group-upstream ${native_list}
-				group-ipset ignlist,ignlist6
-
-			EOF
-		elif [ "${sidecar_has}" = "1" ] && [ -s "${sidecar_file}" ]; then
-			echo_date "ℹ️机场【${airport_label:-${airport_identity}}】（${target_id}）专属 DNS 暂无法由 chinadns-ng 原生覆盖，启动极简旁路 smartdns（127.0.0.1:${sidecar_port}）。"
-			run_bg smartdns -f -p - -c "${sidecar_file}"
-			cat >> "${outfile}" <<-EOF
-				# 机场【${airport_label:-${airport_identity}}】（${target_id}）专属节点域名（极简旁路 smartdns）
-				group airport_${idx}
-				group-dnl ${airport_domain_file}
-				group-upstream udp://127.0.0.1#${sidecar_port}
-				group-ipset ignlist,ignlist6
-
-			EOF
-			sidecar_port=$((sidecar_port + 1))
-		fi
-	done <<-EOF
-	${targets}
-	EOF
-}
-
-	# 机场专属 DNS 域名引导文件并入 group node（均走国内直连上游，节省 chinadns-ng 自定义组配额）
-	local node_dnl_list=""
-	[ -s /tmp/ss_node_domains.txt ] && node_dnl_list="/tmp/ss_node_domains.txt"
-	if [ "${AIRPORT_DNS_ACTIVE}" = "1" ]; then
-		local _aid="" _albl="" _apln="" _adnsf="" _sep="$(printf '\037')"
-		while IFS="${_sep}" read -r _aid _albl _apln
-		do
-			[ -n "${_aid}" ] || continue
-			_adnsf="$(fss_airport_special_runtime_dns_file "${_aid}" 2>/dev/null || true)"
-			if [ -n "${_adnsf}" ] && [ -s "${_adnsf}" ]; then
-				if [ -n "${node_dnl_list}" ]; then
-					node_dnl_list="${node_dnl_list},${_adnsf}"
-				else
-					node_dnl_list="${_adnsf}"
-				fi
-			fi
-		done <<-EOF
-		$(fss_airport_special_iter_active_tsv 2>/dev/null)
-		EOF
-	fi
-	if [ -n "${node_dnl_list}" ]; then
-		cat >>"${chng_conf}" <<-EOF
+	if [ -s /tmp/ss_node_domains.txt ];then
+		cat >>"/tmp/chinadns_ng.conf" <<-EOF
 			group node
 			group-dnl /tmp/ss_node_domains.txt
 			group-upstream ${CDNS_LINE}
@@ -3318,62 +2700,50 @@ chinadns_append_airport_groups() {
 		dbus set ss_basic_internet6_flag=1
 		local chng_drop_direc="${ss_basic_chng_ipv6_drop_direc}"
 		local chng_drop_proxy="${ss_basic_chng_ipv6_drop_proxy}"
-		local chng_no_ipv6_rules=""
-		local chng_no_ipv6_desc=""
 		if ipv6_proxy_enabled; then
 			chng_drop_proxy="0"
 			echo_date "检测到IPv6透明代理已开启，代理域名的AAAA过滤将自动关闭。"
 		fi
 		if [ "${chng_drop_direc}" == "0" -a "${chng_drop_proxy}" == "1" ];then
-			chng_no_ipv6_desc="过滤代理域名"
-			chng_no_ipv6_rules="tag:gfw,tag:router,tag:black,tag:none@ip:non_china"
+			cat >>"/tmp/chinadns_ng.conf" <<-EOF
+				# ipv6请求行为，过滤代理域名
+				no-ipv6 tag:gfw,tag:router,tag:black,tag:none@ip:non_china
+			EOF
 		elif [ "${chng_drop_direc}" == "1" -a "${chng_drop_proxy}" == "1" ];then
-			chng_no_ipv6_desc="过滤全部业务域名，保留节点服务器域名直连解析"
-			chng_no_ipv6_rules="tag:chn,tag:white,tag:gfw,tag:router,tag:black,tag:none@ip:china,tag:none@ip:non_china"
+			cat >>"/tmp/chinadns_ng.conf" <<-EOF
+				# ipv6请求行为：过滤全部业务域名，保留节点服务器域名直连解析
+				no-ipv6 tag:chn,tag:white,tag:gfw,tag:router,tag:black,tag:none@ip:china,tag:none@ip:non_china
+			EOF
 		elif [ "${chng_drop_direc}" == "1" -a "${chng_drop_proxy}" == "0" ];then
-			chng_no_ipv6_desc="全部直连域名"
-			chng_no_ipv6_rules="tag:chn,tag:white,tag:none@ip:china"
-		fi
-		if [ "${ss_basic_node_ipv4_only}" = "1" ];then
-			local node_v6_tags=""
-			node_v6_tags="$(awk '$1 == "group" && ($2 == "node" || $2 ~ /^airport_[0-9]+$/) {printf "%stag:%s", (n++ ? "," : ""), $2}' "${chng_conf}" 2>/dev/null)"
-			if [ -n "${node_v6_tags}" ];then
-				if [ -n "${chng_no_ipv6_rules}" ];then
-					chng_no_ipv6_rules="${chng_no_ipv6_rules},${node_v6_tags}"
-					chng_no_ipv6_desc="${chng_no_ipv6_desc} + 节点域名仅解析IPv4"
-				else
-					chng_no_ipv6_rules="${node_v6_tags}"
-					chng_no_ipv6_desc="节点域名仅解析IPv4"
-				fi
-				echo_date "检测到已开启【节点域名仅解析 IPv4】，已对节点域名组（${node_v6_tags}）过滤 AAAA 解析。"
-			fi
-		fi
-		if [ -n "${chng_no_ipv6_rules}" ];then
-			cat >>"${chng_conf}" <<-EOF
-				# ipv6请求行为：${chng_no_ipv6_desc}
-				no-ipv6 ${chng_no_ipv6_rules}
+			cat >>"/tmp/chinadns_ng.conf" <<-EOF
+				# ipv6请求行为：全部直连域名
+				no-ipv6 tag:chn,tag:white,tag:none@ip:china
 			EOF
 		fi
 	fi
 
 	# for hosts file
-	generate_runtime_hosts_file /tmp/etc/fss_hosts
+	cp -rf /tmp/etc/hosts /tmp/etc/chng_hosts
+	sed -i 's/\.[[:space:]]/ /g' /etc/chng_hosts
 	
 	cat >>"/tmp/chinadns_ng.conf" <<-EOF
 	
 		# 过滤dns
 		filter-qtype 64,65
-	EOF
-	if [ -s /tmp/etc/fss_hosts ];then
-		cat >>"${chng_conf}" <<-EOF
 
 		# hosts
-		hosts /tmp/etc/fss_hosts
-		EOF
-	fi
-	echo "" >>"${chng_conf}"
-	chinadns_write_cache_block >> "${chng_conf}"
-	cat >>"${chng_conf}" <<-EOF
+		hosts /etc/chng_hosts
+		
+		# dns 缓存
+		cache 8192
+		cache-stale 86400
+		cache-refresh 20
+		cache-ignore asuscomm.com
+		#cache-db /tmp/chinadns_cache.db
+		
+		# verdict 缓存 (用于 tag:none 域名)
+		verdict-cache 8192
+		verdict-cache-db /tmp/chinadns_verdict_cache.db
 		
 		# dns重复发包
 		${DNS_REPEATS}
@@ -6329,71 +5699,28 @@ get_acl_source_rule4() {
 	local acl="$1"
 	local ipaddr=""
 	local acl_mac=""
-	local match_mode=""
 	eval ipaddr=\$ss_acl_ip_${acl}
-	match_mode=$(get_acl_match_mode "${acl}")
-
-	case "${match_mode}" in
-	ip)
-		[ -n "${ipaddr}" ] && is_valid_acl_source "${ipaddr}" || return 1
+	if acl_is_cidr_rule "${ipaddr}"; then
 		echo "$(factor "${ipaddr}" "-s")"
 		return 0
-		;;
-	mac)
-		acl_mac=$(resolve_acl_mac "${acl}" || true)
-		[ -n "${acl_mac}" ] || return 1
+	fi
+	acl_mac=$(resolve_acl_mac "${acl}")
+	if [ -n "${acl_mac}" ]; then
 		echo "-m mac --mac-source ${acl_mac}"
-		return 0
-		;;
-	ip_mac)
-		[ -n "${ipaddr}" ] && is_valid_acl_source "${ipaddr}" && ! acl_is_cidr_rule "${ipaddr}" || return 1
-		acl_mac=$(resolve_acl_mac "${acl}" || true)
-		[ -n "${acl_mac}" ] || return 1
-		echo "-s ${ipaddr} -m mac --mac-source ${acl_mac}"
-		return 0
-		;;
-	*)
-		if acl_is_cidr_rule "${ipaddr}"; then
-			echo "$(factor "${ipaddr}" "-s")"
-			return 0
-		fi
-		acl_mac=$(resolve_acl_mac "${acl}" || true)
-		if [ -n "${acl_mac}" ]; then
-			echo "-m mac --mac-source ${acl_mac}"
-		elif [ -n "${ipaddr}" ]; then
-			echo "$(factor "${ipaddr}" "-s")"
-		else
-			return 1
-		fi
-		;;
-	esac
+	else
+		echo "$(factor "${ipaddr}" "-s")"
+	fi
 }
 
 get_acl_source_rule6() {
 	local acl="$1"
 	local ipaddr=""
 	local acl_mac=""
-	local match_mode=""
 	eval ipaddr=\$ss_acl_ip_${acl}
-	match_mode=$(get_acl_match_mode "${acl}")
-
-	case "${match_mode}" in
-	ip|ip_mac)
-		return 1
-		;;
-	mac)
-		acl_mac=$(resolve_acl_mac "${acl}" || true)
-		[ -n "${acl_mac}" ] || return 1
-		echo "-m mac --mac-source ${acl_mac}"
-		return 0
-		;;
-	*)
-		acl_is_cidr_rule "${ipaddr}" && return 1
-		acl_mac=$(resolve_acl_mac "${acl}" || true)
-		[ -n "${acl_mac}" ] || return 1
-		echo "-m mac --mac-source ${acl_mac}"
-		;;
-	esac
+	acl_is_cidr_rule "${ipaddr}" && return 1
+	acl_mac=$(resolve_acl_mac "${acl}")
+	[ -n "${acl_mac}" ] || return 1
+	echo "-m mac --mac-source ${acl_mac}"
 }
 
 apply_acl_udp_rule() {
@@ -6462,13 +5789,10 @@ resolve_ipv6_default_acl() {
 	local acl_nu=$(get_acl_rule_indexes)
 	local acl=""
 	local ipaddr=""
-	local acl_label=""
-	local match_mode=""
 	local source_rule6=""
 
 	IPV6_ACL_RULES=""
 	IPV6_ACL_SKIP_CIDR=""
-	IPV6_ACL_SKIP_IPV4ONLY=""
 	IPV6_ACL_SKIP_NOMAC=""
 	IPV6_ACL_TOTAL_COUNT="0"
 	IPV6_ACL_ACTIVE_COUNT="0"
@@ -6479,23 +5803,17 @@ resolve_ipv6_default_acl() {
 		for acl in ${acl_nu}
 		do
 			ipaddr=$(eval echo \$ss_acl_ip_${acl})
-			acl_label=$(get_acl_rule_label "${acl}")
-			match_mode=$(get_acl_match_mode "${acl}")
 			IPV6_ACL_TOTAL_COUNT=$((${IPV6_ACL_TOTAL_COUNT} + 1))
-			if [ "${match_mode}" = "ip" -o "${match_mode}" = "ip_mac" ]; then
-				IPV6_ACL_SKIP_IPV4ONLY=$(append_acl_desc_list "${IPV6_ACL_SKIP_IPV4ONLY}" "${acl_label}")
+			if acl_is_cidr_rule "${ipaddr}"; then
+				IPV6_ACL_SKIP_CIDR=$(append_acl_desc_list "${IPV6_ACL_SKIP_CIDR}" "${ipaddr}")
 				continue
 			fi
-			if [ -n "${ipaddr}" ] && acl_is_cidr_rule "${ipaddr}"; then
-				IPV6_ACL_SKIP_CIDR=$(append_acl_desc_list "${IPV6_ACL_SKIP_CIDR}" "${acl_label}")
-				continue
-			fi
-			source_rule6=$(get_acl_source_rule6 ${acl} || true)
+			source_rule6=$(get_acl_source_rule6 ${acl})
 			if [ -n "${source_rule6}" ];then
 				IPV6_ACL_RULES="${IPV6_ACL_RULES} ${acl}"
 				IPV6_ACL_ACTIVE_COUNT=$((${IPV6_ACL_ACTIVE_COUNT} + 1))
 			else
-				IPV6_ACL_SKIP_NOMAC=$(append_acl_desc_list "${IPV6_ACL_SKIP_NOMAC}" "${acl_label}")
+				IPV6_ACL_SKIP_NOMAC=$(append_acl_desc_list "${IPV6_ACL_SKIP_NOMAC}" "${ipaddr}")
 			fi
 		done
 		if [ "${IPV6_ACL_ACTIVE_COUNT}" -gt "0" ];then
@@ -6564,22 +5882,15 @@ apply_acl_quic_filter_rule6() {
 apply_quic_block() {
 	# lan access control
 	local default_mode=""
-	local acl_label=""
-	local source_rule=""
 	acl_nu=$(get_acl_rule_indexes)
 	if [ -n "$acl_nu" ]; then
 		# 先设定访问控制内的主机
 		for acl in $acl_nu; do
-			acl_label=$(get_acl_rule_label "${acl}")
-			source_rule=$(get_acl_source_rule4 "${acl}")
-			if [ -z "${source_rule}" ]; then
-				echo_date "⚠️UDP 443过滤规则：ACL【${acl_label}】匹配条件不完整（未获取到有效MAC或IP），已跳过。"
-				continue
-			fi
+			ipaddr=$(eval echo \$ss_acl_ip_$acl)
 			proxy_mode=$(eval echo \$ss_acl_mode_$acl)
 			udp_flag=$(get_acl_udp_flag ${acl} ${proxy_mode})
 			quic_flag=$(get_acl_quic_flag ${acl} ${proxy_mode} "${udp_flag}")
-			apply_acl_quic_filter_rule "${acl_label}" "${source_rule}" "${proxy_mode}" "${quic_flag}"
+			apply_acl_quic_filter_rule "${ipaddr}" "$(get_acl_source_rule4 ${acl})" "${proxy_mode}" "${quic_flag}"
 		done
 		default_mode="$(resolve_acl_default_mode 1)"
 		udp_flag=$(get_acl_udp_flag "" "${default_mode}")
@@ -6597,19 +5908,13 @@ lan_access_control() {
 	# lan access control
 	local default_mode=""
 	local default_ports=""
-	local acl_label=""
 	acl_nu=$(get_acl_rule_indexes)
 	if [ -n "$acl_nu" ]; then
 		acl_default_label="剩余主机"
 		for acl in $acl_nu; do
 			ipaddr=$(eval echo \$ss_acl_ip_$acl)
-			acl_label=$(get_acl_rule_label "${acl}")
-			ipaddr_hex=$(get_acl_ip_mark "${ipaddr}" 2>/dev/null || true)
+			ipaddr_hex=$(get_acl_ip_mark "${ipaddr}")
 			source_rule=$(get_acl_source_rule4 ${acl})
-			if [ -z "${source_rule}" ]; then
-				echo_date "⚠️加载ACL规则：ACL【${acl_label}】匹配条件不完整（未获取到有效MAC或IP），已跳过。"
-				continue
-			fi
 			proxy_mode=$(eval echo \$ss_acl_mode_$acl)
 			ports=$(resolve_acl_ports "$(eval echo \$ss_acl_port_$acl)" "${proxy_mode}")
 			proxy_name=$(eval echo \$ss_acl_name_$acl)
@@ -6617,20 +5922,18 @@ lan_access_control() {
 			quic_flag=$(get_acl_quic_flag ${acl} ${proxy_mode} "${udp_flag}")
 			if [ "$ports" == "all" ]; then
 				ports=""
-				echo_date "加载ACL规则：【${acl_label}】【全部端口】模式为：$(get_mode_name $proxy_mode)"
+				echo_date "加载ACL规则：【$ipaddr】【全部端口】模式为：$(get_mode_name $proxy_mode)"
 			else
-				echo_date "加载ACL规则：【${acl_label}】【$ports】模式为：$(get_mode_name $proxy_mode)"
+				echo_date "加载ACL规则：【$ipaddr】【$ports】模式为：$(get_mode_name $proxy_mode)"
 			fi
 			# 1 acl in SHADOWSOCKS for nat
 			iptables -t nat -A SHADOWSOCKS ${source_rule} -p tcp $(factor $ports "-m multiport --dport") -$(get_jump_mode $proxy_mode) $(get_action_chain $proxy_mode)
 			
 			# 2 acl in OUTPUT（used by koolproxy）
-			if [ -n "${ipaddr_hex}" ]; then
-				iptables -t nat -A SHADOWSOCKS_EXT -p tcp $(factor $ports "-m multiport --dport") -m mark --mark "$ipaddr_hex" -$(get_jump_mode $proxy_mode) $(get_action_chain $proxy_mode)
-			fi
+			iptables -t nat -A SHADOWSOCKS_EXT -p tcp $(factor $ports "-m multiport --dport") -m mark --mark "$ipaddr_hex" -$(get_jump_mode $proxy_mode) $(get_action_chain $proxy_mode)
 			
 			# 3 acl in SHADOWSOCKS for mangle
-			apply_acl_udp_rule "${acl_label}" "${source_rule}" "${ports}" "${proxy_mode}" "${udp_flag}" "${quic_flag}"
+			apply_acl_udp_rule "${ipaddr}" "${source_rule}" "${ports}" "${proxy_mode}" "${udp_flag}" "${quic_flag}"
 		done
 
 		default_mode="$(resolve_acl_default_mode 1)"
@@ -6689,25 +5992,17 @@ dns_hijack_control() {
 					ipaddr=$(eval echo \$ss_acl_ip_$acl)
 					proxy_mode=$(eval echo \$ss_acl_mode_$acl)
 					if [ "${proxy_mode}" == "0" ]; then
-						local acl_label=$(get_acl_rule_label "${acl}")
-						local match_mode=$(get_acl_match_mode "${acl}")
 						if [ "${type}" == "4" ];then
 							local source_rule=$(get_acl_source_rule4 ${acl})
-							if [ -n "${source_rule}" ]; then
-								${iptab} -t nat -A ${chain_prefix}_${VLAN_INDEX} ${source_rule} -p udp -j RETURN || return 1
-							else
-								echo_date "IPv4 DNS劫持：ACL【${acl_label}】匹配条件不完整，跳过豁免。"
-							fi
+							${iptab} -t nat -A ${chain_prefix}_${VLAN_INDEX} ${source_rule} -p udp -j RETURN
 						else
 							local source_rule6=$(get_acl_source_rule6 ${acl})
 							if [ -n "${source_rule6}" ]; then
-								${iptab} -t nat -A ${chain_prefix}_${VLAN_INDEX} ${source_rule6} -p udp -j RETURN || return 1
-							elif [ "${match_mode}" = "ip" -o "${match_mode}" = "ip_mac" ]; then
-								echo_date "IPv6 DNS劫持：ACL【${acl_label}】为仅IPv4匹配规则，不作用于IPv6，继续按IPv6默认DNS规则处理。"
-							elif [ -n "${ipaddr}" ] && acl_is_cidr_rule "${ipaddr}"; then
-								echo_date "IPv6 DNS劫持：ACL【${acl_label}】为CIDR规则，无法按设备豁免DNS劫持，继续按IPv6默认DNS规则处理。"
+								${iptab} -t nat -A ${chain_prefix}_${VLAN_INDEX} ${source_rule6} -p udp -j RETURN
+							elif acl_is_cidr_rule "${ipaddr}"; then
+								echo_date "IPv6 DNS劫持：ACL【${ipaddr}】为CIDR规则，无法按设备豁免DNS劫持，继续按IPv6默认DNS规则处理。"
 							else
-								echo_date "IPv6 DNS劫持：ACL【${acl_label}】未获取到MAC地址，无法按设备豁免DNS劫持，继续按IPv6默认DNS规则处理。"
+								echo_date "IPv6 DNS劫持：ACL【${ipaddr}】未获取到MAC地址，无法按设备豁免DNS劫持，继续按IPv6默认DNS规则处理。"
 							fi
 						fi
 					fi
@@ -7097,47 +6392,10 @@ init_shunt_chain_v6() {
 	fi
 }
 
-append_default_acl4() {
-	# 把最后剩余流量重定向到相应模式的nat表中对应的主模式的链
-	local acl_default_mode_runtime="$(resolve_acl_default_mode "$(if [ -n "${acl_nu}" ];then echo 1; else echo 0; fi)")"
-	local acl_default_ports_runtime="$(resolve_acl_ports "$(resolve_acl_default_ports_raw)" "${acl_default_mode_runtime}")"
-	local acl_default_ports_match="${acl_default_ports_runtime}"
-	[ "${acl_default_ports_match}" = "all" ] && acl_default_ports_match=""
-	append_if_not_exists nat -A SHADOWSOCKS -p tcp $(factor ${acl_default_ports_match} "-m multiport --dport") -j $(get_action_chain ${acl_default_mode_runtime})
-
-	append_if_not_exists nat -A SHADOWSOCKS_EXT -p tcp $(factor ${acl_default_ports_match} "-m multiport --dport") -j $(get_action_chain ${acl_default_mode_runtime})
-
-	local default_udp_flag=$(get_acl_udp_flag "" "${acl_default_mode_runtime}")
-	local default_quic_flag=$(get_acl_quic_flag "" "${acl_default_mode_runtime}" "${default_udp_flag}")
-	apply_acl_udp_rule "${acl_default_label}" "" "${acl_default_ports_match}" "${acl_default_mode_runtime}" "${default_udp_flag}" "${default_quic_flag}"
-}
-
-append_client_acl6() {
-	local acl_nu="${IPV6_ACL_RULES}"
-	if [ -n "${acl_nu}" ];then
-		for acl in ${acl_nu}
-		do
-			acl_label=$(get_acl_rule_label "${acl}")
-			source_rule6=$(get_acl_source_rule6 ${acl} || true)
-			if [ -z "${source_rule6}" ];then
-				continue
-			fi
-
-			proxy_mode=$(eval echo \$ss_acl_mode_${acl})
-			ports=$(resolve_acl_ports "$(eval echo \$ss_acl_port_${acl})" "${proxy_mode}")
-			udp_flag=$(get_acl_udp_flag ${acl} ${proxy_mode})
-			quic_flag=$(get_acl_quic_flag ${acl} ${proxy_mode} "${udp_flag}")
-			if [ "${ports}" == "all" ]; then
-				ports=""
-				echo_date "加载IPv6 ACL规则：【${acl_label}】【全部端口】模式为：$(get_mode_name ${proxy_mode})"
-			else
-				echo_date "加载IPv6 ACL规则：【${acl_label}】【${ports}】模式为：$(get_mode_name ${proxy_mode})"
-			fi
-
-			append_if_not_exists6 nat -A SHADOWSOCKS6 ${source_rule6} -p tcp $(factor ${ports} "-m multiport --dport") -$(get_jump_mode ${proxy_mode}) $(get_action_chain6 ${proxy_mode}) || return 1
-			apply_acl_udp_rule6 "${acl_label}" "${source_rule6}" "${ports}" "${proxy_mode}" "${udp_flag}" "${quic_flag}" || return 1
-			apply_acl_quic_filter_rule6 "${acl_label}" "${source_rule6}" "${proxy_mode}" "${quic_flag}" || return 1
-		done
+_start_iptables() {
+	if ! prepare_anytls_merlinbox_compat; then
+		echo_date "错误：配置 AnyTLS 与 merlin-box 的透明代理兼容规则失败。"
+		return 1
 	fi
 
 	#----------------------BASIC RULES---------------------
@@ -7430,9 +6688,6 @@ _start_ipv6_iptables() {
 		echo_date "加载IPv6默认ACL规则：【${IPV6_ACL_DEFAULT_LABEL}】【全部端口】模式为：$(get_mode_name ${IPV6_ACL_DEFAULT_MODE})"
 	else
 		echo_date "加载IPv6默认ACL规则：【${IPV6_ACL_DEFAULT_LABEL}】【${ipv6_ports}】模式为：$(get_mode_name ${IPV6_ACL_DEFAULT_MODE})"
-	fi
-	if [ -n "${IPV6_ACL_SKIP_IPV4ONLY}" ];then
-		echo_date "IPv6 ACL提示：以下规则为仅IPv4匹配（仅IP / IP+MAC），不作用于IPv6，其IPv6流量按默认规则处理：${IPV6_ACL_SKIP_IPV4ONLY}"
 	fi
 	if [ -n "${IPV6_ACL_SKIP_CIDR}" ];then
 		echo_date "IPv6 ACL提示：以下CIDR规则继续仅用于IPv4：${IPV6_ACL_SKIP_CIDR}"
@@ -8057,37 +7312,6 @@ apply_ss() {
 	[ "${shunt_hot_restart}" = "1" ] && FSS_SKIP_XRAY_PORT_CLEANUP="1"
 	prepare_system
 	resolv_server_ip
-	local async_airport_pid=""
-	local async_airport_file="/tmp/fss_airport_dns.$$"
-	local async_airport_rc="/tmp/fss_airport_dns.$$.rc"
-	local async_ip_pid=""
-	local async_ip_file="/tmp/fss_node_ip.$$"
-	rm -f "${async_airport_file}" "${async_airport_rc}" "${async_ip_file}" "${async_ip_file}.log" >/dev/null 2>&1
-	if [ "${AIRPORT_DNS_ACTIVE}" = "1" ] && [ "${ss_basic_dns_plan}" = "2" ]; then
-		(
-			smartdns_prepare_airport_servers >"${async_airport_file}" 2>/dev/null
-			printf '%s\n' "$?" >"${async_airport_rc}"
-		) 8>&- 9>&- &
-		async_airport_pid=$!
-	fi
-	if [ -n "${ss_basic_server_orig}" ] && [ -n "$(is_domain "${ss_basic_server_orig}")" ]; then
-		(
-			local direct_dns="${ISP_DNS1:-}"
-			[ -n "${direct_dns}" ] || direct_dns="223.5.5.5"
-			local node_dns_family="-46"
-			[ "${ss_basic_node_ipv4_only}" = "1" ] && node_dns_family="-4"
-			local resolved_ip=""
-			resolved_ip=$(run dnsclient ${node_dns_family} -t 1 -i 0 "@${direct_dns}" "${ss_basic_server_orig}" 2>/dev/null | head -n1)
-			__valid_ip46 "${resolved_ip}" >/dev/null 2>&1
-			local _rc=$?
-			if [ "${_rc}" = "0" ] || { [ "${_rc}" = "1" ] && [ "${ss_basic_node_ipv4_only}" != "1" ]; }; then
-				record_current_node_server_ip "${resolved_ip}" >/dev/null 2>&1 || true
-				printf '%s\n' "${resolved_ip}" >"${async_ip_file}"
-				echo_date "节点服务器域名运行时解析成功：${ss_basic_server_orig} -> ${resolved_ip}" >"${async_ip_file}.log"
-			fi
-		) 8>&- 9>&- &
-		async_ip_pid=$!
-	fi
 	load_module
 	creat_ipset
 	create_dnsmasq_conf
