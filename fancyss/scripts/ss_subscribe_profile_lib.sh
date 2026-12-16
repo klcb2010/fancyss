@@ -273,6 +273,7 @@ subprof_build_legacy_payload_json() {
 			},
 			flags: {
 				allow_insecure: $allow_insecure,
+				force_secure: false,
 				node_log: true
 			},
 			hy2: {
@@ -313,7 +314,8 @@ subprof_normalize_payload() {
 			elif $b != null then $b
 			else $fallback
 			end;
-		{
+		(pick3(.flags.force_secure; .force_secure; false) | to_bool) as $force_secure
+		| {
 			version: 1,
 			id: ((.id // "") | tostring),
 			name: ((.name // "") | tostring),
@@ -349,7 +351,8 @@ subprof_normalize_payload() {
 				keep_info_node: true
 			},
 			flags: {
-				allow_insecure: (pick3(.flags.allow_insecure; .allow_insecure; false) | to_bool),
+				allow_insecure: (if $force_secure then false else (pick3(.flags.allow_insecure; .allow_insecure; false) | to_bool) end),
+				force_secure: $force_secure,
 				node_log: true
 			},
 			hy2: {
@@ -653,7 +656,8 @@ subprof_merge_profile_and_state() {
 			exclude: ($p.filter.exclude // ""),
 			include: ($p.filter.include // ""),
 			keep_info_node: true,
-			allow_insecure: (if $p.flags.allow_insecure == null then false else $p.flags.allow_insecure end),
+			allow_insecure: (if $p.flags.force_secure == true then false elif $p.flags.allow_insecure == null then false else $p.flags.allow_insecure end),
+			force_secure: (if $p.flags.force_secure == null then false else $p.flags.force_secure end),
 			node_log: true,
 			hy2_up: ($p.hy2.up // ""),
 			hy2_dl: ($p.hy2.dl // ""),
@@ -723,7 +727,8 @@ subprof_collect_enabled_profiles_tsv() {
 			.schedule_minute,
 			.schedule_interval_value,
 			.schedule_interval_unit,
-			.schedule_custom_hours
+			.schedule_custom_hours,
+			.force_secure
 		] | @tsv' 2>/dev/null >> "${output_file}" || return 1
 	done
 }
@@ -751,12 +756,13 @@ subprof_profile_exec_tsv() {
 				(.filter.exclude // ""),
 				(.filter.include // ""),
 				(.flags.allow_insecure // false),
-				(.flags.node_log // true),
-				(.filter.keep_info_node // true),
+				(if .flags.node_log == null then true else .flags.node_log end),
+				(if .filter.keep_info_node == null then true else .filter.keep_info_node end),
 				(.hy2.up // ""),
 				(.hy2.dl // ""),
 				(.hy2.tfo_switch // "2"),
-				(.hy2.cg_opt // "bbr")
+				(.hy2.cg_opt // "bbr"),
+				(.flags.force_secure // false)
 			] | @tsv
 		else
 			empty

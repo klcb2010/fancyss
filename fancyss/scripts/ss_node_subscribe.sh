@@ -40,26 +40,6 @@ SUB_PARSED_CACHE_DIR="/koolshare/configs/fancyss/subscribe_cache/parsed"
 # 订阅缓存的 raw / parsed / meta 都放在持久化目录。
 # 每次调整 meta 结构或缓存判定语义时，递增 schema 即可触发重建。
 SUB_PARSED_CACHE_META_SCHEMA="10"
-# Match node-tool defaults before deriving the subscription node identity.
-SUB_XRAY_DEFAULTS='{"xray_alterid":"0","xray_encryption":"none","xray_network":"tcp","xray_headtype_tcp":"none","xray_headtype_kcp":"none","xray_headtype_quic":"none","xray_grpc_mode":"gun","xray_xhttp_mode":"auto","xray_network_security":"none"}'
-# Keep numeric literals intact when comparing or writing complete advanced node documents.
-SUB_NORMALIZE_JSON_JQ='
-	def compact_config:
-		. as $text | fromjson
-		| (try ((.outbound // .outbounds) | if type == "array" then .[0] else . end) catch null) as $first
-		| if (try $first.streamSettings.network catch null) == "xdrive"
-			or (try (type == "object" and (has("server") or has("relay")) and (has("backend") or has("tls"))) catch false)
-		  then $text else tojson end;
-	def normalize_json_config:
-		if type != "string" or . == "" then . else
-			. as $raw | try compact_config catch (
-				try ($raw | gsub("[[:space:]]+"; "") | @base64d | compact_config)
-				catch (
-					try ($raw | gsub("\\\\\""; "\"") | compact_config)
-					catch $raw
-				)
-			)
-		end;'
 SUB_STORAGE_SCHEMA=""
 SUB_SCHEMA2_NATIVE_INITIALIZED=0
 NODES_SEQ=""
@@ -91,13 +71,12 @@ SUB_LOCAL_CHANGED=0
 SUB_HAS_FAILURE=0
 SUB_BY_PROXY=$(dbus get ss_basic_online_links_proxy)
 SUB_AI=$(dbus get ss_basic_sub_ai)
+SUB_FORCE_SECURE=0
 SUB_TOOL_NODE_LOG=$(dbus get ss_basic_sub_node_log)
 SUB_KEEP_INFO_NODE=$(dbus get ss_basic_sub_keep_info_node)
 [ -z "${SUB_BY_PROXY}" ] && SUB_BY_PROXY=0
 [ -n "${SUB_TOOL_NODE_LOG}" ] || SUB_TOOL_NODE_LOG=0
 [ -n "${SUB_KEEP_INFO_NODE}" ] || SUB_KEEP_INFO_NODE=0
-KEY_WORDS_1=$(dbus get ss_basic_exclude | sed 's/,$//g' | sed 's/,/|/g')
-KEY_WORDS_2=$(dbus get ss_basic_include | sed 's/,$//g' | sed 's/,/|/g')
 KEY_WORDS_1_RAW=$(dbus get ss_basic_exclude | sed 's/,$//g')
 KEY_WORDS_2_RAW=$(dbus get ss_basic_include | sed 's/,$//g')
 SUB_ONLINE_URLS=""
@@ -112,10 +91,11 @@ SUB_SOURCE_SCOPE=""
 SUB_PAYLOAD_KIND=""
 SUB_DOWNLOAD_FILENAME=""
 NODE_TOOL_CONF_FILE="/koolshare/ss/rules/node-tool.conf"
-SCHEMA2_REFERENCE_NOTICE_FILE="${DIR}/reference_notice.jsonl"
 SUB_TOOL_DIFF_FILE_CURRENT=""
-SUB_TOOL_DIFF_SUMMARY_FILE_CURRENT=""
 SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT=""
+SUB_TOOL_NODE_LOG_FILE_CURRENT=""
+SUB_NODE_TOOL_REFS_FILE_CURRENT=""
+SUB_VALIDATE_FAST_APPEND="0"
 SUB_NODE_TOOL_PLAN_FILE_CURRENT=""
 SUB_REFERENCE_RESOLVED_IDENTITY=""
 SUB_AIRPORT_SPECIAL_CHANGED=0
@@ -269,6 +249,7 @@ sub_reset_active_profile_context() {
 	SUB_ACTIVE_UA_CUSTOM=""
 	SUB_BY_PROXY=$(dbus get ss_basic_online_links_proxy)
 	SUB_AI=$(dbus get ss_basic_sub_ai)
+	SUB_FORCE_SECURE=0
 	SUB_TOOL_NODE_LOG=$(dbus get ss_basic_sub_node_log)
 	SUB_KEEP_INFO_NODE=$(dbus get ss_basic_sub_keep_info_node)
 	[ -z "${SUB_BY_PROXY}" ] && SUB_BY_PROXY=0
@@ -282,8 +263,6 @@ sub_reset_active_profile_context() {
 	HY2_CG_OPT=$(dbus get ss_basic_hy2_cg_opt)
 	KEY_WORDS_1_RAW=$(dbus get ss_basic_exclude | sed 's/,$//g')
 	KEY_WORDS_2_RAW=$(dbus get ss_basic_include | sed 's/,$//g')
-	KEY_WORDS_1=$(printf '%s' "${KEY_WORDS_1_RAW}" | sed 's/,/|/g')
-	KEY_WORDS_2=$(printf '%s' "${KEY_WORDS_2_RAW}" | sed 's/,/|/g')
 }
 
 sub_apply_active_profile_context() {
@@ -304,6 +283,7 @@ sub_apply_active_profile_context() {
 	local hy2_dl="$5"
 	local hy2_tfo_switch="$6"
 	local hy2_cg_opt="$7"
+	local force_secure="$8"
 
 	SUB_ACTIVE_PROFILE_ID="${profile_id}"
 	SUB_ACTIVE_PROFILE_NAME="${profile_name}"
@@ -323,13 +303,16 @@ sub_apply_active_profile_context() {
 	SUB_ACTIVE_UA_MODE="${ua_mode}"
 	SUB_ACTIVE_UA_PRESET="${ua_preset}"
 	SUB_ACTIVE_UA_CUSTOM="${ua_custom}"
-	[ "${allow_insecure}" = "true" ] && SUB_AI=1 || SUB_AI=0
+	[ "${force_secure}" = "true" ] && SUB_FORCE_SECURE=1 || SUB_FORCE_SECURE=0
+	if [ "${SUB_FORCE_SECURE}" = "1" ]; then
+		SUB_AI=0
+	else
+		[ "${allow_insecure}" = "true" ] && SUB_AI=1 || SUB_AI=0
+	fi
 	[ "${node_log}" = "true" ] && SUB_TOOL_NODE_LOG=1 || SUB_TOOL_NODE_LOG=0
 	[ "${keep_info_node}" = "true" ] && SUB_KEEP_INFO_NODE=1 || SUB_KEEP_INFO_NODE=0
 	KEY_WORDS_1_RAW="$(printf '%s' "${exclude_raw}" | sed 's/,$//g')"
 	KEY_WORDS_2_RAW="$(printf '%s' "${include_raw}" | sed 's/,$//g')"
-	KEY_WORDS_1="$(printf '%s' "${KEY_WORDS_1_RAW}" | sed 's/,/|/g')"
-	KEY_WORDS_2="$(printf '%s' "${KEY_WORDS_2_RAW}" | sed 's/,/|/g')"
 	HY2_UP_SPEED="${hy2_up}"
 	HY2_DL_SPEED="${hy2_dl}"
 	HY2_TFO_SWITCH="${hy2_tfo_switch}"
@@ -377,39 +360,12 @@ sub_prepare_enabled_profiles_file() {
 	else
 		subprof_collect_enabled_profiles_tsv "${output_file}" >/dev/null 2>&1 || return 1
 	fi
-	awk -F '\t' 'NF {print $1 "\t" $3}' "${output_file}" | sub_prepare_account_index || return 1
 	if [ -n "${selected_id}" ]; then
 		tmp_file="${output_file}.tmp.$$"
 		awk -F '\t' -v selected_id="${selected_id}" '$1 == selected_id {print}' "${output_file}" > "${tmp_file}" 2>/dev/null || true
 		mv -f "${tmp_file}" "${output_file}"
 	fi
 	[ -s "${output_file}" ]
-}
-
-# The short group suffix is shared by accounts at one airport. The full URL
-# digest is a transaction-local file key; profile IDs own the stored nodes.
-sub_prepare_account_index(){
-	local profile url hash tag legacy
-	local table="${DIR}/account_hashes.tsv"
-	: > "${table}"
-	while IFS='	' read -r profile url; do
-		[ -n "${url}" ] || continue
-		hash=$(sub_url_cache_hash "${url}") || return 1
-		tag=$(sub_get_source_tag_from_url "${url}") || tag=""
-		legacy=$(sub_get_legacy_tag_from_url "${url}") || legacy=""
-		printf '%s\t%s\t%s\t%s\n' "${profile}" "${hash}" "${tag}" "${legacy}" >> "${table}"
-	done
-	awk -F '\t' '!seen[$2]++ {n[substr($2,1,4)]++} END {for (h in n) if (n[h]>1) print h}' 		"${table}" > "${DIR}/shared_url_prefixes" || return 1
-	jq -Rn '[inputs | split("\t") | {id: .[0], hash: .[1], domain: .[2], legacy: .[3]}] | unique_by([.id,.hash])' \
-		"${table}" > "${DIR}/accounts.json"
-}
-
-sub_pick_jq() {
-	if [ -x "/koolshare/bin/jq" ]; then
-		printf '%s\n' "/koolshare/bin/jq"
-		return 0
-	fi
-	command -v jq 2>/dev/null
 }
 
 sub_reset_download_trace() {
@@ -680,7 +636,13 @@ sub_get_parsed_cache_meta_file(){
 sub_get_effective_sub_ai(){
 	local raw_sub_ai="$1"
 	[ -n "${raw_sub_ai}" ] || raw_sub_ai="0"
+	[ "${SUB_FORCE_SECURE}" = "1" ] && raw_sub_ai="0"
 	echo "${raw_sub_ai}"
+}
+
+sub_get_effective_force_secure(){
+	local raw_force_secure="$1"
+	[ "${raw_force_secure}" = "1" ] && echo "1" || echo "0"
 }
 
 sub_get_effective_hy2_context(){
@@ -715,8 +677,9 @@ sub_get_filter_signature(){
 	# 这里虽然函数名还叫 filter_signature，但实际表示的是“影响订阅解析结果的上下文签名”。
 	# 这里记录的是“最终会影响订阅节点内容”的有效上下文，而不是原始 dbus 输入值。
 	# 这样可以避免某些等价配置（例如 hy2 只填了单边带宽）导致的误判重解析。
-	local effective_sub_ai effective_hy2_up effective_hy2_dl effective_hy2_tfo effective_hy2_cg
+	local effective_sub_ai effective_force_secure effective_hy2_up effective_hy2_dl effective_hy2_tfo effective_hy2_cg
 	effective_sub_ai=$(sub_get_effective_sub_ai "${SUB_AI}")
+	effective_force_secure=$(sub_get_effective_force_secure "${SUB_FORCE_SECURE}")
 	{
 		read -r effective_hy2_up
 		read -r effective_hy2_dl
@@ -730,6 +693,7 @@ sub_get_filter_signature(){
 		"include=${KEY_WORDS_2_RAW}" \
 		"sub_mode=${SUB_MODE}" \
 		"sub_ai=${effective_sub_ai}" \
+		"force_secure=${effective_force_secure}" \
 		"keep_info_node=${SUB_KEEP_INFO_NODE}" \
 		"hy2_up=${effective_hy2_up}" \
 		"hy2_dl=${effective_hy2_dl}" \
@@ -932,162 +896,20 @@ sub_airport_profile_get_node_domain_dns_value(){
 	' "${FSS_AIRPORT_PROFILE_FILE}" 2>/dev/null | sed -n '1p'
 }
 
-sub_extract_clash_dns_section_lines(){
-	local file_path="$1"
-	local target_key="${2:-nameserver}"
-	[ -f "${file_path}" ] || return 1
-	awk -v target_key="${target_key}" '
-		function ltrim(s){ sub(/^[ \t]+/, "", s); return s }
-		function rtrim(s){ sub(/[ \t]+$/, "", s); return s }
-		function trim(s){ s = ltrim(s); s = rtrim(s); return s }
-		function emit(v){
-			v = trim(v)
-			gsub(/^["'\'']+|["'\'']+$/, "", v)
-			if (v != "") print v
-		}
-		{
-			line = $0
-			sub(/\r$/, "", line)
-			if (line ~ /^[[:space:]]*#/) next
-			pos = match(line, /[^ ]/)
-			if (pos == 0) next
-			indent = pos - 1
-			trimmed = trim(line)
-
-			if (state == "" && trimmed == "dns:") {
-				state = "dns"
-				dns_indent = indent
-				next
-			}
-			if (state == "dns" && indent <= dns_indent && trimmed != "dns:") {
-				state = ""
-			}
-			if (state == "section" && indent <= dns_indent) {
-				state = ""
-			}
-			if (state == "") next
-
-			if (state == "section") {
-				if (indent < sec_indent || (indent == sec_indent && trimmed !~ /^-[[:space:]]*/)) {
-					state = "dns"
-				} else if (trimmed ~ /^-[[:space:]]*/) {
-					item = trimmed
-					sub(/^-[[:space:]]*/, "", item)
-					emit(item)
-					next
-				}
-			}
-
-			if (state == "dns") {
-				if (index(trimmed, target_key ":") == 1) {
-					rest = trim(substr(trimmed, length(target_key) + 2))
-					if (rest ~ /^\[.*\]$/) {
-						inline = substr(rest, 2, length(rest) - 2)
-						n = split(inline, arr, /,/)
-						for (i = 1; i <= n; i++) emit(arr[i])
-						next
-					}
-					if (rest == "") {
-						state = "section"
-						sec_indent = indent
-						next
-					}
-				}
-				next
-			}
-		}
-	' "${file_path}" 2>/dev/null
-}
-
-sub_extract_clash_nameserver_lines(){
-	sub_extract_clash_dns_section_lines "$1" "nameserver"
-}
-
-sub_filter_private_airport_dns_urls(){
-	awk '
-		BEGIN {
-			pub["223.5.5.5"]=1; pub["223.6.6.6"]=1
-			pub["119.29.29.29"]=1; pub["119.28.28.28"]=1
-			pub["114.114.114.114"]=1; pub["114.114.115.115"]=1
-			pub["180.76.76.76"]=1; pub["180.184.1.1"]=1; pub["180.184.2.2"]=1
-			pub["1.2.4.8"]=1; pub["210.2.4.8"]=1
-			pub["1.1.1.1"]=1; pub["1.0.0.1"]=1
-			pub["8.8.8.8"]=1; pub["8.8.4.4"]=1
-			pub["9.9.9.9"]=1; pub["149.112.112.112"]=1
-			pub["208.67.222.222"]=1; pub["208.67.220.220"]=1
-			pub["dns.alidns.com"]=1; pub["alidns.com"]=1
-			pub["doh.pub"]=1; pub["dns.pub"]=1; pub["dot.pub"]=1; pub["sm2.doh.pub"]=1
-			pub["dns.google"]=1; pub["dns.google.com"]=1
-			pub["cloudflare-dns.com"]=1; pub["one.one.one.one"]=1; pub["dns.cloudflare.com"]=1
-			pub["dns.quad9.net"]=1; pub["doh.360.cn"]=1; pub["dns.opendns.com"]=1
-			pub["dns.adguard.com"]=1; pub["dns.adguard-dns.com"]=1; pub["dns.nextdns.io"]=1
-		}
-		{
-			raw = $0
-			gsub(/^[[:space:]]+|[[:space:]]+$/, "", raw)
-			gsub(/^["'\'']+|["'\'']+$/, "", raw)
-			if (raw == "" || raw ~ /[[:space:]]/) next
-			# Strip Clash interface/policy fragments like #DIRECT or #PROXY
-			sub(/#.*$/, "", raw)
-			low = tolower(raw)
-			if (low == "system" || low ~ /^dhcp:\/\// || low ~ /^rcode:\/\//) next
-
-			proto = "udp"
-			def_port = 53
-			rest = raw
-			if (low ~ /^https:\/\//) { proto = "https"; def_port = 443; rest = substr(raw, 9) }
-			else if (low ~ /^quic:\/\//) { proto = "quic"; def_port = 853; rest = substr(raw, 8) }
-			else if (low ~ /^tls:\/\//) { proto = "tls"; def_port = 853; rest = substr(raw, 7) }
-			else if (low ~ /^tcp:\/\//) { proto = "tcp"; def_port = 53; rest = substr(raw, 7) }
-			else if (low ~ /^udp:\/\//) { proto = "udp"; def_port = 53; rest = substr(raw, 7) }
-			else if (low !~ /^([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]+)?$/) { next }
-
-			authority = rest
-			path = ""
-			slash = index(rest, "/")
-			if (slash > 0) {
-				authority = substr(rest, 1, slash - 1)
-				path = substr(rest, slash)
-			}
-			host = authority
-			port = def_port
-			if (host ~ /^\[.*\]:[0-9]+$/) {
-				sub(/^\[/, "", host)
-				idx = index(host, "]:")
-				port = substr(host, idx + 2) + 0
-				host = substr(host, 1, idx - 1)
-			} else if (host ~ /^[^:]+:[0-9]+$/) {
-				idx = index(host, ":")
-				port = substr(host, idx + 1) + 0
-				host = substr(host, 1, idx - 1)
-			}
-			host_low = tolower(host)
-			sub(/\.$/, "", host_low)
-			if (host_low == "" || host_low == "127.0.0.1" || host_low == "localhost") next
-
-			# Well-known public DNS on standard port & standard path -> skip
-			is_pub = (host_low in pub)
-			has_custom_port = (port != def_port)
-			has_token_path = (path != "" && path != "/" && path != "/dns-query" && path != "/resolve")
-			if (is_pub && !has_custom_port && !has_token_path) next
-
-			if (!seen[raw]++) print raw
-		}
-	'
-}
-
 sub_extract_airport_dns_urls_to_file(){
 	local payload_file="$1"
 	local extractor="$2"
 	local output_file="$3"
+	local sub_tool=""
 	[ -f "${payload_file}" ] || return 1
 	[ -n "${output_file}" ] || return 1
+	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 1
 	case "${extractor}" in
 	clash.nameserver)
-		sub_extract_clash_nameserver_lines "${payload_file}" | sed '/^$/d' | sort -u > "${output_file}"
+		"${sub_tool}" extract-dns --input "${payload_file}" --key nameserver --private-only 0 --output "${output_file}" >/dev/null 2>&1 || return 1
 		;;
 	clash.proxy-server-nameserver)
-		sub_extract_clash_dns_section_lines "${payload_file}" "proxy-server-nameserver" | sub_filter_private_airport_dns_urls | sed '/^$/d' | sort -u > "${output_file}"
+		"${sub_tool}" extract-dns --input "${payload_file}" --key proxy-server-nameserver --private-only 1 --output "${output_file}" >/dev/null 2>&1 || return 1
 		;;
 	*)
 		rm -f "${output_file}"
@@ -1342,14 +1164,9 @@ sub_validate_downloaded_payload_with_tool(){
 		;;
 	json|json-error)
 		# The generic inspector also marks documents with a top-level
-		# "status" or "message" extension as errors. Check for an outbound.
+		# "status" or "message" extension as errors. Check has_outbound from inspect.
 		if [ "${inspect_kind}" = "json-error" ]; then
-			local candidate="${payload_file}"
-			if ! sub_has_json_prefix "${candidate}"; then
-				candidate="${DIR}/sub_file_decode_${short_hash}.txt"
-				sub_decode_base64_payload_file "${payload_file}" "${candidate}" || return 1
-			fi
-			if ! jq -e 'type == "object" and (has("outbounds") or has("outbound"))' "${candidate}" >/dev/null 2>&1; then
+			if ! grep -q '"has_outbound":true' "${inspect_file}" 2>/dev/null; then
 				SUB_LAST_DOWNLOAD_ERROR="json error payload"
 				echo_date "⚠️解析错误！原因：该订阅链接返回了JSON错误响应！"
 				return 1
@@ -1455,34 +1272,14 @@ sub_filter_xray_retired_nodes(){
 	local keep_file="${src_file}.xray_ok.$$"
 	local skip_file="${src_file}.xray_skip.$$"
 	local warn_file="${src_file}.xray_warn.$$"
-	local skip_cnt=0 warn_cnt=0 shown=0 xver="" nname="" nreason="" jq_bin=""
+	local skip_cnt=0 warn_cnt=0 shown=0 xver="" nname="" nreason="" sub_tool=""
 
 	[ -f "${src_file}" ] && [ -s "${src_file}" ] || return 0
-	[ -n "${FSS_XRAY_RETIRED_JQ:-}" ] || return 0
-	jq_bin="$(fss_pick_jq_bin 2>/dev/null)" || jq_bin="jq"
-	# Single jq pass over JSONL:
-	# - hard_retired_reason -> SKIP (do not write)
-	# - allow_insecure_flag_reason (Trojan / Hy2 / TLS allowInsecure=1) -> KEEP & WARN (write and mark as config_err)
-	"${jq_bin}" -rc "${FSS_XRAY_RETIRED_JQ}"'
-		hard_retired_reason as $hr
-		| allow_insecure_flag_reason as $wr
-		| ((.name // ._id // "未命名节点") | tostring | gsub("[\r\n\t]+"; " ")) as $nm
-		| if $hr != "" then
-			"SKIP\t" + $nm + "\t" + $hr
-		  elif $wr != "" then
-			("WARN\t" + $nm + "\t" + $wr),
-			("KEEP\t" + tojson)
-		  else
-			"KEEP\t" + tojson
-		  end
-	' "${src_file}" 2>/dev/null | awk -F '\t' -v kf="${keep_file}" -v sf="${skip_file}" -v wf="${warn_file}" '
-		$1 == "KEEP" { print substr($0, 6) > kf; next }
-		$1 == "SKIP" { print $2 "\t" $3 > sf; next }
-		$1 == "WARN" { print $2 "\t" $3 > wf; next }
-	' || {
+	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 0
+	if ! "${sub_tool}" filter-xray-retired --input "${src_file}" --output "${keep_file}" --skip-output "${skip_file}" --warn-output "${warn_file}" >/dev/null 2>&1; then
 		rm -f "${keep_file}" "${skip_file}" "${warn_file}"
 		return 0
-	}
+	fi
 	[ -s "${skip_file}" ] || [ -s "${warn_file}" ] || {
 		rm -f "${keep_file}" "${skip_file}" "${warn_file}"
 		return 0
@@ -1497,11 +1294,14 @@ sub_filter_xray_retired_nodes(){
 			[ -n "${nname}" ] || continue
 			shown=$((shown + 1))
 			if [ "${shown}" -le 5 ]; then
-				echo_date "  ⚠️标记异常【${nname}】：${nreason}"
+				local short_reason="${nreason%%。*}"
+				short_reason="${short_reason%%（*}"
+				[ -n "${short_reason}" ] || short_reason="${nreason}"
+				echo_date "⚠️标记异常【${nname}】，异常原因：${short_reason}。"
 			fi
 		done < "${warn_file}"
 		if [ "${warn_cnt}" -gt 5 ]; then
-			echo_date "  …其余 $((warn_cnt - 5)) 个 allowInsecure 异常节点已折叠显示（共标记 ${warn_cnt} 个）。"
+			echo_date "…其余 $((warn_cnt - 5)) 个 allowInsecure 异常节点已折叠显示（共标记 ${warn_cnt} 个）。"
 		fi
 		echo_date "💡说明：Xray-core${xver:+（${xver}）}已于 2026-06-01 上游移除不安全的 allowInsecure 参数，并非 fancyss 插件故障；此类节点已自动禁止启用、分流、兜底与测速。若服务端实际使用正规证书，请编辑节点取消勾选“允许不安全”即可恢复使用，或改用 pinnedPeerCertSha256 / verifyPeerCertByName。"
 	fi
@@ -1514,11 +1314,14 @@ sub_filter_xray_retired_nodes(){
 			[ -n "${nname}" ] || continue
 			shown=$((shown + 1))
 			if [ "${shown}" -le 5 ]; then
-				echo_date "  ⛔跳过节点【${nname}】：${nreason}"
+				local short_reason="${nreason%%。*}"
+				short_reason="${short_reason%%（*}"
+				[ -n "${short_reason}" ] || short_reason="${nreason}"
+				echo_date "⛔跳过节点【${nname}】，跳过原因：${short_reason}。"
 			fi
 		done < "${skip_file}"
 		if [ "${skip_cnt}" -gt 5 ]; then
-			echo_date "  …其余 $((skip_cnt - 5)) 个不兼容节点已折叠显示（共跳过 ${skip_cnt} 个）。"
+			echo_date "…其余 $((skip_cnt - 5)) 个不兼容节点已折叠显示（共跳过 ${skip_cnt} 个）。"
 		fi
 		echo_date "💡说明：以上跳过系 Xray-core 新版上游移除不安全或已淘汰的协议/参数所致，并非 fancyss 插件故障；请联系机场或升级服务器端配置（避免使用公网明文 VLESS、旧版 h2/quic/xtls 或自定义 JSON 中含 allowInsecure 等不安全配置）。"
 	fi
@@ -1536,100 +1339,6 @@ sub_filter_xray_retired_nodes(){
 	return 2
 }
 
-sub_filter_fancyss_jsonl_file(){
-	local src_file="$1"
-	local out_file="$2"
-	local row=""
-	local row_kind=""
-	local type_b64=""
-	local xray_b64=""
-	local remarks_b64=""
-	local server_b64=""
-	local line_b64=""
-	local type_id=""
-	local xray_prot=""
-	local remarks=""
-	local server=""
-	local type_name=""
-	local line=""
-	local sep="$(printf '\037')"
-	local rows_file="${out_file}.rows.$$"
-
-	[ -f "${src_file}" ] || return 1
-	[ -n "${out_file}" ] || return 1
-	: > "${out_file}"
-	: > "${rows_file}"
-
-	cat "${src_file}" | jq -Rr 'def text($v): if $v == null then "" elif ($v | type) == "string" then $v else ($v | tostring) end; . as $raw | select($raw != "") | (try ($raw | fromjson) catch null) as $obj | if ($obj | type) != "object" then ["raw", "", "", "", "", ($raw | @base64)] else ["json", (text($obj.type) | @base64), (text($obj.xray_prot) | @base64), (text($obj.name) | @base64), (text(($obj.server // $obj.hy2_server // $obj.naive_server // $obj.anytls_server)) | @base64), ($raw | @base64)] end | join("\u001f")' 2>/dev/null > "${rows_file}" || {
-		rm -f "${rows_file}"
-		return 1
-	}
-	while IFS= read -r row || [ -n "${row}" ]
-	do
-		[ -n "${row}" ] || continue
-		IFS="${sep}" read -r row_kind type_b64 xray_b64 remarks_b64 server_b64 line_b64 <<-EOF
-		${row}
-		EOF
-		line=""
-		[ -n "${line_b64}" ] && line="$(fss_b64_decode "${line_b64}")"
-		[ -n "${line}" ] || continue
-		if [ "${row_kind}" != "json" ];then
-			printf '%s\n' "${line}" >> "${out_file}"
-			continue
-		fi
-		type_id=""
-		xray_prot=""
-		remarks=""
-		server=""
-		[ -n "${type_b64}" ] && type_id="$(fss_b64_decode "${type_b64}")"
-		[ -n "${xray_b64}" ] && xray_prot="$(fss_b64_decode "${xray_b64}")"
-		[ -n "${remarks_b64}" ] && remarks="$(fss_b64_decode "${remarks_b64}")"
-		[ -n "${server_b64}" ] && server="$(fss_b64_decode "${server_b64}")"
-		case "${type_id}" in
-		0)
-			type_name="SS"
-			;;
-		1)
-			type_name="SSR"
-			;;
-		3)
-			type_name="vmess"
-			;;
-		4)
-			type_name="${xray_prot:-xray}"
-			;;
-		5)
-			type_name="trojan"
-			;;
-		6)
-			type_name="Naïve"
-			;;
-		7)
-			type_name="tuic"
-			;;
-		8)
-			type_name="hysteria2"
-			;;
-		9)
-			type_name="AnyTLS"
-			;;
-		*)
-			type_name="node"
-			;;
-		esac
-		filter_nodes "${type_name}" "${remarks}" "${server}" || continue
-		printf '%s\n' "${line}" >> "${out_file}"
-	done < "${rows_file}"
-	rm -f "${rows_file}"
-}
-
-sub_keyword_patterns_can_use_tool(){
-	local combined="${KEY_WORDS_1}${KEY_WORDS_2}"
-	[ -n "${combined}" ] || return 0
-	printf '%s' "${combined}" | grep -Eq '[\[\]\(\)\{\}\*\+\?\^\$\\]' && return 1
-	return 0
-}
-
 sub_try_parse_uri_lines_with_tool(){
 	local input_file="$1"
 	local output_file="$2"
@@ -1638,9 +1347,9 @@ sub_try_parse_uri_lines_with_tool(){
 	local pkg_type="$5"
 	local sub_tool=""
 	local tmp_output="${output_file}.subtool.$$"
-	local filtered_output="${output_file}.filtered.$$"
 	local subtool_log_file="${output_file}.log.$$"
 	local effective_sub_ai=""
+	local effective_force_secure=""
 	local effective_hy2_up=""
 	local effective_hy2_dl=""
 	local effective_hy2_tfo=""
@@ -1648,22 +1357,18 @@ sub_try_parse_uri_lines_with_tool(){
 	local subtool_log_level="summary"
 	local reuse_ids_from=""
 	local diff_output_file=""
-	local diff_summary_file=""
 	local summary_output_file=""
-	local tool_can_filter=1
+	local node_log_output_file=""
 
 	[ -f "${input_file}" ] || return 1
 	[ -n "${output_file}" ] || return 1
 	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 1
 	reuse_ids_from="$(sub_find_local_source_file "${6:-${source_tag}}" 2>/dev/null)" || reuse_ids_from=""
 	SUB_TOOL_DIFF_FILE_CURRENT=""
-	SUB_TOOL_DIFF_SUMMARY_FILE_CURRENT=""
 	SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT=""
-	if ! sub_keyword_patterns_can_use_tool;then
-		tool_can_filter=0
-		echo_date "⚠️当前订阅过滤表达式过于复杂，已回退到兼容模式。请改用简单关键词格式，多个关键词用英文逗号分隔，例如：香港,新加坡,JP"
-	fi
+	SUB_TOOL_NODE_LOG_FILE_CURRENT=""
 	effective_sub_ai=$(sub_get_effective_sub_ai "${SUB_AI}")
+	effective_force_secure=$(sub_get_effective_force_secure "${SUB_FORCE_SECURE}")
 	{
 		read -r effective_hy2_up
 		read -r effective_hy2_dl
@@ -1674,7 +1379,7 @@ sub_try_parse_uri_lines_with_tool(){
 	EOF
 
 	[ "${SUB_TOOL_NODE_LOG}" = "1" ] && subtool_log_level="verbose"
-	rm -f "${tmp_output}" "${filtered_output}" "${subtool_log_file}" >/dev/null 2>&1
+	rm -f "${tmp_output}" "${subtool_log_file}" >/dev/null 2>&1
 	set -- parse-uri-lines \
 		--input "${input_file}" \
 		--output "${tmp_output}" \
@@ -1682,6 +1387,7 @@ sub_try_parse_uri_lines_with_tool(){
 		--mode "${SUB_MODE}" \
 		--pkg-type "${pkg_type}" \
 		--sub-ai "${effective_sub_ai}" \
+		--force-secure "${effective_force_secure}" \
 		--hy2-tfo-switch "${effective_hy2_tfo}" \
 		--hy2-cg-opt "${effective_hy2_cg}" \
 		--log-level "${subtool_log_level}" \
@@ -1694,33 +1400,27 @@ sub_try_parse_uri_lines_with_tool(){
 	[ -n "${SUB_SOURCE_SCOPE}" ] && set -- "$@" --source-scope "${SUB_SOURCE_SCOPE}"
 	[ -n "${SUB_ACTIVE_PROFILE_ID}" ] && set -- "$@" --profile-id "${SUB_ACTIVE_PROFILE_ID}"
 	[ -n "${reuse_ids_from}" ] && set -- "$@" --reuse-ids-from "${reuse_ids_from}"
-	[ "${tool_can_filter}" = "1" ] && [ -n "${KEY_WORDS_1}" ] && set -- "$@" --exclude-pattern "${KEY_WORDS_1}"
-	[ "${tool_can_filter}" = "1" ] && [ -n "${KEY_WORDS_2}" ] && set -- "$@" --include-pattern "${KEY_WORDS_2}"
+	[ -n "${KEY_WORDS_1_RAW}" ] && set -- "$@" --exclude-pattern "${KEY_WORDS_1_RAW}"
+	[ -n "${KEY_WORDS_2_RAW}" ] && set -- "$@" --include-pattern "${KEY_WORDS_2_RAW}"
 	set -- "$@" --keep-info-node "${SUB_KEEP_INFO_NODE}"
-	if [ -n "${reuse_ids_from}" ] && [ "${tool_can_filter}" = "1" ];then
+	if [ -n "${reuse_ids_from}" ];then
 		diff_output_file="${output_file}.diff.$$"
-		diff_summary_file="${output_file}.diff.summary.$$"
-		set -- "$@" --compare-with "${reuse_ids_from}" --diff-output "${diff_output_file}" --diff-summary-output "${diff_summary_file}"
+		set -- "$@" --compare-with "${reuse_ids_from}" --diff-output "${diff_output_file}" --diff-format log
 	fi
-	summary_output_file="${output_file}.summary.$$"
-	set -- "$@" --summary-output "${summary_output_file}"
+	summary_output_file="${output_file}.summary.shell.$$"
+	set -- "$@" --shell-summary-output "${summary_output_file}"
+	if [ "${SUB_TOOL_NODE_LOG}" = "1" ];then
+		node_log_output_file="${output_file}.nodelog.$$"
+		set -- "$@" --node-log-output "${node_log_output_file}"
+	fi
 	[ -n "${effective_hy2_up}" ] && set -- "$@" --hy2-up "${effective_hy2_up}"
 	[ -n "${effective_hy2_dl}" ] && set -- "$@" --hy2-dl "${effective_hy2_dl}"
 	"${sub_tool}" "$@" >/dev/null 2>&1 || {
-		rm -f "${tmp_output}" "${filtered_output}" "${subtool_log_file}" "${diff_output_file}" "${diff_summary_file}" "${summary_output_file}" >/dev/null 2>&1
+		rm -f "${tmp_output}" "${subtool_log_file}" "${diff_output_file}" "${summary_output_file}" "${node_log_output_file}" >/dev/null 2>&1
 		return 1
 	}
 
-	if [ "${tool_can_filter}" = "1" ];then
-		mv -f "${tmp_output}" "${output_file}"
-	else
-		sub_filter_fancyss_jsonl_file "${tmp_output}" "${filtered_output}" || {
-			rm -f "${tmp_output}" "${filtered_output}" "${subtool_log_file}" "${diff_output_file}" "${diff_summary_file}" "${summary_output_file}" >/dev/null 2>&1
-			return 1
-		}
-		mv -f "${filtered_output}" "${output_file}"
-		rm -f "${tmp_output}" >/dev/null 2>&1
-	fi
+	mv -f "${tmp_output}" "${output_file}"
 	rm -f "${subtool_log_file}" >/dev/null 2>&1
 	if [ -s "${output_file}" ];then
 		local kept_total=0
@@ -1732,17 +1432,14 @@ sub_try_parse_uri_lines_with_tool(){
 		if [ -n "${diff_output_file}" ] && [ -f "${diff_output_file}" ];then
 			SUB_TOOL_DIFF_FILE_CURRENT="${diff_output_file}"
 		fi
-		if [ -n "${diff_summary_file}" ] && [ -f "${diff_summary_file}" ];then
-			SUB_TOOL_DIFF_SUMMARY_FILE_CURRENT="${diff_summary_file}"
-		fi
 		if [ -n "${summary_output_file}" ] && [ -f "${summary_output_file}" ];then
 			SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT="${summary_output_file}"
 		fi
+		if [ -n "${node_log_output_file}" ] && [ -f "${node_log_output_file}" ];then
+			SUB_TOOL_NODE_LOG_FILE_CURRENT="${node_log_output_file}"
+		fi
 	else
-		rm -f "${diff_output_file}" >/dev/null 2>&1
-		rm -f "${diff_summary_file}" >/dev/null 2>&1
-		rm -f "${summary_output_file}" >/dev/null 2>&1
-		rm -f "${output_file}" >/dev/null 2>&1
+		rm -f "${diff_output_file}" "${summary_output_file}" "${node_log_output_file}" "${output_file}" >/dev/null 2>&1
 	fi
 	return 0
 }
@@ -1750,12 +1447,13 @@ sub_try_parse_uri_lines_with_tool(){
 sub_update_parsed_cache_meta(){
 	local sub_hash="$1"
 	local parsed_file="$2"
-	local meta_file filter_sig effective_sub_ai effective_hy2_up effective_hy2_dl effective_hy2_tfo effective_hy2_cg
+	local meta_file filter_sig effective_sub_ai effective_force_secure effective_hy2_up effective_hy2_dl effective_hy2_tfo effective_hy2_cg
 	local has_ai_sensitive has_hy2_sensitive mapping_sig
 	[ -n "${sub_hash}" ] || return 1
 	meta_file=$(sub_get_parsed_cache_meta_file "${sub_hash}") || return 1
 	filter_sig=$(sub_get_filter_signature)
 	effective_sub_ai=$(sub_get_effective_sub_ai "${SUB_AI}")
+	effective_force_secure=$(sub_get_effective_force_secure "${SUB_FORCE_SECURE}")
 	{
 		read -r effective_hy2_up
 		read -r effective_hy2_dl
@@ -1771,7 +1469,7 @@ sub_update_parsed_cache_meta(){
 		if grep -q '"type":"8"' "${parsed_file}" 2>/dev/null;then
 			has_hy2_sensitive="1"
 		fi
-		if grep -Eq '"type":"(3|4|5|8)"' "${parsed_file}" 2>/dev/null;then
+		if grep -Eq '"type":"(3|4|5|7|8|9)"' "${parsed_file}" 2>/dev/null;then
 			has_ai_sensitive="1"
 		fi
 	fi
@@ -1784,6 +1482,7 @@ sub_update_parsed_cache_meta(){
 	include_keywords=${KEY_WORDS_2_RAW}
 	sub_mode=${SUB_MODE}
 	sub_ai=${effective_sub_ai}
+	force_secure=${effective_force_secure}
 	keep_info_node=${SUB_KEEP_INFO_NODE}
 	hy2_up=${effective_hy2_up}
 	hy2_dl=${effective_hy2_dl}
@@ -1797,9 +1496,9 @@ sub_update_parsed_cache_meta(){
 
 sub_parsed_cache_meta_matches(){
 	local sub_hash="$1"
-	local meta_file cached_schema cached_exclude cached_include cached_sub_mode cached_sub_ai cached_keep_info_node
+	local meta_file cached_schema cached_exclude cached_include cached_sub_mode cached_sub_ai cached_force_secure cached_keep_info_node
 	local cached_hy2_up cached_hy2_dl cached_hy2_tfo cached_hy2_cg cached_mapping_sig has_ai_sensitive has_hy2_sensitive
-	local current_sub_ai current_hy2_up current_hy2_dl current_hy2_tfo current_hy2_cg current_mapping_sig
+	local current_sub_ai current_force_secure current_hy2_up current_hy2_dl current_hy2_tfo current_hy2_cg current_mapping_sig
 	[ -n "${sub_hash}" ] || return 1
 	meta_file=$(sub_get_parsed_cache_meta_file "${sub_hash}") || return 1
 	[ -f "${meta_file}" ] || return 1
@@ -1808,6 +1507,8 @@ sub_parsed_cache_meta_matches(){
 	cached_include=$(sed -n 's/^include_keywords=//p' "${meta_file}" | sed -n '1p')
 	cached_sub_mode=$(sed -n 's/^sub_mode=//p' "${meta_file}" | sed -n '1p')
 	cached_sub_ai=$(sed -n 's/^sub_ai=//p' "${meta_file}" | sed -n '1p')
+	cached_force_secure=$(sed -n 's/^force_secure=//p' "${meta_file}" | sed -n '1p')
+	[ -n "${cached_force_secure}" ] || cached_force_secure="0"
 	cached_keep_info_node=$(sed -n 's/^keep_info_node=//p' "${meta_file}" | sed -n '1p')
 	cached_hy2_up=$(sed -n 's/^hy2_up=//p' "${meta_file}" | sed -n '1p')
 	cached_hy2_dl=$(sed -n 's/^hy2_dl=//p' "${meta_file}" | sed -n '1p')
@@ -1817,6 +1518,7 @@ sub_parsed_cache_meta_matches(){
 	has_ai_sensitive=$(sed -n 's/^has_ai_sensitive=//p' "${meta_file}" | sed -n '1p')
 	has_hy2_sensitive=$(sed -n 's/^has_hy2_sensitive=//p' "${meta_file}" | sed -n '1p')
 	current_sub_ai=$(sub_get_effective_sub_ai "${SUB_AI}")
+	current_force_secure=$(sub_get_effective_force_secure "${SUB_FORCE_SECURE}")
 	{
 		read -r current_hy2_up
 		read -r current_hy2_dl
@@ -1833,6 +1535,7 @@ sub_parsed_cache_meta_matches(){
 	[ "${cached_exclude}" = "${KEY_WORDS_1_RAW}" ] || return 1
 	[ "${cached_include}" = "${KEY_WORDS_2_RAW}" ] || return 1
 	[ "${cached_sub_mode}" = "${SUB_MODE}" ] || return 1
+	[ "${cached_force_secure}" = "${current_force_secure}" ] || return 1
 	[ "${cached_keep_info_node}" = "${SUB_KEEP_INFO_NODE}" ] || return 1
 	[ "${cached_mapping_sig}" = "${current_mapping_sig}" ] || return 1
 	if [ "${has_ai_sensitive}" = "1" ];then
@@ -1861,56 +1564,6 @@ sub_get_airport_mapping_signature(){
 	fi
 }
 
-sub_fancyss_type_prefix(){
-	local type_id="$1"
-	local xray_prot="$2"
-	case "${type_id}" in
-	0)
-		echo "🟢SS节点："
-		;;
-	1)
-		echo "🔵SSR节点："
-		;;
-	3)
-		echo "🟠vmess节点："
-		;;
-	4)
-		case "${xray_prot}" in
-		vmess)
-			echo "🟠vmess节点："
-			;;
-		vless)
-			echo "🟣vless节点："
-			;;
-		socks)
-			echo "🔹SOCKS5节点："
-			;;
-		*)
-			echo "🟣xray节点："
-			;;
-		esac
-		;;
-	5)
-		echo "🟡trojan节点："
-		;;
-	6)
-		echo "🟧Naïve节点："
-		;;
-	7)
-		echo "🟫tuic节点："
-		;;
-	8)
-		echo "🟤hysteria2节点："
-		;;
-	9)
-		echo "🟨AnyTLS节点："
-		;;
-	*)
-		echo "⚪节点："
-		;;
-	esac
-}
-
 sub_describe_filter_rules(){
 	if [ -n "${KEY_WORDS_1_RAW}" ] && [ -n "${KEY_WORDS_2_RAW}" ];then
 		printf '排除【%s】；保留【%s】' "${KEY_WORDS_1_RAW}" "${KEY_WORDS_2_RAW}"
@@ -1923,33 +1576,16 @@ sub_describe_filter_rules(){
 	fi
 }
 
-sub_get_parse_summary_value(){
-	local file="$1"
-	local key="$2"
-	[ -f "${file}" ] || return 1
-	"$(sub_pick_jq)" -r --arg key "${key}" '.[$key] // 0' "${file}" 2>/dev/null | sed -n '1p'
-}
-
-sub_get_parse_summary_scheme_count(){
-	local file="$1"
-	local bucket="$2"
-	local key="$3"
-	[ -f "${file}" ] || return 1
-	"$(sub_pick_jq)" -r --arg bucket "${bucket}" --arg key "${key}" '.[$bucket][$key] // 0' "${file}" 2>/dev/null | sed -n '1p'
-}
-
 sub_log_fancyss_parse_summary_json(){
 	local file="$1"
-	local total=0
-	local kept=0
-	local filtered=0
-	local supported=0
+	local total=0 kept=0 filtered=0 supported=0
+	local ss=0 ssr=0 vmess=0 vless=0 trojan=0 naive=0 tuic=0 hy2=0 anytls=0 socks5=0
 	local filter_desc=""
-	[ -f "${file}" ] || return 1
-	total=$(sub_get_parse_summary_value "${file}" "uri_lines")
-	kept=$(sub_get_parse_summary_value "${file}" "kept_nodes")
-	filtered=$(sub_get_parse_summary_value "${file}" "filtered_nodes")
-	supported=$(sub_get_parse_summary_value "${file}" "raw_supported_nodes")
+	[ -s "${file}" ] || return 1
+	{
+		read -r _
+		read -r total kept filtered supported ss ssr vmess vless trojan naive tuic hy2 anytls socks5
+	} < "${file}"
 	[ -n "${total}" ] || total=0
 	[ -n "${kept}" ] || kept=0
 	[ -n "${filtered}" ] || filtered=0
@@ -1963,83 +1599,31 @@ sub_log_fancyss_parse_summary_json(){
 			echo_date "ℹ️根据用户定义的订阅过滤规则【${filter_desc}】，并结合当前插件支持情况，最终保留${kept}个节点，具体情况如下："
 		fi
 	else
-		if [ "${supported}" -ne "${kept}" ];then
-			echo_date "ℹ️当前未设置额外订阅过滤规则，结合当前插件支持情况，最终保留${kept}个节点，具体情况如下："
-		else
-			echo_date "ℹ️当前未设置额外订阅过滤规则，最终保留${kept}个节点，具体情况如下："
-		fi
+		echo_date "ℹ️当前未设置额外订阅过滤规则，结合当前插件支持情况，最终保留${kept}个节点，具体情况如下："
 	fi
-	local ss=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "ss")
-	local ssr=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "ssr")
-	local vmess=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "vmess")
-	local vless=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "vless")
-	local trojan=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "trojan")
-	local naive=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "naive")
-	local tuic=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "tuic")
-	local hy2=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "hysteria2")
-	local anytls=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "anytls")
-	local socks5=$(sub_get_parse_summary_scheme_count "${file}" "kept_counts" "socks5")
-	[ -n "${ss}" ] || ss=0
-	[ -n "${ssr}" ] || ssr=0
-	[ -n "${vmess}" ] || vmess=0
-	[ -n "${vless}" ] || vless=0
-	[ -n "${trojan}" ] || trojan=0
-	[ -n "${naive}" ] || naive=0
-	[ -n "${tuic}" ] || tuic=0
-	[ -n "${hy2}" ] || hy2=0
-	[ -n "${anytls}" ] || anytls=0
-	[ -n "${socks5}" ] || socks5=0
-	[ "${ss}" -gt "0" ] && echo_date "🟢SS节点：${ss}个"
-	[ "${ssr}" -gt "0" ] && echo_date "🔵SSR节点：${ssr}个"
-	[ "${vmess}" -gt "0" ] && echo_date "🟠vmess节点：${vmess}个"
-	[ "${vless}" -gt "0" ] && echo_date "🟣vless节点：${vless}个"
-	[ "${trojan}" -gt "0" ] && echo_date "🟡trojan节点：${trojan}个"
-	[ "${naive}" -gt "0" ] && echo_date "🟧Naïve节点：${naive}个"
-	[ "${tuic}" -gt "0" ] && echo_date "🟫tuic节点：${tuic}个"
-	[ "${hy2}" -gt "0" ] && echo_date "🟤hysteria2节点：${hy2}个"
-	[ "${anytls}" -gt "0" ] && echo_date "🟨AnyTLS节点：${anytls}个"
-	[ "${socks5}" -gt "0" ] && echo_date "🔹SOCKS5节点：${socks5}个"
+	[ "${ss:-0}" -gt "0" ] && echo_date "🟢SS节点：${ss}个"
+	[ "${ssr:-0}" -gt "0" ] && echo_date "🔵SSR节点：${ssr}个"
+	[ "${vmess:-0}" -gt "0" ] && echo_date "🟠vmess节点：${vmess}个"
+	[ "${vless:-0}" -gt "0" ] && echo_date "🟣vless节点：${vless}个"
+	[ "${trojan:-0}" -gt "0" ] && echo_date "🟡trojan节点：${trojan}个"
+	[ "${naive:-0}" -gt "0" ] && echo_date "🟧Naïve节点：${naive}个"
+	[ "${tuic:-0}" -gt "0" ] && echo_date "🟫tuic节点：${tuic}个"
+	[ "${hy2:-0}" -gt "0" ] && echo_date "🟤hysteria2节点：${hy2}个"
+	[ "${anytls:-0}" -gt "0" ] && echo_date "🟨AnyTLS节点：${anytls}个"
+	[ "${socks5:-0}" -gt "0" ] && echo_date "🔹SOCKS5节点：${socks5}个"
 	return 0
 }
 
 sub_collect_protocol_counts_from_summary(){
 	local file="$1"
-	local pkg_type="$2"
-	local raw=0 ss=0 ssr=0 vmess=0 vless=0 trojan=0 hy2=0 tuic=0 naive=0 anytls=0 socks5=0 total=0
-	[ -f "${file}" ] || {
+	local line1=""
+	[ -s "${file}" ] || {
 		echo "0 0 0 0 0 0 0 0 0 0 0 0"
 		return 1
 	}
-	raw=$(sub_get_parse_summary_value "${file}" "uri_lines")
-	[ -n "${raw}" ] || raw=$(sub_get_parse_summary_value "${file}" "total_lines")
-	ss=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "ss")
-	ssr=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "ssr")
-	vmess=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "vmess")
-	vless=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "vless")
-	trojan=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "trojan")
-	hy2=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "hysteria2")
-	tuic=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "tuic")
-	naive=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "naive")
-	anytls=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "anytls")
-	socks5=$(sub_get_parse_summary_scheme_count "${file}" "raw_counts" "socks5")
-	[ -n "${raw}" ] || raw=0
-	[ -n "${ss}" ] || ss=0
-	[ -n "${ssr}" ] || ssr=0
-	[ -n "${vmess}" ] || vmess=0
-	[ -n "${vless}" ] || vless=0
-	[ -n "${trojan}" ] || trojan=0
-	[ -n "${hy2}" ] || hy2=0
-	[ -n "${tuic}" ] || tuic=0
-	[ -n "${naive}" ] || naive=0
-	[ -n "${anytls}" ] || anytls=0
-	[ -n "${socks5}" ] || socks5=0
-	total=$((ss + ssr + vmess + vless + trojan + hy2 + anytls + socks5))
-	if [ "${pkg_type}" = "full" ];then
-		total=$((total + tuic + naive))
-	fi
-	echo "${raw} ${ss} ${ssr} ${vmess} ${vless} ${trojan} ${hy2} ${tuic} ${naive} ${anytls} ${socks5} ${total}"
+	IFS= read -r line1 < "${file}"
+	[ -n "${line1}" ] && echo "${line1}" || echo "0 0 0 0 0 0 0 0 0 0 0 0"
 }
-
 sub_log_protocol_counts(){
 	local raw="$1"
 	local ss="$2"
@@ -2083,95 +1667,44 @@ sub_log_protocol_counts(){
 }
 
 sub_log_fancyss_parse_nodes(){
-	local file="$1"
-	local meta=""
-	local type_id=""
-	local xray_prot=""
-	local name=""
-	local prefix=""
-	local delim="$(printf '\037')"
+	local log_file="${1:-${SUB_TOOL_NODE_LOG_FILE_CURRENT}}"
+	local line=""
 	[ "${SUB_TOOL_NODE_LOG}" = "1" ] || return 0
-	[ -f "${file}" ] || return 0
-	run jq -r '[.type // "", .xray_prot // "", .name // ""] | join("\u001f")' "${file}" 2>/dev/null | while IFS="${delim}" read -r type_id xray_prot name
+	[ -s "${log_file}" ] || return 0
+	while IFS= read -r line || [ -n "${line}" ]
 	do
-		[ -n "${name}" ] || continue
-		prefix=$(sub_fancyss_type_prefix "${type_id}" "${xray_prot}")
-		echo_date "${prefix}${name}"
-	done
+		[ -n "${line}" ] && echo_date "${line}"
+	done < "${log_file}"
 }
 
-# Accept one full client document or an array of documents. jq validates the
-# envelope first. Split the original text so older jq builds cannot round a
-# number inside a user's routing policy, second outbound or storage template.
 sub_parse_xdrive_json() (
 	umask 077
-	local input="$1" output="$2" group="$3" rows="${2}.docs.$$" pending="${2}.pending.$$"
-	trap 'rm -f "$rows" "${rows}.err" "$pending"' EXIT
-	if ! jq -es 'length == 1 and (.[0] | type == "object" or
-		(type == "array" and length > 0 and all(.[]; type == "object")))' "$input" >/dev/null 2>&1; then
-		echo_date "⚠️请输入一个完整的 XDRIVE 客户端 JSON，或由这些配置组成的非空数组。已保留原节点。"
+	local input="$1" output="$2" group="$3"
+	local use_filter="${4:-0}"
+	local stat_file="${5:-}"
+	local sub_tool="" err_file="${2}.xdrive.err.$$" out_stat=""
+	trap 'rm -f "$err_file"' EXIT
+	sub_tool="$(pick_sub_tool 2>/dev/null)" || {
+		echo_date "⚠️错误：未找到 sub-tool 二进制文件，无法解析 XDRIVE JSON！"
+		return 1
+	}
+	set -- parse-xdrive --input "${input}" --output "${output}" --mode "${SUB_MODE:-7}"
+	[ -n "${group}" ] && set -- "$@" --group "${group}"
+	if [ "${use_filter}" = "1" ]; then
+		set -- "$@" --keep-info-node "${SUB_KEEP_INFO_NODE}"
+		[ -n "${KEY_WORDS_1_RAW}" ] && set -- "$@" --exclude-pattern "${KEY_WORDS_1_RAW}"
+		[ -n "${KEY_WORDS_2_RAW}" ] && set -- "$@" --include-pattern "${KEY_WORDS_2_RAW}"
+	else
+		set -- "$@" --keep-info-node 1
+	fi
+	if ! out_stat="$("${sub_tool}" "$@" 2>"${err_file}")"; then
+		local err_msg=""
+		err_msg="$(sed -n '1p' "${err_file}" 2>/dev/null)"
+		echo_date "⚠️${err_msg:-XDRIVE JSON 配置无效，本次导入已取消。}"
 		return 1
 	fi
-	LC_ALL=C awk '
-		NR == 1 { sub(/^\357\273\277/, "") }
-		{
-			width=length($0)
-			for (i=1; i<=width; i++) {
-				c=substr($0,i,1)
-				if (quoted) {
-					printf "%s",c
-					if (escaped) escaped=0
-					else if (c=="\\") escaped=1
-					else if (c=="\"") quoted=0
-					continue
-				}
-				if (c ~ /[[:space:]]/) continue
-				if (depth==0 && c!="{") continue
-				printf "%s",c
-				if (c=="\"") quoted=1
-				else if (c=="{" || c=="[") depth++
-				else if (c=="}" || c=="]") { depth--; if (!depth) printf "\n" }
-			}
-		}' "$input" > "$rows" || return 1
-
-	if ! jq -Rnec --argjson defaults "$SUB_XRAY_DEFAULTS" --arg group "$group" --arg mode "$SUB_MODE" '
-		def filled: type == "string" and length > 0;
-		def nonnegative: type == "number" and . >= 0 and floor == .;
-		def require($test; $message): if $test then . else error($message) end;
-		inputs as $raw | ($raw | fromjson) as $doc
-		| ($doc.outbound // $doc.outbounds | if type == "array" then .[0] else . end) as $ob
-		| $ob.settings.vnext[0] as $server | $server.users[0] as $user
-		| $ob.streamSettings.xdriveSettings as $store
-		| require($ob.protocol == "vless" and $ob.streamSettings.network == "xdrive"; "VLESS / XDRIVE")
-		| require(($ob.streamSettings.security | . == null or . == "" or . == "none" or . == "tls"); "传输安全仅支持 TLS 或关闭")
-		| require(($server.address | filled) and ($server.port | type == "number" and . >= 1 and . <= 65535 and floor == .); "地址或端口")
-		| require(($user.id | filled) and ($user.encryption | filled) and $user.encryption != "none" and ($user.flow // "") == ""; "UUID、encryption 或 flow")
-		| require($ob.mux.enabled == true and (($ob.mux.concurrency // 0) | nonnegative) and (($ob.mux.xudpConcurrency // 0) | nonnegative) and $ob.mux.xudpProxyUDP443 != "skip"; "Mux")
-		| require((if $store.service == "template" then
-			all($store.template | .put.url,.get.url,.delete.url,.list.url,.list.namesRegex; filled)
-		  elif $store.service == "s3" then
-			($store.remoteFolder | filled) and ($store.s3.bucket | filled) and ($store.s3.endpoint | filled and test("^https?://";"i")) and
-			($store.secrets | type == "array" and length >= 2 and length <= 3 and (.[0] | filled) and (.[1] | filled))
-		  elif $store.service == "google-drive" or $store.service == "Google Drive" then
-			($store.remoteFolder | filled) and ($store.secrets | type == "array" and length == 3 and all(.[]; filled))
-		  elif $store.service == "local" then ($store.remoteFolder | filled)
-		  else false end); "存储后端参数")
-		| {type:"4", xray_prot:"vless", xray_use_json:"1", xray_json:$raw, _b64_mode:"raw",
-		   name:([$doc.remarks,$ob.tag,("XDRIVE " + $server.address + ":" + ($server.port|tostring))] | map(select(filled)) | first | gsub("[[:cntrl:]]";" ")),
-		   server:$server.address, mode:$mode}
-		+ (if $group == "" then {} else {group:$group} end)
-		| $defaults + .
-	' "$rows" > "$pending" 2>"${rows}.err"; then
-		# jq errors from malformed types may contain source values. Only show
-		# the input document number and our own validation messages.
-		local item reason
-		item=$(sed -n 's/.*(at .*:\([0-9][0-9]*\)):.*/\1/p' "${rows}.err" | head -n1)
-		reason=$(sed -n 's/^.*): //p' "${rows}.err" | head -n1)
-		case "$reason" in "VLESS / XDRIVE"|"传输安全仅支持 TLS 或关闭"|"地址或端口"|"UUID、encryption 或 flow"|"Mux"|"存储后端参数") ;; *) reason="字段类型或配置结构" ;; esac
-		echo_date "⚠️第 ${item:-1} 个 XDRIVE 配置无效（${reason}），本次导入已取消。"
-		return 1
-	fi
-	mv -f "$pending" "$output"
+	[ -n "${stat_file}" ] && printf '%s\n' "${out_stat}" > "${stat_file}"
+	return 0
 )
 
 # A transport name alone cannot reconstruct a storage outbound. Filter before
@@ -2328,15 +1861,15 @@ sub_restore_from_parsed_cache(){
 		sub_tool="$(pick_sub_tool 2>/dev/null)" || sub_tool=""
 		if [ -n "${sub_tool}" ];then
 			compare_file="${parsed_cache}.restore.diff.$$"
-			compare_summary_file="${parsed_cache}.restore.summary.$$"
-			if "${sub_tool}" compare-fancyss --old "${local_file}" --new "${parsed_cache}" --output "${compare_file}" --diff-summary-output "${compare_summary_file}" >/dev/null 2>&1;then
-				sub_log_nodes_diff_tsv_file "${compare_file}" "${compare_summary_file}"
+			if "${sub_tool}" compare-fancyss --old "${local_file}" --new "${parsed_cache}" --output "${compare_file}" --diff-format log >/dev/null 2>&1;then
+				sub_log_nodes_diff_tsv_file "${compare_file}"
 			fi
-			rm -f "${compare_file}" "${compare_summary_file}" >/dev/null 2>&1
+			rm -f "${compare_file}" >/dev/null 2>&1
 		fi
 	fi
 	[ -n "${local_file}" ] || local_file="${DIR}/local_${sub_count}_${short_hash}.txt"
-	jq -c 'del(._id, ._rev, ._updated_at, ._created_at)' "${parsed_cache}" > "${local_file}.cache" &&
+	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 1
+	"${sub_tool}" jsonl-meta --input "${parsed_cache}" --action strip-cache --output "${local_file}.cache" >/dev/null 2>&1 &&
 		mv -f "${local_file}.cache" "${local_file}" || return 1
 	sub_mark_active_source_tag "${short_hash}"
 	sub_mark_changed_source_tag "${short_hash}"
@@ -2375,22 +1908,18 @@ sub_prepare_schema2_export_jsonl(){
 
 sub_extract_groups_from_file(){
 	local file_path="$1"
+	local sub_tool=""
 	[ -f "${file_path}" ] || return 0
-	jq -r '.group // "null"' "${file_path}" 2>/dev/null
+	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 0
+	"${sub_tool}" jsonl-meta --input "${file_path}" --action groups 2>/dev/null
 }
 
 sub_first_line_meta_tsv(){
 	local file_path="$1"
-	local first_line=""
-	[ -f "${file_path}" ] || return 0
-	first_line="$(sed -n '1p' "${file_path}" 2>/dev/null)"
-	[ -n "${first_line}" ] || return 0
-	printf '%s' "${first_line}" | jq -r '[
-		(._airport_identity // ""),
-		(._source_scope // ""),
-		(._source_url_hash // ""),
-		(.group // "")
-	] | join("\u001f")' 2>/dev/null
+	local sub_tool=""
+	[ -s "${file_path}" ] || return 0
+	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 0
+	"${sub_tool}" jsonl-meta --input "${file_path}" --action first-meta 2>/dev/null
 }
 
 sub_refresh_node_state(){
@@ -2442,12 +1971,6 @@ sub_get_node_snapshot_plain(){
 	fss_node_json_snapshot_tsv "${node_json}"
 }
 
-sub_node_exists_in_order(){
-	local node_id="$1"
-	[ -z "${node_id}" ] && return 1
-	sub_list_node_ids | grep -Fxq "${node_id}"
-}
-
 sub_capture_active_nodes(){
 	local current_snapshot=""
 	local failover_snapshot=""
@@ -2465,30 +1988,6 @@ sub_capture_active_nodes(){
 	[ -n "${FAILOVER_NODE_IDENTITY}" ] || FAILOVER_NODE_IDENTITY=$(sub_get_node_identity_plain "${FAILOVER_NODE}")
 }
 
-sub_find_node_id_in_file(){
-	local file="$1"
-	local name="$2"
-	local type="$3"
-	local server="$4"
-	local port="$5"
-	[ -f "${file}" ] || return 1
-	jq -r \
-		--arg name "${name}" \
-		--arg type "${type}" \
-		--arg server "${server}" \
-		--arg port "${port}" \
-	'select((.name // "") == $name and (.type // "") == $type and ((.server // .hy2_server // "") == $server) and ((.port // .hy2_port // "") == $port)) | ._id // empty' \
-		"${file}" 2>/dev/null | sed -n '1p'
-}
-
-sub_find_node_id_by_identity_in_file(){
-	local file="$1"
-	local identity="$2"
-	[ -f "${file}" ] || return 1
-	[ -n "${identity}" ] || return 1
-	jq -r --arg identity "${identity}" 'select((._identity // "") == $identity) | ._id // empty' "${file}" 2>/dev/null | sed -n '1p'
-}
-
 sub_export_local_node_json(){
 	local node_id="$1"
 	local node_tool=""
@@ -2499,56 +1998,10 @@ sub_export_local_node_json(){
 
 sub_nodes_file_md5(){
 	local file="$1"
+	local sub_tool=""
 	[ -f "${file}" ] || return 1
-	jq -S -c "${SUB_NORMALIZE_JSON_JQ}"'
-			def legacy_b64_mode:
-				((._b64_mode // "") != "raw") and (((._source // "") == "") or ((._source // "") == "subscribe"));
-			def decode_b64_field($field):
-				if legacy_b64_mode and has($field) and (.[$field] // "") != "" then
-					.[$field] as $raw | .[$field] |= (try @base64d catch $raw)
-				else
-					.
-				end;
-		decode_b64_field("password")
-		| decode_b64_field("naive_pass")
-		| decode_b64_field("v2ray_json")
-		| decode_b64_field("xray_json")
-		| decode_b64_field("tuic_json")
-		| if has("v2ray_json") then .v2ray_json |= normalize_json_config else . end
-		| if has("xray_json") then .xray_json |= normalize_json_config else . end
-		| if has("tuic_json") then .tuic_json |= normalize_json_config else . end
-		| del(._id, ._schema, ._rev, ._source, ._updated_at, ._created_at, ._migrated_from, ._b64_mode, .server_ip, .latency, .ping)
-	' "${file}" 2>/dev/null | md5sum | awk '{print $1}'
-}
-
-sub_nodes_file_sorted_md5(){
-	local file="$1"
-	[ -f "${file}" ] || return 1
-	jq -S -c "${SUB_NORMALIZE_JSON_JQ}"'
-			def legacy_b64_mode:
-				((._b64_mode // "") != "raw") and (((._source // "") == "") or ((._source // "") == "subscribe"));
-			def decode_b64_field($field):
-				if legacy_b64_mode and has($field) and (.[$field] // "") != "" then
-					.[$field] as $raw | .[$field] |= (try @base64d catch $raw)
-				else
-					.
-				end;
-		decode_b64_field("password")
-		| decode_b64_field("naive_pass")
-		| decode_b64_field("v2ray_json")
-		| decode_b64_field("xray_json")
-		| decode_b64_field("tuic_json")
-		| if has("v2ray_json") then .v2ray_json |= normalize_json_config else . end
-		| if has("xray_json") then .xray_json |= normalize_json_config else . end
-		| if has("tuic_json") then .tuic_json |= normalize_json_config else . end
-		| del(._id, ._schema, ._rev, ._source, ._updated_at, ._created_at, ._migrated_from, ._b64_mode, .server_ip, .latency, .ping)
-	' "${file}" 2>/dev/null | sort | md5sum | awk '{print $1}'
-}
-
-sub_nodes_file_identity_md5(){
-	local file="$1"
-	[ -f "${file}" ] || return 1
-	jq -r '[.type // "", .xray_prot // "", .name // ""] | @tsv' "${file}" 2>/dev/null | sort -u | md5sum | awk '{print $1}'
+	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 1
+	"${sub_tool}" hash-nodes --input "${file}" --mode canonical 2>/dev/null
 }
 
 sub_file_has_identity_fields(){
@@ -2587,244 +2040,25 @@ sub_prepare_identity_view_file(){
 	fss_enrich_node_identity_file "${input_file}" "${output_file}" "${explicit_airport}" "${explicit_scope}" "${explicit_url_hash}" "${explicit_source}"
 }
 
-sub_prepare_canonical_identity_view_file(){
-	local input_file="$1"
-	local output_file="$2"
-	local explicit_airport="$3"
-	local explicit_scope="$4"
-	local explicit_url_hash="$5"
-	local explicit_source="$6"
-	local tmp_file="${output_file}.canon.$$"
-
-	[ -f "${input_file}" ] || return 1
-	[ -n "${output_file}" ] || return 1
-	jq -c "${SUB_NORMALIZE_JSON_JQ}"'
-		def legacy_b64_mode:
-			((._b64_mode // "") != "raw") and (((._source // "") == "") or ((._source // "") == "subscribe"));
-		def decode_b64_field($field):
-			if legacy_b64_mode and has($field) and (.[$field] // "") != "" then
-				.[$field] as $raw | .[$field] |= (try @base64d catch $raw)
-			else
-				.
-			end;
-		with_entries(select(.value != "" and .value != null))
-		| decode_b64_field("password")
-		| decode_b64_field("naive_pass")
-		| decode_b64_field("v2ray_json")
-		| decode_b64_field("xray_json")
-		| decode_b64_field("tuic_json")
-		| if has("v2ray_json") then .v2ray_json |= normalize_json_config else . end
-		| if has("xray_json") then .xray_json |= normalize_json_config else . end
-		| if has("tuic_json") then .tuic_json |= normalize_json_config else . end
-		| del(
-			._airport_identity,
-			._source_scope,
-			._identity_primary,
-			._identity_secondary,
-			._identity,
-			._identity_ver
-		)
-	' "${input_file}" > "${tmp_file}" 2>/dev/null || {
-		rm -f "${tmp_file}"
-		return 1
-	}
-	fss_enrich_node_identity_file "${tmp_file}" "${output_file}" "${explicit_airport}" "${explicit_scope}" "${explicit_url_hash}" "${explicit_source}" || {
-		rm -f "${tmp_file}" "${output_file}"
-		return 1
-	}
-	rm -f "${tmp_file}"
-}
-
-sub_prepare_current_nodes_identity_export(){
-	local output_file="$1"
-	[ -n "${output_file}" ] || return 1
-	sub_prepare_schema2_export_jsonl || return 1
-	cp -f "${SCHEMA2_EXPORT_JSONL}" "${output_file}"
-}
-
-keyword_filter_alias_tokens(){
-	case "$1" in
-	*香港*|*[Hh][Oo][Nn][Gg]*|HK|hk|Hk|hK)
-		printf '%s\n' '香港|[Hh][Oo][Nn][Gg][[:space:]]*[Kk][Oo][Nn][Gg]|[Hh][Oo][Nn][Gg]|(^|[^[:alnum:]])[Hh][Kk]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*新加坡*|*[Ss][Ii][Nn][Gg]*|SG|sg|Sg|sG)
-		printf '%s\n' '新加坡|[Ss][Ii][Nn][Gg][Aa][Pp][Oo][Rr][Ee]|[Ss][Ii][Nn][Gg]|(^|[^[:alnum:]])[Ss][Gg]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*美国*|*美國*|*[Uu][Nn][Ii][Tt][Ee][Dd]*[Ss][Tt][Aa][Tt][Ee][Ss]*|*[Aa][Mm][Ee][Rr][Ii][Cc][Aa]*|USA|usa|US|us)
-		printf '%s\n' '美国|美國|[Uu][Nn][Ii][Tt][Ee][Dd][[:space:]]*[Ss][Tt][Aa][Tt][Ee][Ss]|USA|usa|(^|[^[:alnum:]])[Uu][Ss]([0-9]|[^[:alpha:]]|$)|[Aa][Mm][Ee][Rr][Ii][Cc][Aa]'
-		;;
-	*日本*|*[Jj][Aa][Pp][Aa][Nn]*|JP|jp)
-		printf '%s\n' '日本|[Jj][Aa][Pp][Aa][Nn]|(^|[^[:alnum:]])[Jj][Pp]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*台湾*|*台灣*|*[Tt][Aa][Ii][Ww][Aa][Nn]*|TW|tw)
-		printf '%s\n' '台湾|台灣|[Tt][Aa][Ii][Ww][Aa][Nn]|(^|[^[:alnum:]])[Tt][Ww]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*韩国*|*韓國*|*[Kk][Oo][Rr][Ee][Aa]*|KR|kr)
-		printf '%s\n' '韩国|韓國|[Kk][Oo][Rr][Ee][Aa]|(^|[^[:alnum:]])[Kk][Rr]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*英国*|*英國*|*[Uu][Nn][Ii][Tt][Ee][Dd]*[Kk][Ii][Nn][Gg][Dd][Oo][Mm]*|*[Bb][Rr][Ii][Tt][Aa][Ii][Nn]*|UK|uk|GB|gb)
-		printf '%s\n' '英国|英國|[Uu][Nn][Ii][Tt][Ee][Dd][[:space:]]*[Kk][Ii][Nn][Gg][Dd][Oo][Mm]|[Bb][Rr][Ii][Tt][Aa][Ii][Nn]|(^|[^[:alnum:]])([Uu][Kk]|[Gg][Bb])([0-9]|[^[:alpha:]]|$)'
-		;;
-	*德国*|*德國*|*[Gg][Ee][Rr][Mm][Aa][Nn][Yy]*|DE|de)
-		printf '%s\n' '德国|德國|[Gg][Ee][Rr][Mm][Aa][Nn][Yy]|(^|[^[:alnum:]])[Dd][Ee]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*法国*|*法國*|*[Ff][Rr][Aa][Nn][Cc][Ee]*|FR|fr)
-		printf '%s\n' '法国|法國|[Ff][Rr][Aa][Nn][Cc][Ee]|(^|[^[:alnum:]])[Ff][Rr]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*荷兰*|*荷蘭*|*[Nn][Ee][Tt][Hh][Ee][Rr][Ll][Aa][Nn][Dd][Ss]*|*[Hh][Oo][Ll][Ll][Aa][Nn][Dd]*|NL|nl)
-		printf '%s\n' '荷兰|荷蘭|[Nn][Ee][Tt][Hh][Ee][Rr][Ll][Aa][Nn][Dd][Ss]|[Hh][Oo][Ll][Ll][Aa][Nn][Dd]|(^|[^[:alnum:]])[Nn][Ll]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*加拿大*|*[Cc][Aa][Nn][Aa][Dd][Aa]*|CA|ca)
-		printf '%s\n' '加拿大|[Cc][Aa][Nn][Aa][Dd][Aa]|(^|[^[:alnum:]])[Cc][Aa]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*澳大利亚*|*澳大利亞*|*澳洲*|*[Aa][Uu][Ss][Tt][Rr][Aa][Ll][Ii][Aa]*|AU|au)
-		printf '%s\n' '澳大利亚|澳大利亞|澳洲|[Aa][Uu][Ss][Tt][Rr][Aa][Ll][Ii][Aa]|(^|[^[:alnum:]])[Aa][Uu]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*俄罗斯*|*俄羅斯*|*[Rr][Uu][Ss][Ss][Ii][Aa]*|RU|ru)
-		printf '%s\n' '俄罗斯|俄羅斯|[Rr][Uu][Ss][Ss][Ii][Aa]|(^|[^[:alnum:]])[Rr][Uu]([0-9]|[^[:alpha:]]|$)'
-		;;
-	*)
-		return 1
-		;;
-	esac
-}
-
-keyword_filter_short_ascii_code(){
-	case "$1" in
-	[A-Za-z][A-Za-z])
-		return 0
-		;;
-	*)
-		return 1
-		;;
-	esac
-}
-
-keyword_filter_match_token_text(){
-	local text="$1"
-	local token="$2"
-	local alias_pattern=""
-	[ -n "${token}" ] || return 1
-	if keyword_filter_short_ascii_code "${token}";then
-		if printf '%s' "${text}" | grep -Eiq "(^|[^[:alnum:]])${token}([0-9]|[^[:alpha:]]|$)" 2>/dev/null;then
-			printf '%s' "${text}" | grep -Eio "(^|[^[:alnum:]])${token}([0-9]|[^[:alpha:]]|$)" 2>/dev/null | sed -n '1p'
-			return 0
-		fi
-	else
-		if printf '%s' "${text}" | grep -Eiq "${token}" 2>/dev/null; then
-			printf '%s' "${text}" | grep -Eio "${token}" 2>/dev/null | sed -n '1p'
-			return 0
-		fi
-	fi
-	alias_pattern="$(keyword_filter_alias_tokens "${token}" 2>/dev/null)" || alias_pattern=""
-	[ -n "${alias_pattern}" ] || return 1
-	if printf '%s' "${text}" | grep -Eiq "${alias_pattern}" 2>/dev/null; then
-		printf '%s' "${text}" | grep -Eio "${alias_pattern}" 2>/dev/null | sed -n '1p'
-		return 0
-	fi
-	return 1
-}
-
-keyword_filter_match_text(){
-	local text="$1"
-	local pattern="$2"
-	local token=""
-	[ -n "${pattern}" ] || return 1
-	while IFS= read -r token
-	do
-		[ -n "${token}" ] || continue
-		keyword_filter_match_token_text "${text}" "${token}" && return 0
-	done <<EOF
-$(printf '%s' "${pattern}" | tr '|' '\n')
-EOF
-	return 1
-}
-
 sub_filter_offline_duplicate_nodes(){
 	local input_file="$1"
-	local current_file="${input_file}.current.$$"
-	local identity_file="${input_file}.identity.$$"
-	local seen_pairs="${input_file}.seen_pairs.$$"
-	local import_map="${input_file}.import_map.$$"
-	local filtered_file="${input_file}.filtered.$$"
-	local duplicate_count=0
-	local salt_idx=0
-	local node_name=""
-	local node_secondary=""
-	local blob=""
-	local pair=""
+	local node_tool="" out_file="${input_file}.dedup.$$" ren_file="${input_file}.renamed.$$"
 	local new_name=""
-	local new_pair=""
-	local raw_json=""
-	local renamed_json=""
-	local updated_json=""
-	local suffix=""
-
 	[ -s "${input_file}" ] || return 0
-	sub_prepare_current_nodes_identity_export "${current_file}" || return 0
-	[ -s "${current_file}" ] || {
-		rm -f "${current_file}"
-		return 0
-	}
-	sub_prepare_identity_view_file "${input_file}" "${identity_file}" "local" "local" "" "manual" || {
-		rm -f "${current_file}" "${identity_file}"
-		return 0
-	}
-
-	run jq -r '[.name // "", ._identity_secondary // ""] | @tsv' "${current_file}" 2>/dev/null | sort -u > "${seen_pairs}" || {
-		rm -f "${current_file}" "${identity_file}" "${seen_pairs}"
-		return 0
-	}
-	run jq -r '[.name // "", ._identity_secondary // "", (. | @base64)] | @tsv' "${identity_file}" 2>/dev/null > "${import_map}" || {
-		rm -f "${current_file}" "${identity_file}" "${seen_pairs}" "${import_map}"
-		return 0
-	}
-
-	: > "${filtered_file}"
-	while IFS='	' read -r node_name node_secondary blob
-	do
-		[ -n "${blob}" ] || continue
-		pair=$(printf '%s\t%s' "${node_name}" "${node_secondary}")
-		if grep -Fqx "${pair}" "${seen_pairs}" 2>/dev/null;then
-			duplicate_count=$((duplicate_count + 1))
-			raw_json=$(printf '%s' "${blob}" | base64 -d 2>/dev/null)
-			[ -n "${raw_json}" ] || continue
-			while : ;do
-				salt_idx=$((salt_idx + 1))
-				if [ -r "/proc/sys/kernel/random/uuid" ];then
-					suffix=$(cat /proc/sys/kernel/random/uuid 2>/dev/null | tr -d '-' | cut -c1-4)
-				else
-					suffix=$(fss_identity_hash_v1 "${node_name}_${node_secondary}_${salt_idx}_$$_$(date +%s)" | cut -c1-4)
-				fi
-				[ -n "${suffix}" ] || suffix=$(printf '%04d' "${salt_idx}")
-				new_name="${node_name}-${suffix}"
-				new_pair=$(printf '%s\t%s' "${new_name}" "${node_secondary}")
-				if ! grep -Fqx "${new_pair}" "${seen_pairs}" 2>/dev/null;then
-					break
-				fi
-			done
-			updated_json=$(printf '%s' "${raw_json}" | jq -c --arg name "${new_name}" '.name = $name' 2>/dev/null) || updated_json=""
-			[ -n "${updated_json}" ] || updated_json="${raw_json}"
-			renamed_json="${updated_json}"
-			updated_json=$(fss_enrich_node_identity_json "${renamed_json}" "local" "local" "" "manual" 2>/dev/null) || true
-			[ -n "${updated_json}" ] || updated_json="${renamed_json}"
-			printf '%s\n' "${updated_json}" >> "${filtered_file}"
-			printf '%s\n' "${new_pair}" >> "${seen_pairs}"
-			echo_date "ℹ️离线节点解析完毕，检测到名字和参数相同节点，已将节点名改为${new_name}"
-			continue
+	node_tool="$(pick_node_tool 2>/dev/null)" || return 0
+	if "${node_tool}" dedup-offline --input "${input_file}" --output "${out_file}" --renamed-output "${ren_file}" >/dev/null 2>&1; then
+		if [ -s "${ren_file}" ]; then
+			while IFS= read -r new_name || [ -n "${new_name}" ]; do
+				[ -n "${new_name}" ] && echo_date "ℹ️离线节点解析完毕，检测到名字和参数相同节点，已将节点名改为${new_name}"
+			done < "${ren_file}"
+			mv -f "${out_file}" "${input_file}"
+		else
+			rm -f "${out_file}"
 		fi
-		printf '%s' "${blob}" | base64 -d >> "${filtered_file}" 2>/dev/null || true
-		echo >> "${filtered_file}"
-		printf '%s\n' "${pair}" >> "${seen_pairs}"
-	done < "${import_map}"
-
-	if [ "${duplicate_count}" -eq 0 ];then
-		rm -f "${current_file}" "${identity_file}" "${seen_pairs}" "${import_map}" "${filtered_file}"
-		return 0
+	else
+		rm -f "${out_file}"
 	fi
-
-	mv -f "${filtered_file}" "${input_file}"
-	rm -f "${current_file}" "${identity_file}" "${seen_pairs}" "${import_map}"
+	rm -f "${ren_file}"
 	return 0
 }
 
@@ -2853,13 +2087,7 @@ sub_file_identity_scope_matches(){
 sub_log_nodes_file_change_detail(){
 	local local_file="$1"
 	local online_file="$2"
-	local sub_tool=""
-	local compare_file=""
-	local local_identity_file=""
-	local online_identity_file=""
-	local line="" reason="" old_id="" new_id="" type_id="" xray_prot="" old_name="" new_name=""
-	local prefix=""
-	local param_changed=0 renamed=0 deleted=0 added=0
+	local sub_tool="" compare_file=""
 
 	[ "${SUB_TOOL_NODE_LOG}" = "1" ] || return 0
 	[ -f "${local_file}" ] || return 0
@@ -2867,309 +2095,48 @@ sub_log_nodes_file_change_detail(){
 
 	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 0
 	compare_file="${online_file}.compare.$$"
-	local_identity_file="${local_file}.identity_cmp.$$"
-	online_identity_file="${online_file}.identity_cmp.$$"
-	sub_prepare_canonical_identity_view_file "${local_file}" "${local_identity_file}" "" "" "" "" >/dev/null 2>&1 || true
-	sub_prepare_canonical_identity_view_file "${online_file}" "${online_identity_file}" "" "" "" "" >/dev/null 2>&1 || true
-	if [ -s "${local_identity_file}" ] && [ -s "${online_identity_file}" ] && "${sub_tool}" compare-fancyss --old "${local_identity_file}" --new "${online_identity_file}" --output "${compare_file}" >/dev/null 2>&1;then
-		while IFS= read -r line
-		do
-			[ -n "${line}" ] || continue
-			reason=$(printf '%s\n' "${line}" | awk -F '\t' '{print $1}')
-			old_id=$(printf '%s\n' "${line}" | awk -F '\t' '{print $2}')
-			new_id=$(printf '%s\n' "${line}" | awk -F '\t' '{print $3}')
-			type_id=$(printf '%s\n' "${line}" | awk -F '\t' '{print $4}')
-			xray_prot=$(printf '%s\n' "${line}" | awk -F '\t' '{print $5}')
-			old_name=$(printf '%s\n' "${line}" | awk -F '\t' '{print $6}')
-			new_name=$(printf '%s\n' "${line}" | awk -F '\t' '{print $7}')
-			case "${reason}" in
-			param)
-				prefix=$(sub_fancyss_type_prefix "${type_id}" "${xray_prot}")
-				echo_date "${prefix}${new_name:-${old_name}}，发现节点参数改变。"
-				param_changed=$((param_changed + 1))
-				;;
-			rename)
-				prefix=$(sub_fancyss_type_prefix "${type_id}" "${xray_prot}")
-				echo_date "${prefix}${new_name}，发现节点名改变：${old_name} -> ${new_name}"
-				renamed=$((renamed + 1))
-				;;
-			deleted)
-				prefix=$(sub_fancyss_type_prefix "${type_id}" "${xray_prot}")
-				echo_date "${prefix}${old_name}，检测到节点已删除。"
-				deleted=$((deleted + 1))
-				;;
-			new)
-				prefix=$(sub_fancyss_type_prefix "${type_id}" "${xray_prot}")
-				echo_date "${prefix}${new_name}，检测到新增节点。"
-				added=$((added + 1))
-				;;
-			esac
-		done < "${compare_file}"
-		if [ "$((param_changed + renamed + deleted + added))" -gt "0" ];then
-			echo_date "ℹ️节点变更分类：参数改变${param_changed}个，名称改变${renamed}个，新增${added}个，删除${deleted}个。"
-		fi
+	if "${sub_tool}" compare-fancyss --old "${local_file}" --new "${online_file}" --output "${compare_file}" --diff-format log >/dev/null 2>&1;then
+		sub_log_nodes_diff_tsv_file "${compare_file}"
 	fi
-	rm -f "${local_identity_file}" "${online_identity_file}" "${compare_file}"
+	rm -f "${compare_file}"
 	return 0
 }
 
 sub_log_nodes_diff_tsv_file(){
 	local diff_file="$1"
-	local summary_file="$2"
 	local line=""
-	local reason=""
-	local type_id=""
-	local xray_prot=""
-	local old_name=""
-	local new_name=""
-	local prefix=""
-	local param_changed=0
-	local renamed=0
-	local deleted=0
-	local added=0
-
-	[ -f "${diff_file}" ] || return 0
-	while IFS= read -r line
+	[ -s "${diff_file}" ] || return 0
+	while IFS= read -r line || [ -n "${line}" ]
 	do
-		[ -n "${line}" ] || continue
-		reason=$(printf '%s\n' "${line}" | awk -F '\t' '{print $1}')
-		type_id=$(printf '%s\n' "${line}" | awk -F '\t' '{print $4}')
-		xray_prot=$(printf '%s\n' "${line}" | awk -F '\t' '{print $5}')
-		old_name=$(printf '%s\n' "${line}" | awk -F '\t' '{print $6}')
-		new_name=$(printf '%s\n' "${line}" | awk -F '\t' '{print $7}')
-		case "${reason}" in
-		param)
-			prefix=$(sub_fancyss_type_prefix "${type_id}" "${xray_prot}")
-			echo_date "${prefix}${new_name:-${old_name}}，发现节点参数改变。"
-			param_changed=$((param_changed + 1))
-			;;
-		rename)
-			prefix=$(sub_fancyss_type_prefix "${type_id}" "${xray_prot}")
-			echo_date "${prefix}${new_name}，发现节点名改变：${old_name} -> ${new_name}"
-			renamed=$((renamed + 1))
-			;;
-		deleted)
-			prefix=$(sub_fancyss_type_prefix "${type_id}" "${xray_prot}")
-			echo_date "${prefix}${old_name}，检测到节点已删除。"
-			deleted=$((deleted + 1))
-			;;
-		new)
-			prefix=$(sub_fancyss_type_prefix "${type_id}" "${xray_prot}")
-			echo_date "${prefix}${new_name}，检测到新增节点。"
-			added=$((added + 1))
-			;;
-		esac
+		[ -n "${line}" ] && echo_date "${line}"
 	done < "${diff_file}"
-	if [ -f "${summary_file}" ];then
-		IFS="$(printf '\037')" read -r param_changed renamed added deleted <<-EOF
-		$(jq -r '[.param // 0, .rename // 0, .new // 0, .deleted // 0] | join("\u001f")' "${summary_file}" 2>/dev/null)
-		EOF
-	fi
-	if [ "$((param_changed + renamed + deleted + added))" -gt "0" ];then
-		echo_date "ℹ️节点变更分类：参数改变${param_changed}个，名称改变${renamed}个，新增${added}个，删除${deleted}个。"
-	fi
 }
 
 sub_log_nodes_file_change_reason(){
 	local local_file="$1"
 	local online_file="$2"
-	local local_count online_count local_sorted_md5 online_sorted_md5 local_identity_md5 online_identity_md5
+	local sub_tool="" old_md5="" new_md5="" eq="" reason="" local_count=0 online_count=0
 
 	[ -f "${local_file}" ] || return 0
 	[ -f "${online_file}" ] || return 0
-	local_count=$(wc -l < "${local_file}" 2>/dev/null | tr -d ' ')
-	online_count=$(wc -l < "${online_file}" 2>/dev/null | tr -d ' ')
-	[ -n "${local_count}" ] || local_count=0
-	[ -n "${online_count}" ] || online_count=0
-	local_sorted_md5=$(sub_nodes_file_sorted_md5 "${local_file}") || return 0
-	online_sorted_md5=$(sub_nodes_file_sorted_md5 "${online_file}") || return 0
-	if [ "${local_sorted_md5}" = "${online_sorted_md5}" ];then
+	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 0
+	read -r old_md5 new_md5 eq reason local_count online_count <<-EOF
+	$("${sub_tool}" compare-files --old "${local_file}" --new "${online_file}" 2>/dev/null)
+	EOF
+	case "${reason}" in
+	order_only)
 		echo_date "ℹ️本地与在线节点内容集合一致，仅节点顺序发生变化，本次仍会判定为更新。"
-		return 0
-	fi
-	local_identity_md5=$(sub_nodes_file_identity_md5 "${local_file}") || return 0
-	online_identity_md5=$(sub_nodes_file_identity_md5 "${online_file}") || return 0
-	if [ "${local_identity_md5}" = "${online_identity_md5}" ];then
+		;;
+	params_only)
 		echo_date "ℹ️本地与在线节点名称集合一致，但连接参数发生变化（如 server/port/relay），本次会正常判定为更新。"
-		return 0
-	fi
-	if [ "${local_count}" = "${online_count}" ];then
+		;;
+	same_count_identity)
 		echo_date "ℹ️本地与在线节点数量一致，但节点身份集合发生变化，可能存在重命名、协议切换或节点替换。"
-	else
+		;;
+	count_changed)
 		echo_date "ℹ️本地与在线节点数量从${local_count}变为${online_count}，说明存在新增或删除节点。"
-	fi
-}
-
-sub_reference_notice_reset(){
-	: > "${SCHEMA2_REFERENCE_NOTICE_FILE}"
-}
-
-sub_reference_notice_add(){
-	local ref_type="$1"
-	local title="$2"
-	local message="$3"
-	local old_id="$4"
-	local new_id="$5"
-	local reason="$6"
-	local level="$7"
-	local payload=""
-
-	[ -n "${ref_type}${title}${message}" ] || return 0
-	[ -n "${level}" ] || level="warn"
-	payload=$(jq -cn \
-		--arg type "${ref_type}" \
-		--arg title "${title}" \
-		--arg message "${message}" \
-		--arg old_id "${old_id}" \
-		--arg new_id "${new_id}" \
-		--arg reason "${reason}" \
-		--arg level "${level}" \
-		'{
-			type: $type,
-			title: $title,
-			message: $message,
-			old_id: $old_id,
-			new_id: $new_id,
-			reason: $reason,
-			level: $level
-		}' 2>/dev/null)
-	[ -n "${payload}" ] || return 0
-	printf '%s\n' "${payload}" >> "${SCHEMA2_REFERENCE_NOTICE_FILE}"
-}
-
-sub_parse_shunt_rule_fields(){
-	local rule_json="$1"
-	[ -n "${rule_json}" ] || return 0
-	printf '%s' "${rule_json}" | jq -r '
-		def text($v):
-			if $v == null then
-				""
-			elif ($v | type) == "string" then
-				$v
-			else
-				($v | tostring)
-			end;
-		[
-			(text(.target_node_id) | @base64),
-			(text(.target_node_identity) | @base64),
-			(text(.id) | @base64),
-			(text(.remark) | @base64),
-			(text(.preset) | @base64)
-		] | join("\u001f")
-	' 2>/dev/null
-}
-
-sub_reference_notice_commit(){
-	local payload=""
-	[ -s "${SCHEMA2_REFERENCE_NOTICE_FILE}" ] || {
-		fss_clear_reference_notice
-		return 0
-	}
-	payload=$(jq -sc --arg ts "$(fss_now_ts_ms)" '{version:"1", ts:$ts, items:.}' "${SCHEMA2_REFERENCE_NOTICE_FILE}" 2>/dev/null)
-	[ -n "${payload}" ] || {
-		fss_clear_reference_notice
-		return 0
-	}
-	fss_set_reference_notice_json "${payload}"
-}
-
-sub_collect_runtime_reference_notice_after_rewrite(){
-	local input_file="$1"
-	local matched_current=""
-	local matched_failover=""
-	local restored_current=""
-	local restored_failover=""
-	local restored_current_name=""
-	local restored_failover_name=""
-
-	[ -f "${input_file}" ] || return 0
-	if [ -n "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ] && [ -f "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ];then
-		restored_current="$(awk -F '\t' '$1 == "current" {print $4; exit}' "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" 2>/dev/null)"
-		restored_failover="$(awk -F '\t' '$1 == "failover" {print $4; exit}' "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" 2>/dev/null)"
-		if [ -n "${CURR_NODE}" ] && [ -n "${restored_current}" ] && [ "${restored_current}" != "${CURR_NODE}" ];then
-			restored_current_name="$(sub_get_node_field_plain "${restored_current}" name)"
-			sub_reference_notice_add \
-				"current" \
-				"运行节点已调整" \
-				"原运行节点【${CURR_NODE_NAME:-ID ${CURR_NODE}}】已无法恢复，系统已切换到【${restored_current_name:-ID ${restored_current}}】。请确认当前运行节点。" \
-				"${CURR_NODE}" \
-				"${restored_current}" \
-				"fallback"
-		fi
-		if [ -n "${FAILOVER_NODE}" ];then
-			if [ -n "${restored_failover}" ] && [ "${restored_failover}" != "${FAILOVER_NODE}" ];then
-				restored_failover_name="$(sub_get_node_field_plain "${restored_failover}" name)"
-				sub_reference_notice_add \
-					"failover" \
-					"故障转移节点已调整" \
-					"原故障转移节点【${FAILOVER_NODE_NAME:-ID ${FAILOVER_NODE}}】已无法恢复，系统已改为【${restored_failover_name:-ID ${restored_failover}}】。请确认故障转移配置。" \
-					"${FAILOVER_NODE}" \
-					"${restored_failover}" \
-					"fallback"
-			elif [ -z "${restored_failover}" ];then
-				sub_reference_notice_add \
-					"failover" \
-					"故障转移节点已失效" \
-					"原故障转移节点【${FAILOVER_NODE_NAME:-ID ${FAILOVER_NODE}}】已无法恢复，当前已清空故障转移目标，请重新选择。" \
-					"${FAILOVER_NODE}" \
-					"" \
-					"missing"
-			fi
-		fi
-		return 0
-	fi
-	if sub_node_exists_in_order "${CURR_NODE}";then
-		if [ -z "${FAILOVER_NODE}" ] || sub_node_exists_in_order "${FAILOVER_NODE}";then
-			return 0
-		fi
-	fi
-
-	restored_current="$(fss_get_current_node_id 2>/dev/null)"
-	restored_failover="$(fss_get_failover_node_id 2>/dev/null)"
-
-	if [ -n "${CURR_NODE}" ];then
-		matched_current="$(sub_find_node_id_by_identity_in_file "${input_file}" "${CURR_NODE_IDENTITY}")"
-		if [ -z "${matched_current}" ];then
-			matched_current="$(sub_find_node_id_in_file "${input_file}" "${CURR_NODE_NAME}" "${CURR_NODE_TYPE}" "${CURR_NODE_SERVER}" "${CURR_NODE_PORT}")"
-		fi
-		if [ -z "${matched_current}" ] && [ -n "${restored_current}" ] && [ "${restored_current}" != "${CURR_NODE}" ];then
-			restored_current_name="$(sub_get_node_field_plain "${restored_current}" name)"
-			sub_reference_notice_add \
-				"current" \
-				"运行节点已调整" \
-				"原运行节点【${CURR_NODE_NAME:-ID ${CURR_NODE}}】已无法恢复，系统已切换到【${restored_current_name:-ID ${restored_current}}】。请确认当前运行节点。" \
-				"${CURR_NODE}" \
-				"${restored_current}" \
-				"fallback"
-		fi
-	fi
-
-	if [ -n "${FAILOVER_NODE}" ];then
-		matched_failover="$(sub_find_node_id_by_identity_in_file "${input_file}" "${FAILOVER_NODE_IDENTITY}")"
-		if [ -z "${matched_failover}" ];then
-			matched_failover="$(sub_find_node_id_in_file "${input_file}" "${FAILOVER_NODE_NAME}" "${FAILOVER_NODE_TYPE}" "${FAILOVER_NODE_SERVER}" "${FAILOVER_NODE_PORT}")"
-		fi
-		if [ -z "${matched_failover}" ];then
-			if [ -n "${restored_failover}" ] && [ "${restored_failover}" != "${FAILOVER_NODE}" ];then
-				restored_failover_name="$(sub_get_node_field_plain "${restored_failover}" name)"
-				sub_reference_notice_add \
-					"failover" \
-					"故障转移节点已调整" \
-					"原故障转移节点【${FAILOVER_NODE_NAME:-ID ${FAILOVER_NODE}}】已无法恢复，系统已改为【${restored_failover_name:-ID ${restored_failover}}】。请确认故障转移配置。" \
-					"${FAILOVER_NODE}" \
-					"${restored_failover}" \
-					"fallback"
-			else
-				sub_reference_notice_add \
-					"failover" \
-					"故障转移节点已失效" \
-					"原故障转移节点【${FAILOVER_NODE_NAME:-ID ${FAILOVER_NODE}}】已无法恢复，当前已清空故障转移目标，请重新选择。" \
-					"${FAILOVER_NODE}" \
-					"" \
-					"missing"
-			fi
-		fi
-	fi
+		;;
+	esac
 }
 
 sub_node_tool_plan_current_changed(){
@@ -3228,27 +2195,13 @@ sub_node_tool_plan_needs_runtime_cache_refresh(){
 sub_should_run_reference_postwrite(){
 	local mode=""
 	mode="$(dbus get ss_basic_mode)"
-	if [ "${mode}" = "7" ];then
-		return 0
-	fi
+	[ "${mode}" = "7" ] && return 0
 	if [ -z "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ] || [ ! -f "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ];then
 		return 0
 	fi
 	sub_node_tool_plan_current_changed && return 0
 	sub_node_tool_plan_failover_changed && return 0
-	# Shunt selections remain saved while another routing mode is active.
-	# Refresh their identity shadows when this plan touches a referenced ID.
-	local targets
-	targets=$(
-		dbus get ss_basic_shunt_default_node
-		dbus get ss_basic_shunt_rules | base64 -d 2>/dev/null | jq -r '.[]? | .target_node_id // empty' 2>/dev/null
-	)
-	awk -F '\t' -v targets="$targets" '
-		BEGIN { n=split(targets, ids, /[[:space:]]+/); for (i=1; i<=n; i++) if (ids[i] ~ /^[0-9]+$/) used[ids[i]]=1 }
-		($1=="update" || $1=="remove") && ($2 in used) { found=1; exit }
-		$1=="map" && ($3 in used) && ($3!=$5 || $4!=$6) { found=1; exit }
-		END { exit !found }
-	' "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}"
+	return 0
 }
 
 sub_should_refresh_runtime_caches(){
@@ -3258,24 +2211,71 @@ sub_should_refresh_runtime_caches(){
 
 sub_run_reference_postwrite_steps(){
 	local input_file="$1"
-	local step_start=""
+	local step_start="" node_tool="" sync_out=""
+	local tag="" f1="" f2="" f3="" f4="" f5=""
+	local changed_default=0 changed_rules=0 synced_identities=0 unresolved=0
+	local inline_done=0
 
 	if [ "${SUB_FAST_APPEND_USED}" = "1" ];then
 		echo_date "🧭本次为快速追加写入，跳过运行节点/分流引用改写。"
 		return 0
 	fi
-	if ! sub_should_run_reference_postwrite;then
-		echo_date "🧭运行节点和分流引用未受影响，跳过引用改写。"
-		return 0
+	if [ -n "${SUB_NODE_TOOL_REFS_FILE_CURRENT}" ] && [ -s "${SUB_NODE_TOOL_REFS_FILE_CURRENT}" ];then
+		sync_out="${SUB_NODE_TOOL_REFS_FILE_CURRENT}"
+		SUB_NODE_TOOL_REFS_FILE_CURRENT=""
+		if grep -qx "skipped" "${sync_out}" 2>/dev/null; then
+			rm -f "${sync_out}" >/dev/null 2>&1
+			echo_date "🧭运行节点和分流引用未受影响，跳过引用改写。"
+			return 0
+		fi
+		inline_done=1
+	else
+		if ! sub_should_run_reference_postwrite;then
+			echo_date "🧭运行节点和分流引用未受影响，跳过引用改写。"
+			return 0
+		fi
+		echo_date "🧭开始同步运行节点/分流引用；分流规则较多时此步骤可能需要数秒..."
+		step_start=$(sub_now_epoch)
+		node_tool="$(pick_node_tool 2>/dev/null)" || {
+			echo_date "⚠️错误：未找到 node-tool 二进制文件，跳过引用同步。"
+			return 1
+		}
+		sync_out="${DIR}/sync_refs.out.$$"
+		set -- sync-refs --format shell
+		[ -n "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ] && [ -f "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ] && set -- "$@" --plan "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}"
+		[ -n "${CURR_NODE}" ] && set -- "$@" --old-current-id "${CURR_NODE}"
+		[ -n "${CURR_NODE_NAME}" ] && set -- "$@" --old-current-name "${CURR_NODE_NAME}"
+		[ -n "${FAILOVER_NODE}" ] && set -- "$@" --old-failover-id "${FAILOVER_NODE}"
+		[ -n "${FAILOVER_NODE_NAME}" ] && set -- "$@" --old-failover-name "${FAILOVER_NODE_NAME}"
+		if ! "${node_tool}" "$@" > "${sync_out}" 2>/dev/null; then
+			rm -f "${sync_out}" >/dev/null 2>&1
+			echo_date "⚠️node-tool 同步运行节点/分流引用失败。"
+			return 0
+		fi
 	fi
-
-	echo_date "🧭开始同步运行节点/分流引用；分流规则较多时此步骤可能需要数秒..."
-	step_start=$(sub_now_epoch)
-	sub_reference_notice_reset
-	sub_apply_shunt_reference_rewrite
-	sub_collect_runtime_reference_notice_after_rewrite "${input_file}"
-	sub_reference_notice_commit
-	echo_date "🧭运行节点/分流引用同步完成，用时 $(sub_elapsed_text "${step_start}")。"
+	while IFS="$(printf '\t')" read -r tag f1 f2 f3 f4 f5
+	do
+		case "${tag}" in
+		unresolved_rule)
+			echo_date "🧭分流规则保持原值：【${f1}】未能解析新目标节点。"
+			;;
+		summary)
+			changed_default="${f1:-0}"
+			changed_rules="${f2:-0}"
+			synced_identities="${f3:-0}"
+			unresolved="${f4:-0}"
+			if [ "${changed_default}" -gt 0 ] || [ "${changed_rules}" -gt 0 ] || [ "${synced_identities}" -gt 0 ] || [ "${unresolved}" -gt 0 ]; then
+				echo_date "🧭分流引用已同步：兜底调整 ${changed_default} 项，规则调整 ${changed_rules} 项，补全 identity ${synced_identities} 项，未解析 ${unresolved} 项。"
+			fi
+			;;
+		esac
+	done < "${sync_out}"
+	rm -f "${sync_out}" >/dev/null 2>&1
+	if [ "${inline_done}" = "1" ]; then
+		echo_date "🧭运行节点/分流引用同步完成（随写入原子完成，用时 0s）。"
+	else
+		echo_date "🧭运行节点/分流引用同步完成，用时 $(sub_elapsed_text "${step_start}")。"
+	fi
 }
 
 sub_run_cache_postwrite_steps(){
@@ -3302,222 +2302,23 @@ sub_refresh_runtime_dns_after_airport_special_change(){
 	fi
 }
 
-sub_resolve_reference_from_plan(){
-	local current_id="$1"
-	local current_identity="$2"
-	local line=""
-	[ -n "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ] || return 1
-	[ -f "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ] || return 1
-	if [ -n "${current_identity}" ];then
-		line=$(awk -F '\t' -v identity="${current_identity}" '$1 == "map" && $4 == identity {print $5 "\t" $6; exit}' "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" 2>/dev/null)
-	fi
-	if [ -z "${line}" ] && [ -n "${current_id}" ];then
-		line=$(awk -F '\t' -v node_id="${current_id}" '$1 == "map" && $3 == node_id {print $5 "\t" $6; exit}' "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" 2>/dev/null)
-	fi
-	[ -n "${line}" ] || return 1
-	printf '%s' "${line}"
-	return 0
-}
-
-sub_resolve_reference_new_id(){
-	local current_id="$1"
-	local current_identity="$2"
-	local mapped=""
-	local mapped_identity=""
-	local plan_result=""
-
-	SUB_REFERENCE_RESOLVED_IDENTITY=""
-	plan_result="$(sub_resolve_reference_from_plan "${current_id}" "${current_identity}" 2>/dev/null)" || plan_result=""
-	if [ -n "${plan_result}" ];then
-		mapped="$(printf '%s' "${plan_result}" | awk -F '\t' '{print $1}')"
-		mapped_identity="$(printf '%s' "${plan_result}" | awk -F '\t' '{print $2}')"
-		if [ -n "${mapped}" ];then
-			SUB_REFERENCE_RESOLVED_IDENTITY="${mapped_identity}"
-			printf '%s' "${mapped}"
-			return 0
-		fi
-	fi
-	if [ -n "${current_identity}" ];then
-		mapped="$(fss_find_node_id_by_identity "${current_identity}" 2>/dev/null)"
-		if [ -n "${mapped}" ];then
-			SUB_REFERENCE_RESOLVED_IDENTITY="$(fss_get_node_identity_by_id "${mapped}" 2>/dev/null)"
-			printf '%s' "${mapped}"
-			return 0
-		fi
-	fi
-	if [ -n "${current_id}" ] && fss_node_id_exists "${current_id}" 2>/dev/null;then
-		SUB_REFERENCE_RESOLVED_IDENTITY="$(fss_get_node_identity_by_id "${current_id}" 2>/dev/null)"
-		printf '%s' "${current_id}"
-		return 0
-	fi
-	return 1
-}
-
-sub_apply_shunt_reference_rewrite(){
-	local default_target=""
-	local default_identity=""
-	local mapped_target=""
-	local mapped_identity=""
-	local changed_default=0
-	local changed_rules=0
-	local synced_identities=0
-	local unresolved=0
-	local rules_b64=""
-	local rules_json=""
-	local line=""
-	local new_line=""
-	local target_id=""
-	local target_identity=""
-	local rule_id=""
-	local remark=""
-	local preset=""
-	local label=""
-	local sep="$(printf '\037')"
-	local rules_file="${DIR}/shunt_apply_rules.$$"
-	local updated_rules_file="${DIR}/shunt_apply_rules_new.$$"
-	local new_json=""
-	local rule_fields=""
-	local target_id_b64=""
-	local target_identity_b64=""
-	local rule_id_b64=""
-	local remark_b64=""
-	local preset_b64=""
-	local desired_target=""
-	local desired_identity=""
-	local target_changed="0"
-	local identity_changed="0"
-
-	default_target="$(dbus get ss_basic_shunt_default_node)"
-	default_identity="$(dbus get ss_basic_shunt_default_node_identity)"
-	case "${default_target}" in
-	DIRECT|REJECT)
-		if [ -n "${default_identity}" ];then
-			dbus set ss_basic_shunt_default_node_identity=""
-			changed_default=$((changed_default + 1))
-		fi
-		;;
-	"")
-		:
-		;;
-	*)
-		mapped_target="$(sub_resolve_reference_new_id "${default_target}" "${default_identity}" 2>/dev/null)"
-		if [ -n "${mapped_target}" ];then
-			mapped_identity="${SUB_REFERENCE_RESOLVED_IDENTITY}"
-			[ -n "${mapped_identity}" ] || mapped_identity="$(fss_get_node_identity_by_id "${mapped_target}" 2>/dev/null)"
-			if [ "${mapped_target}" != "${default_target}" ];then
-				dbus set ss_basic_shunt_default_node="${mapped_target}"
-				changed_default=$((changed_default + 1))
-			fi
-			if [ -n "${mapped_identity}" ] && [ "${mapped_identity}" != "${default_identity}" ];then
-				dbus set ss_basic_shunt_default_node_identity="${mapped_identity}"
-				synced_identities=$((synced_identities + 1))
-			fi
-		elif [ -n "${default_target}${default_identity}" ];then
-			sub_reference_notice_add \
-				"shunt_default" \
-				"分流兜底节点已失效" \
-				"节点分流的兜底目标节点已无法恢复，请进入节点分流页面重新选择兜底节点。" \
-				"${default_target}" \
-				"" \
-				"missing"
-			unresolved=$((unresolved + 1))
-		fi
-		;;
-	esac
-
-	rules_b64="$(dbus get ss_basic_shunt_rules)"
-	[ -n "${rules_b64}" ] || {
-		[ "${changed_default}" -gt 0 -o "${synced_identities}" -gt 0 -o "${unresolved}" -gt 0 ] && echo_date "🧭分流引用已同步：兜底调整 ${changed_default} 项，规则调整 ${changed_rules} 项，补全 identity ${synced_identities} 项，未解析 ${unresolved} 项。"
-		return 0
-	}
-	rules_json=$(printf '%s' "${rules_b64}" | base64 -d 2>/dev/null) || return 0
-	printf '%s' "${rules_json}" | jq -c '.[]?' 2>/dev/null > "${rules_file}" || {
-		rm -f "${rules_file}" "${updated_rules_file}"
-		return 0
-	}
-	: > "${updated_rules_file}"
-	while IFS= read -r line
-	do
-		[ -n "${line}" ] || continue
-		new_line="${line}"
-		rule_fields="$(sub_parse_shunt_rule_fields "${line}")" || rule_fields=""
-		IFS="${sep}" read -r target_id_b64 target_identity_b64 rule_id_b64 remark_b64 preset_b64 <<-EOF
-		${rule_fields}
-		EOF
-		target_id=""
-		target_identity=""
-		rule_id=""
-		remark=""
-		preset=""
-		[ -n "${target_id_b64}" ] && target_id="$(fss_b64_decode "${target_id_b64}")"
-		[ -n "${target_identity_b64}" ] && target_identity="$(fss_b64_decode "${target_identity_b64}")"
-		[ -n "${rule_id_b64}" ] && rule_id="$(fss_b64_decode "${rule_id_b64}")"
-		[ -n "${remark_b64}" ] && remark="$(fss_b64_decode "${remark_b64}")"
-		[ -n "${preset_b64}" ] && preset="$(fss_b64_decode "${preset_b64}")"
-		label="${remark}"
-		[ -n "${label}" ] || label="${preset}"
-		[ -n "${label}" ] || label="${rule_id}"
-		desired_target="${target_id}"
-		desired_identity="${target_identity}"
-		target_changed="0"
-		identity_changed="0"
-		case "${target_id}" in
-		DIRECT|REJECT)
-			if [ -n "${target_identity}" ];then
-				desired_identity=""
-				identity_changed="1"
-			fi
-			;;
-		*)
-			mapped_target="$(sub_resolve_reference_new_id "${target_id}" "${target_identity}" 2>/dev/null)"
-			if [ -n "${mapped_target}" ];then
-				mapped_identity="${SUB_REFERENCE_RESOLVED_IDENTITY}"
-				[ -n "${mapped_identity}" ] || mapped_identity="$(fss_get_node_identity_by_id "${mapped_target}" 2>/dev/null)"
-				if [ "${mapped_target}" != "${target_id}" ];then
-					desired_target="${mapped_target}"
-					target_changed="1"
-				fi
-				if [ -n "${mapped_identity}" ] && [ "${mapped_identity}" != "${target_identity}" ];then
-					desired_identity="${mapped_identity}"
-					identity_changed="1"
-				fi
-			elif [ -n "${target_id}${target_identity}" ];then
-				echo_date "🧭分流规则保持原值：【${label}】未能解析新目标节点。"
-				sub_reference_notice_add \
-					"shunt_rule" \
-					"分流规则目标节点已失效" \
-					"节点分流规则【${label}】的目标节点已无法恢复，请进入节点分流页面重新选择。" \
-					"${target_id}" \
-					"" \
-					"missing"
-				unresolved=$((unresolved + 1))
-			fi
-			;;
-		esac
-		if [ "${target_changed}" = "1" -o "${identity_changed}" = "1" ];then
-			new_line="$(printf '%s' "${new_line}" | jq -c --arg target "${desired_target}" --arg identity "${desired_identity}" '.target_node_id = $target | .target_node_identity = $identity' 2>/dev/null)"
-			[ "${target_changed}" = "1" ] && changed_rules=$((changed_rules + 1))
-			[ "${identity_changed}" = "1" ] && synced_identities=$((synced_identities + 1))
-		fi
-		printf '%s\n' "${new_line}" >> "${updated_rules_file}"
-	done < "${rules_file}"
-	new_json="$(jq -s -c '.' "${updated_rules_file}" 2>/dev/null)"
-	if [ -n "${new_json}" ] && [ "${new_json}" != "${rules_json}" ];then
-		dbus set ss_basic_shunt_rules="$(fss_b64_encode "${new_json}")"
-	fi
-	rm -f "${rules_file}" "${updated_rules_file}"
-	[ "${changed_default}" -gt 0 -o "${changed_rules}" -gt 0 -o "${synced_identities}" -gt 0 -o "${unresolved}" -gt 0 ] && echo_date "🧭分流引用已同步：兜底调整 ${changed_default} 项，规则调整 ${changed_rules} 项，补全 identity ${synced_identities} 项，未解析 ${unresolved} 项。"
-	return 0
-}
-
 sub_validate_jsonl_file(){
 	local file="$1"
-	[ -f "${file}" ] || return 1
-	grep -q '[^[:space:]]' "${file}" 2>/dev/null || return 1
-	jq -e -s 'length > 0 and all(.[]; type == "object")' "${file}" >/dev/null 2>&1 || {
+	local node_tool="" out=""
+	[ -s "${file}" ] || return 1
+	node_tool="$(pick_node_tool 2>/dev/null)" || return 1
+	SUB_VALIDATE_FAST_APPEND="0"
+	set -- validate-jsonl --input "${file}" --check-fast-append
+	[ "${LOCAL_SPLIT_META_VALID}" = "1" ] && [ -s "${LOCAL_SPLIT_META}" ] && set -- "$@" --meta "${LOCAL_SPLIT_META}"
+	out="$("${node_tool}" "$@" 2>/dev/null)" || {
 		echo_date "⚠️检测到无效的节点JSON，文件整体校验失败！"
 		return 1
 	}
+	case "${out}" in
+	*fast_append=1*)
+		SUB_VALIDATE_FAST_APPEND="1"
+		;;
+	esac
 	return 0
 }
 
@@ -3535,6 +2336,8 @@ sub_apply_existing_ids_by_identity(){
 	local input_file="$1"
 	local output_file="$2"
 	local source_map_file="${3:-${SCHEMA2_BEFORE_EXPORT_JSONL}}"
+	local profile_override="${4:-}"
+	local node_tool=""
 
 	[ -f "${input_file}" ] || return 1
 	[ -n "${output_file}" ] || return 1
@@ -3546,86 +2349,13 @@ sub_apply_existing_ids_by_identity(){
 		cp -f "${input_file}" "${output_file}"
 		return 0
 	fi
-	run jq -n -c \
-		--slurpfile src "${source_map_file}" '
-		def ref($item):
-			{
-				id: (($item._id // "") | tostring),
-				created: (($item._created_at // "") | tostring)
-			};
-		def add_unique($item; $key):
-			if $key == "" then
-				.
-			elif has($key) then
-				.[$key] = {"ambiguous": true}
-			else
-				.[$key] = ref($item)
-			end;
-		(reduce $src[] as $item ({}; add_unique($item; ($item._identity // "")))
-			| with_entries(select((.value.ambiguous // false) != true))) as $identity_map
-		| (reduce $src[] as $item ({}; add_unique($item; ($item._identity_primary // "")))
-			| with_entries(select((.value.ambiguous // false) != true))) as $primary_map
-		| (reduce $src[] as $item ({};
-				($item._profile_id // "") as $profile_id
-				| ($item.name // "") as $name
-				| if $profile_id == "" or $name == "" then
-					.
-				else
-					add_unique($item; ($profile_id + "\u001f" + $name))
-				end
-			)
-			| with_entries(select((.value.ambiguous // false) != true))) as $profile_name_map
-		| (reduce $src[] as $item ({};
-				($item._profile_id // "") as $profile_id
-				| ($item._identity_secondary // "") as $secondary
-				| if $profile_id == "" or $secondary == "" then
-					.
-				else
-					add_unique($item; ($profile_id + "\u001f" + $secondary))
-				end
-			)
-			| with_entries(select((.value.ambiguous // false) != true))) as $profile_secondary_map
-		| (reduce $src[] as $item ({};
-				($item._source_scope // "") as $source_scope
-				| ($item._identity_secondary // "") as $secondary
-				| if $source_scope == "" or $secondary == "" then
-					.
-				else
-					add_unique($item; ($source_scope + "\u001f" + $secondary))
-				end
-			)
-			| with_entries(select((.value.ambiguous // false) != true))) as $scope_secondary_map
-		| foreach inputs as $node (null;
-			($node._identity // "") as $identity
-			| ($node._identity_primary // "") as $primary
-			| (if (($node._profile_id // "") != "" and ($node.name // "") != "") then (($node._profile_id // "") + "\u001f" + ($node.name // "")) else "" end) as $profile_name
-			| (if (($node._profile_id // "") != "" and ($node._identity_secondary // "") != "") then (($node._profile_id // "") + "\u001f" + ($node._identity_secondary // "")) else "" end) as $profile_secondary
-			| (if (($node._source_scope // "") != "" and ($node._identity_secondary // "") != "") then (($node._source_scope // "") + "\u001f" + ($node._identity_secondary // "")) else "" end) as $scope_secondary
-			| (
-				($identity_map[$identity] // null)
-				// ($primary_map[$primary] // null)
-				// ($profile_name_map[$profile_name] // null)
-				// ($profile_secondary_map[$profile_secondary] // null)
-				// ($scope_secondary_map[$scope_secondary] // null)
-			) as $mapped
-			| if $mapped != null and (($mapped.id // "") != "") then
-				($node + {
-					"_id": ($mapped.id | tostring)
-				} + (
-					if (($mapped.created // "") != "") then
-						{"_created_at": (((($mapped.created // "") | tonumber?) // ($node._created_at // empty)))}
-					else
-						{}
-					end
-				))
-			else
-				$node
-			end
-		)
-	' "${input_file}" > "${output_file}" 2>/dev/null || {
+	node_tool="$(pick_node_tool 2>/dev/null)" || {
 		cp -f "${input_file}" "${output_file}"
 		return 0
 	}
+	set -- bind-ids --input "${input_file}" --output "${output_file}" --from "${source_map_file}"
+	[ -n "${profile_override}" ] && set -- "$@" --profile-id "${profile_override}"
+	"${node_tool}" "$@" >/dev/null 2>&1 || cp -f "${input_file}" "${output_file}"
 	return 0
 }
 
@@ -3644,17 +2374,25 @@ sub_write_nodes_schema2(){
 	local node_tool=""
 	local normalized_tmp=""
 	local plan_tmp=""
+	local refs_tmp=""
 
 	[ -f "${input_file}" ] || return 1
 	SUB_NODE_TOOL_PLAN_FILE_CURRENT=""
+	SUB_NODE_TOOL_REFS_FILE_CURRENT=""
 	node_tool="$(pick_node_tool 2>/dev/null)" || {
 		echo_date "⚠️错误：未找到 node-tool 二进制文件，无法写入节点库！请重新安装 fancyss 插件。"
 		return 1
 	}
 	plan_tmp="${input_file}.plan.$$"
 	normalized_tmp="${input_file}.normalized.$$"
-	if ! "${node_tool}" json2node --input "${input_file}" --mode replace --reuse-ids --normalized-output "${normalized_tmp}" --plan-output "${plan_tmp}" --plan-format shell >/dev/null 2>&1;then
-		rm -f "${plan_tmp}" "${normalized_tmp}" >/dev/null 2>&1
+	refs_tmp="${input_file}.refs.$$"
+	set -- json2node --input "${input_file}" --mode replace --reuse-ids --normalized-output "${normalized_tmp}" --plan-output "${plan_tmp}" --plan-format shell --sync-refs --refs-output "${refs_tmp}"
+	[ -n "${CURR_NODE}" ] && set -- "$@" --old-current-id "${CURR_NODE}"
+	[ -n "${CURR_NODE_NAME}" ] && set -- "$@" --old-current-name "${CURR_NODE_NAME}"
+	[ -n "${FAILOVER_NODE}" ] && set -- "$@" --old-failover-id "${FAILOVER_NODE}"
+	[ -n "${FAILOVER_NODE_NAME}" ] && set -- "$@" --old-failover-name "${FAILOVER_NODE_NAME}"
+	if ! "${node_tool}" "$@" >/dev/null 2>&1;then
+		rm -f "${plan_tmp}" "${normalized_tmp}" "${refs_tmp}" >/dev/null 2>&1
 		echo_date "⚠️错误：node-tool 全量写入节点库失败！"
 		return 1
 	fi
@@ -3664,6 +2402,7 @@ sub_write_nodes_schema2(){
 		rm -f "${normalized_tmp}" >/dev/null 2>&1
 	fi
 	[ -f "${plan_tmp}" ] && SUB_NODE_TOOL_PLAN_FILE_CURRENT="${plan_tmp}"
+	[ -s "${refs_tmp}" ] && SUB_NODE_TOOL_REFS_FILE_CURRENT="${refs_tmp}"
 	fss_mark_native_schema2_storage >/dev/null 2>&1 || true
 	sub_sync_chain_shadows_from_plan "${plan_tmp}"
 	fss_prune_webtest_runtime_stale_nodes
@@ -3671,28 +2410,7 @@ sub_write_nodes_schema2(){
 }
 
 sub_can_fast_append_schema2(){
-	local input_file="$1"
-	local old_count=0
-	local existing_count=0
-	local total_count=0
-	local new_count=0
-	local non_user_count=0
-
-	[ -f "${input_file}" ] || return 1
-	old_count=$(sub_list_node_ids | sed '/^$/d' | wc -l)
-	existing_count=$(jq -r 'select(((._id // "") | tostring | test("^[0-9]+$")))|1' "${input_file}" 2>/dev/null | wc -l | tr -d ' ')
-	total_count=$(wc -l < "${input_file}" 2>/dev/null | tr -d ' ')
-	[ -n "${existing_count}" ] || existing_count=0
-	[ -n "${total_count}" ] || total_count=0
-	new_count=$((total_count - existing_count))
-	[ "${new_count}" -gt 0 ] || return 1
-	[ "${existing_count}" -eq "${old_count}" ] || return 1
-	if [ "${LOCAL_SPLIT_META_VALID}" = "1" ] && [ -s "${LOCAL_SPLIT_META}" ];then
-		non_user_count=$(awk -F '\t' '$3 != "" && $3 != "null" && $3 != "user" {count++} END {print count + 0}' "${LOCAL_SPLIT_META}" 2>/dev/null)
-	else
-		non_user_count=1
-	fi
-	[ "${non_user_count}" -eq 0 ]
+	[ "${SUB_VALIDATE_FAST_APPEND}" = "1" ]
 }
 
 sub_append_nodes_schema2(){
@@ -3736,27 +2454,36 @@ sub_sync_single_source_schema2(){
 	local node_tool=""
 	local normalized_tmp=""
 	local plan_tmp=""
+	local refs_tmp=""
 
 	[ -n "${source_tag}" ] || return 1
 	[ -f "${input_file}" ] || return 1
 	node_tool="$(pick_node_tool_command "sync-source" 2>/dev/null)" || return 1
 	SUB_NODE_TOOL_PLAN_FILE_CURRENT=""
+	SUB_NODE_TOOL_REFS_FILE_CURRENT=""
 	normalized_tmp="${input_file}.sync.normalized.$$"
 	plan_tmp="${input_file}.sync.plan.$$"
-	if "${node_tool}" sync-source --source-tag "${source_tag}" --input "${input_file}" --reuse-ids --normalized-output "${normalized_tmp}" --plan-output "${plan_tmp}" --plan-format shell >/dev/null 2>&1;then
+	refs_tmp="${input_file}.sync.refs.$$"
+	set -- sync-source --source-tag "${source_tag}" --input "${input_file}" --reuse-ids --normalized-output "${normalized_tmp}" --plan-output "${plan_tmp}" --plan-format shell --sync-refs --refs-output "${refs_tmp}"
+	[ -n "${CURR_NODE}" ] && set -- "$@" --old-current-id "${CURR_NODE}"
+	[ -n "${CURR_NODE_NAME}" ] && set -- "$@" --old-current-name "${CURR_NODE_NAME}"
+	[ -n "${FAILOVER_NODE}" ] && set -- "$@" --old-failover-id "${FAILOVER_NODE}"
+	[ -n "${FAILOVER_NODE_NAME}" ] && set -- "$@" --old-failover-name "${FAILOVER_NODE_NAME}"
+	if "${node_tool}" "$@" >/dev/null 2>&1;then
 		if [ -f "${normalized_tmp}" ];then
 			mv -f "${normalized_tmp}" "${input_file}"
 		else
 			rm -f "${normalized_tmp}" >/dev/null 2>&1
 		fi
 		[ -f "${plan_tmp}" ] && SUB_NODE_TOOL_PLAN_FILE_CURRENT="${plan_tmp}"
+		[ -s "${refs_tmp}" ] && SUB_NODE_TOOL_REFS_FILE_CURRENT="${refs_tmp}"
 		fss_mark_native_schema2_storage >/dev/null 2>&1 || true
 		sub_sync_chain_shadows_from_plan "${plan_tmp}"
 		fss_prune_webtest_runtime_stale_nodes
 		sub_refresh_node_state
 		return 0
 	fi
-	rm -f "${normalized_tmp}" "${plan_tmp}" >/dev/null 2>&1
+	rm -f "${normalized_tmp}" "${plan_tmp}" "${refs_tmp}" >/dev/null 2>&1
 	return 1
 }
 
@@ -3775,7 +2502,10 @@ sub_try_sync_single_source_fast_path(){
 	source_tag=$(awk -F '\t' -v key="${account}" '$1 == key {print $2}' "${DIR}/account_tags.tsv")
 	[ "$(printf '%s\n' "${source_tag}" | wc -l)" -eq 1 ] && [ -n "${source_tag}" ] || return 1
 	awk -F '\t' -v key="${account}" -v tag="${source_tag}" '$2 == tag && $1 != key {exit 1}' "${DIR}/account_tags.tsv" || return 1
-	source_label="$(get_group_label_from_file "${input_file}" "$(get_sub_group_fallback_by_hash "${source_tag}")")"
+	if [ "${LOCAL_SPLIT_META_VALID}" = "1" ] && [ -s "${LOCAL_SPLIT_META}" ];then
+		source_label=$(awk -F '\t' -v key="${account}" '$3 == key {print $4; exit}' "${LOCAL_SPLIT_META}" 2>/dev/null)
+	fi
+	[ -n "${source_label}" ] || source_label="$(get_group_label_from_file "${input_file}" "$(get_sub_group_fallback_by_hash "${source_tag}")")"
 
 	SUB_FAST_APPEND_USED=0
 	echo_date "🧭检测到仅【${source_label:-${source_tag}}】来源发生变化，尝试单来源快速同步..."
@@ -3800,39 +2530,12 @@ sub_try_sync_single_source_fast_path(){
 }
 
 sub_restore_active_nodes_after_rewrite(){
-	local input_file="$1"
-	local restore_current="" restore_failover="" first_id=""
-
+	local restore_current="" restore_failover=""
 	if [ -n "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ] && [ -f "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" ];then
 		restore_current="$(awk -F '\t' '$1 == "current" {print $4; exit}' "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" 2>/dev/null)"
 		restore_failover="$(awk -F '\t' '$1 == "failover" {print $4; exit}' "${SUB_NODE_TOOL_PLAN_FILE_CURRENT}" 2>/dev/null)"
-		[ -z "${restore_current}" ] && restore_current="$(sub_list_node_ids | sed -n '1p')"
-		fss_set_current_node_id "${restore_current}"
-		fss_set_failover_node_id "${restore_failover}"
-		return 0
 	fi
-
-	first_id=$(sub_list_node_ids | sed -n '1p')
-
-	if sub_node_exists_in_order "${CURR_NODE}";then
-		restore_current="${CURR_NODE}"
-	else
-		restore_current=$(sub_find_node_id_by_identity_in_file "${input_file}" "${CURR_NODE_IDENTITY}")
-	fi
-	if [ -z "${restore_current}" ];then
-		restore_current=$(sub_find_node_id_in_file "${input_file}" "${CURR_NODE_NAME}" "${CURR_NODE_TYPE}" "${CURR_NODE_SERVER}" "${CURR_NODE_PORT}")
-	fi
-	[ -z "${restore_current}" ] && restore_current="${first_id}"
-
-	if sub_node_exists_in_order "${FAILOVER_NODE}";then
-		restore_failover="${FAILOVER_NODE}"
-	else
-		restore_failover=$(sub_find_node_id_by_identity_in_file "${input_file}" "${FAILOVER_NODE_IDENTITY}")
-	fi
-	if [ -z "${restore_failover}" ];then
-		restore_failover=$(sub_find_node_id_in_file "${input_file}" "${FAILOVER_NODE_NAME}" "${FAILOVER_NODE_TYPE}" "${FAILOVER_NODE_SERVER}" "${FAILOVER_NODE_PORT}")
-	fi
-
+	[ -z "${restore_current}" ] && restore_current="$(sub_list_node_ids | sed -n '1p')"
 	fss_set_current_node_id "${restore_current}"
 	fss_set_failover_node_id "${restore_failover}"
 }
@@ -4012,12 +2715,13 @@ sub_rewrite_group_label_for_file(){
 	local group_label="$2"
 	local source_tag="$3"
 	local tmp_file="${file_path}.group.$$"
-	local group_hash=""
+	local group_hash="" sub_tool=""
 	[ -f "${file_path}" ] || return 1
 	[ -n "${group_label}" ] || return 1
 	[ -n "${source_tag}" ] || return 1
+	sub_tool="$(pick_sub_tool 2>/dev/null)" || return 1
 	group_hash="${group_label}_${source_tag}"
-	jq -c --arg group_hash "${group_hash}" '.group = $group_hash' "${file_path}" > "${tmp_file}" 2>/dev/null || {
+	"${sub_tool}" jsonl-meta --input "${file_path}" --action rewrite-group --group-hash "${group_hash}" --output "${tmp_file}" >/dev/null 2>&1 || {
 		rm -f "${tmp_file}"
 		return 1
 	}
@@ -4079,128 +2783,36 @@ sub_find_local_source_file(){
 	printf '%s' "${first_match}"
 }
 
-skipdb2json(){
-	if [ "${SEQ_NU}" == "0" ];then
-		return
-	fi
-	rm -f "${LOCAL_SPLIT_META}"
+nodes2files(){
+	local node_tool="" export_err="${DIR}/export_sources.err"
+	rm -rf "$DIR"/local_*.txt "${LOCAL_SPLIT_META}" "${DIR}/account_tags.tsv" "${DIR}/unbound_accounts" "${DIR}/long_hash_accounts" "${export_err}"
 	LOCAL_SPLIT_META_VALID=0
-	sub_prepare_schema2_export_jsonl || {
-		echo_date "⚠️节点文件处理失败！请重启路由器后重试！"
+	node_tool="$(pick_node_tool 2>/dev/null)" || {
+		echo_date "⚠️错误：未找到 node-tool 二进制文件，无法导出节点库！请重新安装 fancyss 插件。"
 		exit 1
 	}
-	cp -f "${SCHEMA2_EXPORT_JSONL}" "${LOCAL_NODES_SPL}"
+	if ! "${node_tool}" export-sources \
+		--from-profiles \
+		--output-dir "${DIR}" \
+		--meta "${LOCAL_SPLIT_META}" \
+		--all-jsonl "${LOCAL_NODES_SPL}" \
+		--format shell >/dev/null 2>"${export_err}"; then
+		if grep -q "AmbiguousLegacyAccount" "${export_err}" 2>/dev/null; then
+			echo_date "⚠️无法唯一识别旧订阅节点的归属，已保留节点和引用，请核对订阅来源。"
+			rm -f "${export_err}"
+			return 1
+		fi
+		rm -f "${export_err}"
+		echo_date "⚠️节点文件处理失败！请重启路由器后重试！"
+		exit 1
+	fi
+	rm -f "${export_err}"
 	if [ -f "${LOCAL_NODES_SPL}" ];then
 		echo_date "📁所有本地节点成功整理到文件：${LOCAL_NODES_SPL}"
-		cp -rf ${LOCAL_NODES_SPL} ${LOCAL_NODES_BAK}
+		cp -f "${LOCAL_NODES_SPL}" "${LOCAL_NODES_BAK}"
+		cp -f "${LOCAL_NODES_SPL}" "${SCHEMA2_EXPORT_JSONL}"
 	else
 		echo_date "⚠️节点文件处理失败！请重启路由器后重试！"
-		exit 1
-	fi
-	return 0
-}
-
-nodes2files(){
-	if [ "${SEQ_NU}" == "0" ];then
-		return
-	fi
-	rm -rf "$DIR"/local_*.txt "${LOCAL_SPLIT_META}"
-	[ -f "${LOCAL_NODES_SPL}" ] || return 0
-	local split_total
-	: > "${LOCAL_SPLIT_META}"
-	: > "${DIR}/account_tags.tsv"
-	jq -Rnr --slurpfile accounts "${DIR}/accounts.json" '
-		def raw_group: (.group // "null");
-		def trimmed_group:
-			(raw_group | sub("^\\s+"; "") | sub("\\s+$"; ""));
-		def group_label:
-			if (trimmed_group == "" or trimmed_group == "null" or trimmed_group == "_") then
-				""
-			else
-				(trimmed_group | sub("_[^_]+$"; ""))
-			end;
-		def group_hash:
-			raw_group as $raw
-			| if (group_label == "") then
-				"user"
-			elif ($raw | contains("_")) then
-				($raw | sub("^.*_"; ""))
-			else
-				$raw
-			end;
-		def bucket($profiles; $hashes; $domains):
-			(._profile_id // "") as $p | (._source_url_hash // "") as $url
-			| if (((._source // "") != "" and ._source != "subscribe") or (group_hash == "user" and $p == "" and $url == "")) then "user"
-			  elif $p != "" then ($profiles[$p] // [])
-			  elif ((._source_scope // "") | startswith("profile_")) then ($profiles[._source_scope[8:]] // [])
-			  elif $url != "" then
-				group_hash as $tag | ($hashes[$url] // (if $url == $tag then $domains[$tag] else null end) // []) |
-				if length > 1 then
-					map(select(.domain == $tag or .legacy == $tag)) |
-					if length == 1 then . else error("ambiguous legacy URL hash") end
-				else . end
-			  else ($domains[group_hash] // []) end
-			| if type == "string" then .
-			  elif length == 1 then "acct-" + .[0].hash
-			  elif length == 0 then "inactive"
-			  else error("ambiguous legacy subscription") end;
-		def index_by(f): reduce .[] as $a ({}; ($a | f) as $k | .[$k] += [$a]);
-		$accounts[0] as $all
-		| ($all | index_by(.id)) as $profiles
-		| ($all | index_by(.hash[:4]) + index_by(.hash)) as $hashes
-		| ([$all[] | . as $a | ([.domain,.hash[:4],.legacy] | unique[]) as $k | $a + {key:$k}] | index_by(.key)) as $domains
-		| inputs as $raw | ($raw | fromjson) | bucket($profiles;$hashes;$domains) as $key
-		| "\($key)\u001f\(group_label | gsub("[[:cntrl:]]"; " "))\u001f\(group_hash)\u001f\(._profile_id // "")\u001f\(._source_url_hash // "")\u001f\($raw)"
-	' "${LOCAL_NODES_SPL}" > "${DIR}/account_rows" || {
-		echo_date "⚠️无法唯一识别旧订阅节点的归属，已保留节点和引用，请核对订阅来源。"
-		return 1
-	}
-	awk -F '\037' -v dir="${DIR}" -v meta="${LOCAL_SPLIT_META}" '
-		BEGIN {
-			next_idx = 0
-		}
-		{
-			hash = $1
-			label = $2
-			physical = $3
-			if ($4 == "" && !unbound[hash]++) print hash >> (dir "/unbound_accounts")
-			if (length($5) == 32 && !long_hash[hash]++) print hash >> (dir "/long_hash_accounts")
-			json = $6
-			if (!seen[hash SUBSEP physical]++) print hash "\t" physical >> (dir "/account_tags.tsv")
-			if (hash == "" || hash == "null") {
-				hash = "user"
-			}
-			if (!(hash in file_path)) {
-				if (hash == "user") {
-					file_path[hash] = dir "/local_0_user.txt"
-					order[++order_count] = hash
-					group_value[hash] = "user"
-					group_label[hash] = ""
-				} else {
-					next_idx++
-					file_path[hash] = dir "/local_" next_idx "_" hash ".txt"
-					order[++order_count] = hash
-					group_value[hash] = hash
-					group_label[hash] = label
-				}
-			}
-			print json >> file_path[hash]
-			count[hash]++
-		}
-		END {
-			for (i = 1; i <= order_count; i++) {
-				hash = order[i]
-				printf "%s\t%s\t%s\t%s\n", file_path[hash], count[hash] + 0, group_value[hash], group_label[hash] >> meta
-			}
-		}
-	' "${DIR}/account_rows" || {
-		echo_date "⚠节点文件处理失败！请重启路由器后重试！"
-		exit 1
-	}
-
-	split_total=$(awk -F '\t' '{total += $2} END {print total + 0}' "${LOCAL_SPLIT_META}" 2>/dev/null)
-	if [ "${split_total}" != "$(wc -l < "${LOCAL_NODES_SPL}")" ];then
-		echo_date "⚠节点文件处理失败！请重启路由器后重试！"
 		exit 1
 	fi
 	LOCAL_SPLIT_META_VALID=1
@@ -4225,7 +2837,7 @@ nodes_stats(){
 				[ -n "${group_label}" ] || group_label=$(get_group_label_from_file "${file}" "$(get_sub_group_fallback_by_hash "${group_hash}")")
 				GROP_NAME="🚀【${group_label}】机场节点"
 			fi
-			echo_date ${GROP_NAME}: ${NUBS}个
+			echo_date "${GROP_NAME}: ${NUBS}个"
 		done < "${LOCAL_SPLIT_META}"
 	elif [ -n "${NFILES}" ];then
 		TTNODE=$(cat ${LOCAL_NODES_BAK} 2>/dev/null| wc -l)
@@ -4240,7 +2852,7 @@ nodes_stats(){
 			else
 				GROP_NAME="🚀【${GROP}】机场节点"
 			fi
-			echo_date ${GROP_NAME}: ${NUBS}个
+			echo_date "${GROP_NAME}: ${NUBS}个"
 		done
 	else
 		echo_date "📢当前尚无任何节点...继续！"
@@ -4392,110 +3004,11 @@ remove_sub_node(){
 	return 0
 }
 
-filter_nodes(){
-	# ------------------------------- 关键词匹配逻辑 -------------------------------
-	# 用[排除]和[包括]关键词去匹配，剔除掉用户不需要的节点，剩下的需要的节点：UPDATE_FLAG=0，
-	# UPDATE_FLAG=0,需要的节点；1.判断本地是否有此节点，2.如果有就添加，没有就判断是否需要更新
-	# UPDATE_FLAG=2,不需要的节点；1. 判断本地是否有此节点，2.如果有就删除，没有就不管
-	local _type=$1
-	local remarks=$2
-	local server=$3
-	local keyword_text="${remarks} ${server}"
-	local KEY_MATCH_1=""
-	local KEY_MATCH_2=""
-	if [ "${SUB_KEEP_INFO_NODE}" != "1" ] && printf '%s' "${remarks}" | grep -Eiq '^(Expire|Traffic|Sync)[:：]|^(剩余流量|套餐到期|订阅到期|到期时间|流量重置|更新于|更新时间)[:：]'; then
-		echo_date "⚪${_type}节点：【${remarks}】，不添加，因为是订阅信息节点"
-		let exclude+=1
-		return 1
-	fi
-	if [ -z "${KEY_WORDS_1}" -a -z "${KEY_WORDS_2}" ];then
-		return 0
-	fi
-	[ -n "${KEY_WORDS_1}" ] && KEY_MATCH_1=$(keyword_filter_match_text "${keyword_text}" "${KEY_WORDS_1}")
-	[ -n "${KEY_WORDS_2}" ] && KEY_MATCH_2=$(keyword_filter_match_text "${keyword_text}" "${KEY_WORDS_2}")
-	if [ -n "${KEY_WORDS_1}" -a -z "${KEY_WORDS_2}" ]; then
-		# 排除节点：yes，包括节点：no
-		if [ -n "${KEY_MATCH_1}" ]; then
-			echo_date "⚪${_type}节点：【${remarks}】，不添加，因为匹配了[排除]关键词"
-			let exclude+=1 
-			return 1
-		else
-			return 0
-		fi
-	elif [ -z "${KEY_WORDS_1}" -a -n "${KEY_WORDS_2}" ]; then
-		# 排除节点：no，包括节点：yes
-		if [ -z "${KEY_MATCH_2}" ]; then
-			echo_date "⚪${_type}节点：【${remarks}】，不添加，因为不匹配[包括]关键词"
-			let exclude+=1 
-			return 1
-		else
-			return 0
-		fi
-	elif [ -n "${KEY_WORDS_1}" -a -n "${KEY_WORDS_2}" ]; then
-		# 排除节点：yes，包括节点：yes
-		if [ -n "${KEY_MATCH_1}" -a -z "${KEY_MATCH_2}" ]; then
-			echo_date "⚪${_type}节点：【${remarks}】，不添加，因为匹配了[排除+包括]关键词"
-			let exclude+=1 
-			return 1
-		elif [ -n "${KEY_MATCH_1}" -a -n "${KEY_MATCH_2}" ]; then
-			echo_date "⚪${_type}节点：【${remarks}】，不添加，因为匹配了[排除]关键词"
-			let exclude+=1 
-			return 1
-		elif  [ -z "${KEY_MATCH_1}" -a -z "${KEY_MATCH_2}" ]; then
-			echo_date "⚪${_type}节点：【${remarks}】，不添加，因为不匹配[包括]关键词"
-			let exclude+=1 
-			return 1
-		else
-			return 0
-		fi
-	else
-		return 0
-	fi
-}
-
 sub_log_unsupported_scheme_summary(){
-	local file="$1"
-	[ -s "${file}" ] || return 0
-	case "${SUB_PAYLOAD_KIND}" in
-	clash-yaml|sing-box-json|xray-json|v2ray-json)
-		return 0
-		;;
-	esac
-	awk -F '://' '
-		BEGIN {
-			supported["ss"] = 1
-			supported["ssr"] = 1
-			supported["vmess"] = 1
-			supported["vless"] = 1
-			supported["trojan"] = 1
-			supported["hysteria2"] = 1
-			supported["hy2"] = 1
-			supported["tuic"] = 1
-			supported["naive+https"] = 1
-			supported["naive+quic"] = 1
-			supported["anytls"] = 1
-			supported["socks5"] = 1
-			supported["socks"] = 1
-			ignored["http"] = 1
-			ignored["https"] = 1
-		}
-		NF >= 2 {
-			scheme = $1
-			gsub(/^[ \t]+|[ \t\r]+$/, "", scheme)
-			if (scheme !~ /^[A-Za-z][A-Za-z0-9+.-]*$/) {
-				next
-			}
-			scheme_lc = tolower(scheme)
-			if (!(scheme_lc in supported) && !(scheme_lc in ignored)) {
-				cnt[scheme]++
-			}
-		}
-		END {
-			for (scheme in cnt) {
-				printf "⚫%s节点：%s个（不支持）\n", scheme, cnt[scheme]
-			}
-		}
-	' "${file}" | sort | while IFS= read -r line
+	local summary_file="$1"
+	local line=""
+	[ -s "${summary_file}" ] || return 0
+	tail -n +3 "${summary_file}" 2>/dev/null | while IFS= read -r line || [ -n "${line}" ]
 	do
 		[ -n "${line}" ] && echo_date "${line}"
 	done
@@ -5082,7 +3595,7 @@ get_online_rule_now(){
 		return 1
 	fi
 	SUB_SOURCE_URL_HASH="${SUB_LINK_HASH:0:4}"
-	if [ -z "${SUB_ACTIVE_PROFILE_ID}" ] && { grep -Fxq "${SUB_SOURCE_URL_HASH}" "${DIR}/shared_url_prefixes" ||
+	if [ -z "${SUB_ACTIVE_PROFILE_ID}" ] && { grep -Fxq "${SUB_SOURCE_URL_HASH}" "${DIR}/shared_url_prefixes" 2>/dev/null ||
 		grep -Fxq "${bucket}" "${DIR}/long_hash_accounts" 2>/dev/null; }; then
 		SUB_SOURCE_URL_HASH="${SUB_LINK_HASH}"
 	fi
@@ -5149,13 +3662,20 @@ get_online_rule_now(){
 	# 12. 开始解析并写入节点
 	local ONLINE_PARSED_FILE="${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt"
 	if [ "${SUB_PAYLOAD_KIND}" = "xdrive-json" ]; then
-		sub_parse_xdrive_json "${decoded_file}" "${ONLINE_PARSED_FILE}.all" "${DOMAIN_MAPPED_GROUP}_${SUB_SOURCE_TAG}" || {
+		local xd_stat_file="${ONLINE_PARSED_FILE}.xdrive.stat" xd_stat="" xd_kept=0
+		rm -f "${xd_stat_file}"
+		sub_parse_xdrive_json "${decoded_file}" "${ONLINE_PARSED_FILE}" "${DOMAIN_MAPPED_GROUP}_${SUB_SOURCE_TAG}" 1 "${xd_stat_file}" || {
+			rm -f "${xd_stat_file}"
 			SUB_LAST_DOWNLOAD_ERROR="XDRIVE JSON 格式或参数有误"
 			return 1
 		}
-		NODE_NU_TT=$(wc -l < "${ONLINE_PARSED_FILE}.all")
-		sub_filter_fancyss_jsonl_file "${ONLINE_PARSED_FILE}.all" "${ONLINE_PARSED_FILE}" || return 1
-		exclude=$((NODE_NU_TT - $(wc -l < "${ONLINE_PARSED_FILE}")))
+		xd_stat=$(cat "${xd_stat_file}" 2>/dev/null)
+		rm -f "${xd_stat_file}"
+		NODE_NU_TT=$(printf '%s' "${xd_stat}" | sed -n 's/.*total=\([0-9]*\).*/\1/p')
+		xd_kept=$(printf '%s' "${xd_stat}" | sed -n 's/.*kept=\([0-9]*\).*/\1/p')
+		[ -n "${NODE_NU_TT}" ] || NODE_NU_TT=0
+		[ -n "${xd_kept}" ] || xd_kept=0
+		exclude=$((NODE_NU_TT - xd_kept))
 		echo_date "已解析 ${NODE_NU_TT} 个完整 XDRIVE 配置。"
 	else
 		if ! pick_sub_tool >/dev/null 2>&1;then
@@ -5183,9 +3703,9 @@ get_online_rule_now(){
 		else
 			sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_SK}" "${NODE_NU_TT}" "${pkg_type}" || return 1
 		fi
-		sub_log_unsupported_scheme_summary "${DIR}/sub_file_decode_${SUB_LINK_HASH:0:4}.txt"
+		sub_log_unsupported_scheme_summary "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}"
 		echo_date "-------------------------------------------------------------------"
-		sub_log_fancyss_parse_nodes "${ONLINE_PARSED_FILE}"
+		sub_log_fancyss_parse_nodes "${SUB_TOOL_NODE_LOG_FILE_CURRENT}"
 		echo_date "🧩sub-tool解析完成。"
 	fi
 	echo_date "-------------------------------------------------------------------"
@@ -5206,15 +3726,14 @@ get_online_rule_now(){
 	if [ "${bind_legacy}" = "1" ]; then
 		local previous outgoing="${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt"
 		previous=$(sub_find_local_source_file "${bucket}") || return 1
-		jq -c --arg id "${SUB_ACTIVE_PROFILE_ID}" '._profile_id = $id' "${previous}" > "${DIR}/binding.jsonl" &&
-			sub_apply_existing_ids_by_identity "${outgoing}" "${outgoing}.bound" "${DIR}/binding.jsonl" &&
+		sub_apply_existing_ids_by_identity "${outgoing}" "${outgoing}.bound" "${previous}" "${SUB_ACTIVE_PROFILE_ID}" &&
 			mv -f "${outgoing}.bound" "${outgoing}" || return 1
 	fi
 	sub_register_source_identity "${RAW_SOURCE_TAG}" "${SUB_SOURCE_TAG}" "${ONLINE_GROUP}" >/dev/null 2>&1
 	sub_mark_active_source_tag "${bucket}"
 	sub_refresh_airport_special_conf "${SUB_AIRPORT_IDENTITY}" "${SUB_ACTIVE_PROFILE_NAME:-${ONLINE_GROUP}}" "${SUB_PAYLOAD_KIND}" "${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt"
 	if [ -f "${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt" ];then
-		echo_date "ℹ️在线节点解析完毕，开始将订阅节点和和本地节点进行对比！"
+		echo_date "ℹ️在线节点解析完毕，开始将订阅节点和本地节点进行对比！"
 	else
 		SUB_LAST_DOWNLOAD_ERROR="parse failed"
 		echo_date "ℹ️在线节点解析失败！跳过此订阅！"
@@ -5223,8 +3742,10 @@ get_online_rule_now(){
 
 	# 14. print INFO
 	local md5_new=$(sub_nodes_file_md5 ${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt)
+	local ONLINE_DISPLAY="${SUB_ACTIVE_PROFILE_NAME:-${ONLINE_GROUP}}"
+	[ -n "${ONLINE_DISPLAY}" ] || ONLINE_DISPLAY="${DOMAIN_NAME}"
 	echo_date "🌎订阅节点信息："
-	echo_date "🔷当前订阅来源【${ONLINE_GROUP}】，共有节点${NODE_NU_TT}个。"
+	echo_date "🔷当前订阅来源【${ONLINE_DISPLAY}】，共有节点${NODE_NU_TT}个。"
 	if [ "${exclude}" != "0" ];then
 		echo_date "🔷其中：因关键词匹配排除节点${exclude}个，最终获得有效节点$((${NODE_NU_TT} - ${exclude}))个"
 	fi
@@ -5234,8 +3755,10 @@ get_online_rule_now(){
 	if [ -n "${ISLOCALFILE}" ];then
 		local md5_loc=$(sub_nodes_file_md5 "${ISLOCALFILE}")
 		local LOCAL_GROUP=$(get_group_label_from_file "${ISLOCALFILE}" "${DOMAIN_NAME}")
+		local LOCAL_DISPLAY="${SUB_ACTIVE_PROFILE_NAME:-${LOCAL_GROUP}}"
+		[ -n "${LOCAL_DISPLAY}" ] || LOCAL_DISPLAY="${DOMAIN_NAME}"
 		local LOCAL_NODES=$(cat "${ISLOCALFILE}" | wc -l)
-		echo_date "🔶当前订阅来源【${LOCAL_GROUP}】，在本地已有节点${LOCAL_NODES}个。"
+		echo_date "🔶当前订阅来源【${LOCAL_DISPLAY}】，在本地已有节点${LOCAL_NODES}个。"
 		echo_date "🔶本地节点校验：${md5_loc}"
 		if [ "${md5_loc}" == "${md5_new}" ];then
 			echo_date "🆚对比结果：本地节点已经是最新，跳过！"
@@ -5245,7 +3768,7 @@ get_online_rule_now(){
 		else
 			sub_log_nodes_file_change_reason "${ISLOCALFILE}" "${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt"
 			if [ -n "${SUB_TOOL_DIFF_FILE_CURRENT}" ] && [ -f "${SUB_TOOL_DIFF_FILE_CURRENT}" ];then
-				sub_log_nodes_diff_tsv_file "${SUB_TOOL_DIFF_FILE_CURRENT}" "${SUB_TOOL_DIFF_SUMMARY_FILE_CURRENT}"
+				sub_log_nodes_diff_tsv_file "${SUB_TOOL_DIFF_FILE_CURRENT}"
 			else
 				sub_log_nodes_file_change_detail "${ISLOCALFILE}" "${DIR}/online_${sub_count}_${SUB_SOURCE_TAG}.txt"
 			fi
@@ -5372,9 +3895,6 @@ start_node_subscribe(){
 	else
 		sub_collect_active_link_hashes "${active_hash_file}" "${online_urls}"
 	fi
-	if [ "${use_profiles}" != "1" ]; then
-		printf '%s\n' "${online_urls}" | awk 'NF {print "-\t" $0}' | sub_prepare_account_index || return 1
-	fi
 	: > "${DIR}/active_group_tags.txt"
 	: > "${DIR}/account_tags.tsv"
 	if [ "${SUB_SINGLE_PROFILE_SYNC}" != "1" ]; then
@@ -5384,10 +3904,7 @@ start_node_subscribe(){
 	# 3.订阅前检查节点是否储存正常，不需要了
 	# 检查节点顺序与数据完整性（已迁移至 schema 2）
 
-	# 4. skipd节点数据储存到文件
-	skipdb2json
-
-	# 4. 储存的节点文件，按照不通机场拆分
+	# 4. 通过 node-tool 一次性导出并按订阅来源拆分本地节点
 	nodes2files || return 1
 
 	# 5. 用拆分文件统计节点
@@ -5441,10 +3958,11 @@ start_node_subscribe(){
 			hy2_dl="$(printf '%s\n' "${profile_line}" | awk -F '\t' '{print $15}')"
 			hy2_tfo_switch="$(printf '%s\n' "${profile_line}" | awk -F '\t' '{print $16}')"
 			hy2_cg_opt="$(printf '%s\n' "${profile_line}" | awk -F '\t' '{print $17}')"
+			force_secure="$(printf '%s\n' "${profile_line}" | awk -F '\t' '{print $18}')"
 			[ -n "${url}" ] || continue
 			let sub_count+=1
 			sub_reset_active_profile_context
-			sub_apply_active_profile_context "${profile_id}" "${profile_name}" "${subscribe_mode}" "${download_policy}" "${ua_mode}" "${ua_preset}" "${ua_custom}" "${exclude_raw}" "${include_raw}" "${allow_insecure}" "${node_log}" "${keep_info_node}" "${hy2_up}" "${hy2_dl}" "${hy2_tfo_switch}" "${hy2_cg_opt}"
+			sub_apply_active_profile_context "${profile_id}" "${profile_name}" "${subscribe_mode}" "${download_policy}" "${ua_mode}" "${ua_preset}" "${ua_custom}" "${exclude_raw}" "${include_raw}" "${allow_insecure}" "${node_log}" "${keep_info_node}" "${hy2_up}" "${hy2_dl}" "${hy2_tfo_switch}" "${hy2_cg_opt}" "${force_secure}"
 			SUB_LAST_ONLINE_GROUP=""
 			SUB_LAST_URL_HASH=""
 			SUB_LAST_DOWNLOAD_ERROR=""
@@ -5452,6 +3970,7 @@ start_node_subscribe(){
 			[ "${online_url_nu}" -gt "1" ] && echo_date "📢开始第【${sub_count}】个订阅配置：【${profile_name}】"
 			[ "${online_url_nu}" -eq "1" ] && echo_date "📢开始同步订阅配置：【${profile_name}】"
 			echo_date "🌎${url}"
+			[ "${SUB_FORCE_SECURE}" = "1" ] && echo_date "🛡️已开启【强制安全】：将强制复写关闭该订阅所有节点的允许不安全选项（注意：强制安全后并不意味着节点一定可用）。"
 			exclude=0
 			get_online_rule_now "${url}"
 			case $? in
@@ -5576,14 +4095,18 @@ start_offline_update() {
 	local offline_summary="${DIR}/offline_summary.json"
 	local sub_tool=""
 	local effective_sub_ai="" effective_hy2_up="" effective_hy2_dl="" effective_hy2_tfo="" effective_hy2_cg=""
+	# Offline URI / XDRIVE JSON import has no mode picker in UI; always default to xray shunt mode (7),
+	# never inherit a stale hidden legacy ssr_subscribe_mode value from DBus.
+	SUB_MODE="7"
 	local pkg_type=$(dbus get ss_basic_pkg_type)
 	[ -n "${pkg_type}" ] || pkg_type=$(cat /koolshare/webs/Module_shadowsocks.asp | tr -d '\r' | grep -Eo "PKG_TYPE=.+"|awk -F "=" '{print $2}'|sed 's/"//g')
 
 	dbus get ss_base64_links | base64 -d | urldecode > "${offline_input}"
 	dbus remove ss_base64_links
 	if sub_has_json_prefix "${offline_input}"; then
-		sub_parse_xdrive_json "${offline_input}" "${DIR}/offline_node_new.txt" "" || return 1
+		sub_parse_xdrive_json "${offline_input}" "${DIR}/offline_node_new.txt" "" 0 || return 1
 	else
+		local offline_nodelog="${DIR}/offline_nodelog.txt"
 		sub_filter_xdrive_links "${offline_input}" "${offline_input}.filtered" "${offline_input}.notices" || return 1
 		sub_tool="$(pick_sub_tool 2>/dev/null)" || {
 			echo_date "⚠️错误：未找到 sub-tool 二进制文件，无法解析离线节点！请重新安装 fancyss 插件。"
@@ -5608,7 +4131,8 @@ start_offline_update() {
 			--hy2-tfo-switch "${effective_hy2_tfo}" \
 			--hy2-cg-opt "${effective_hy2_cg}" \
 			--keep-info-node 1 \
-			--summary-output "${offline_summary}"
+			--shell-summary-output "${offline_summary}"
+		[ "${SUB_TOOL_NODE_LOG}" = "1" ] && set -- "$@" --node-log-output "${offline_nodelog}"
 		[ -n "${effective_hy2_up}" ] && set -- "$@" --hy2-up "${effective_hy2_up}"
 		[ -n "${effective_hy2_dl}" ] && set -- "$@" --hy2-dl "${effective_hy2_dl}"
 		if ! "${sub_tool}" "$@" >/dev/null 2>&1; then
@@ -5619,32 +4143,14 @@ start_offline_update() {
 		read off_raw off_ss off_sr off_vm off_vl off_tj off_h2 off_tc off_nv off_at off_sk off_tt <<-EOF
 		$(sub_collect_protocol_counts_from_summary "${offline_summary}" "${pkg_type}")
 		EOF
-		sub_log_unsupported_scheme_summary "${offline_input}.filtered"
+		sub_log_unsupported_scheme_summary "${offline_summary}"
 		if [ "${pkg_type}" != "full" ] && [ "$((off_tc + off_nv))" -gt "0" ]; then
 			echo_date "⚠️当前插件为lite版本，已跳过TUIC/NaïveProxy离线节点。"
 		fi
 		if [ -s "${offline_raw}" ]; then
 			echo_date "😀解析完成！共获得${off_tt}个离线节点！"
-			sub_log_fancyss_parse_nodes "${offline_raw}"
-			jq -c "${SUB_NORMALIZE_JSON_JQ}"'
-				def decode_b64_field($field):
-					if has($field) and (.[$field] // "") != "" then
-						.[$field] as $raw | .[$field] = (try ($raw | @base64d) catch $raw)
-					else
-						.
-					end;
-				del(.group)
-				| with_entries(select((.key | startswith("_") | not) and .value != "" and .value != null))
-				| decode_b64_field("password")
-				| decode_b64_field("naive_pass")
-				| decode_b64_field("v2ray_json")
-				| decode_b64_field("xray_json")
-				| decode_b64_field("tuic_json")
-				| if has("v2ray_json") then .v2ray_json |= normalize_json_config else . end
-				| if has("xray_json") then .xray_json |= normalize_json_config else . end
-				| if has("tuic_json") then .tuic_json |= normalize_json_config else . end
-				| . + {"_b64_mode":"raw","_source":"manual"}
-			' "${offline_raw}" > "${offline_clean}" || {
+			sub_log_fancyss_parse_nodes "${offline_nodelog}"
+			"${sub_tool}" normalize-manual --input "${offline_raw}" --output "${offline_clean}" >/dev/null 2>&1 || {
 				echo_date "⚠️离线节点规范化失败！"
 				return 1
 			}

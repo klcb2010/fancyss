@@ -215,7 +215,7 @@ function pop_help() {
 			九种客户端的科学上网、游戏加速工具。<br \><br \>\
 			本插件支持以Asuswrt、Asuswrt-Merlin为基础的，带软件中心的固件，目前固件均由<a style="color:#e7bd16" target="_blank" href="https://www.koolcenter.com/">https:\/\/www.koolcenter.com/</a>提供。<br \><br \>\
 			使用本插件有任何问题，可以前往<a style="color:#e7bd16" target="_blank" href="https://github.com/hq450/fancyss/issues"><u>github的issue页面</u></a>反馈~<br \><br \>\
-			● 插件交流：<a style="color:#e7bd16" target="_blank" href="https://t.me/+PzdfDBssIIFmMThl"><u>加入telegram群组</u></a><br \><br \>\
+			● 插件交流：<a style="color:#e7bd16" target="_blank" href="https://t.me/joinchat/AAAAAEC7pgV9vPdPcJ4dJw"><u>加入telegram群组</u></a><br \><br \>\
 			我们的征途是星辰大海 ^_^</div>'
 	});
 }
@@ -957,10 +957,13 @@ function openssHint(itemNum, flag) {
 		statusmenu += "【过滤直连】单独控制直连域名。有可用 IPv6 网络时，保留直连域名的 AAAA 可让终端通过 IPv6 直连。";
 		_caption = "过滤 AAAA 记录";
 	} else if (itemNum == 146) {
-		width = "600px";
-		statusmenu = ipv6DnsProxyHint + "<br /><br />";
-		statusmenu += "保存并应用后，插件会检查固件、WAN 的 IPv6 连通性以及节点类型。检查通过后，匹配代理规则的 IPv6 连接才由插件接管。";
-		_caption = "IPv6 代理";
+		width = "620px";
+		statusmenu = "1. <b>功能说明</b>：开启后，匹配代理规则的局域网 IPv6 流量将由插件通过 ip6tables 透明代理接管，同时 DNS 方案（SmartDNS / ChinaDNS-NG）会自动放行代理域名的 AAAA（IPv6）解析，插件运行状态中的国外检测也会拆分为【国外IPv4】与【国外IPv6】两项。<br /><br />";
+		statusmenu += "2. <b>启用前提</b>：需要路由器已开启 IPv6 且 WAN 获取到可用公网 IPv6 地址、固件支持 ip6tables REDIRECT/TPROXY，并且<b>所选代理节点本身具备 IPv6 出站能力</b>（若任一条件不满足，启动预检时会自动回退至纯 IPv4 代理）。<br /><br />";
+		statusmenu += "3. <b>未开启时的行为（默认推荐）</b>：关闭本开关时，插件会自动过滤代理域名的 AAAA 记录，确保需要代理的网站稳定走 IPv4 代理通道、不会经 IPv6 绕过或访问失败；同时国内直连网站依然可以正常使用 IPv6。<br /><br />";
+		statusmenu += "4. <b>配合说明</b>：开启 IPv6 代理后，若希望只代理局域网 IPv6 流量而不走 IPv6 连接代理服务器，可同时勾选下方的【节点域名仅解析 IPv4】；访问控制（ACL）中仅「仅 MAC」匹配规则对 IPv6 生效，「仅 IP / IP + MAC」仅作用于 IPv4。<br /><br />";
+		statusmenu += "5. <b>实用建议</b>：如果机场/自建节点不支持 IPv6 出站，或开启后部分海外网站变慢、测速【国外IPv6】失败，保持关闭即可，绝大多数场景仅开启 IPv4 代理更稳定。";
+		_caption = "开启 IPv6 代理";
 	} else if (itemNum == 147) {
 		width = "500px";
 		statusmenu = "1. 此处设定的网址将用于所有节点的 web 延迟测试，同时用于插件运行状态中的国外状态检测，保存后立即生效。<br /><br />";
@@ -1076,6 +1079,14 @@ function openssHint(itemNum, flag) {
 		statusmenu = "gfw 组是 SmartDNS 的海外上游，查询将经由代理转发防污染，请务必仅填写海外可信 DNS。<br /><br />";
 		statusmenu += "点击下拉框可搜索、按协议筛选、直接勾选或在底部进入自定义管理（支持 UDP / TCP / DoT / DoH / H3 / DoQ）。其中 TCP / DoT / DoH 兼容全部节点；UDP / H3 / DoQ 需当前代理节点支持 UDP 转发。";
 		_caption = "SmartDNS 海外 DNS 组";
+	} else if (itemNum == 159) {
+		width = "620px";
+		statusmenu = "1. 开启后，路由器 DNS 方案（SmartDNS / ChinaDNS-NG）将过滤所有代理节点服务器域名（含机场专属 DNS 策略组与 XHTTP 独立下行域名）的 AAAA（IPv6）记录，强制代理核心仅通过 <b>IPv4</b> 连接代理服务器。<br /><br />";
+		statusmenu += "2. 适用场景：路由器已开启 IPv6（或同时开启了「IPv6 代理」），希望局域网正常访问或代理 IPv6 流量，但不希望与代理服务器之间的连接走 IPv6（例如双栈节点/中转的 IPv6 出口不稳定、高延迟或丢包）。<br /><br />";
+		statusmenu += "3. 本选项仅限制节点服务器域名的解析，<b>不会影响</b>「开启 IPv6 代理」对局域网 IPv6 流量的代理，也不会影响普通直连/代理网站的 IPv6 解析。<br /><br />";
+		statusmenu += "4. <b>注意</b>：开启后，仅存在 AAAA 记录（无 IPv4 A 记录）的纯 IPv6 域名节点将无法解析；直接填写 IPv6 数字地址的节点不受本开关影响。<br /><br />";
+		statusmenu += "5. 覆盖范围：通过路由器 DNS 层统一生效，对全部代理核心与多节点分流有效，无需启用 Xray 内置 DNS 模块。";
+		_caption = "节点域名仅解析 IPv4";
 	}
 	return overlib(statusmenu, OFFSETX, 30, OFFSETY, 10, RIGHT, STICKY, WIDTH, 'width', CAPTION, _caption, CLOSETITLE, '');
 
