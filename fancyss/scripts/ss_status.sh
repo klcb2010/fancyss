@@ -9,8 +9,9 @@ STATUS_HTTP_ID="$1"
 
 FSS_BASE_EAGER_NODE_ENV=0
 FSS_BASE_SKIP_SHUNT_SOURCE=1
+FSS_BASE_SKIP_ACL_INIT=1
 source /koolshare/scripts/ss_base.sh
-unset FSS_BASE_EAGER_NODE_ENV FSS_BASE_SKIP_SHUNT_SOURCE
+unset FSS_BASE_EAGER_NODE_ENV FSS_BASE_SKIP_SHUNT_SOURCE FSS_BASE_SKIP_ACL_INIT
 
 if [ -n "${STATUS_HTTP_ID}" ];then
 	ACTION="${STATUS_HTTP_ID}"
@@ -39,6 +40,7 @@ HEART_STATUS=$(dbus get ss_heart_beat)
 CHN_TEST_SITE="${ss_basic_curl}"
 FRN_TEST_SITE="${ss_basic_furl}"
 PROXY_IPV6=$(dbus get ss_basic_proxy_ipv6)
+[ ! -f /tmp/.fss_ipv6_proxy_deferred ] || PROXY_IPV6="0"
 [ -n "${CHN_TEST_SITE}" ] || CHN_TEST_SITE="$(get_fancyss_default_curl)"
 [ -n "${FRN_TEST_SITE}" ] || FRN_TEST_SITE="$(get_fancyss_default_furl)"
 
@@ -256,35 +258,6 @@ release_status_http_lock(){
 	rmdir "${STATUS_HTTP_LOCK_DIR}" >/dev/null 2>&1
 }
 
-json_probe_line(){
-	local json_text="$1"
-	local probe_name="$2"
-	local label="$3"
-	local now="$4"
-	local ok="" ms=""
-	IFS="$(printf '\037')" read -r ok ms <<-EOF
-	$(printf '%s' "${json_text}" | jq -r --arg name "${probe_name}" '
-		(.results // []) | map(select(.name == $name)) as $items
-		| if ($items | length) == 0 then
-			["false", "0"]
-		  else
-			[
-				(($items[0].ok // false) | tostring),
-				(($items[0].elapsed_ms // 0) | tostring)
-			]
-		  end
-		| join("\u001f")
-	' 2>/dev/null)
-	EOF
-	if [ "${ok}" = "true" ];then
-		if [ "${ms}" != "0" ];then
-			printf '%s' "${label} 【${now}】 ✓&nbsp;&nbsp;${ms} ms"
-			return 0
-		fi
-	fi
-	printf '%s' "${label} 【${now}】 <font color=\"#FF0000\">X</font>"
-}
-
 refresh_payload_once(){
 	local status_tool="$1"
 	if [ "${PROXY_IPV6}" = "1" ];then
@@ -292,18 +265,6 @@ refresh_payload_once(){
 	else
 		TZ="$(status_tool_tz)" __timeout_run "${STATUS_ONCE_TIMEOUT}" "${status_tool}" fancyss --china-url "${CHN_TEST_SITE}" --foreign-url "${FRN_TEST_SITE}" --proxy-ipv6 0 --foreign-proxy "socks5://127.0.0.1:23456" 2>/dev/null || return 1
 	fi
-}
-
-status_probe_mode(){
-	local mode="$(dbus get ss_basic_status_mode 2>/dev/null)"
-	case "${mode}" in
-	serve|once)
-		printf '%s' "${mode}"
-		;;
-	*)
-		printf '%s' "serve"
-		;;
-	esac
 }
 
 refresh_payload_via_ctl(){
@@ -346,7 +307,11 @@ ensure_status_serve_runtime(){
 	fi
 	[ -x "${STATUS_DAEMON_SCRIPT}" ] || return 1
 	sh "${STATUS_DAEMON_SCRIPT}" restart >/dev/null 2>&1 || return 1
-	sleep 1
+	if [ -x /koolshare/bin/proc-tool ]; then
+		/koolshare/bin/proc-tool wait-socket "${STATUS_SERVE_SOCKET}" --timeout-ms 2000 >/dev/null 2>&1 || return 1
+	else
+		sleep 1
+	fi
 	[ -S "${STATUS_SERVE_SOCKET}" ] || return 1
 	status_serve_process_running
 }

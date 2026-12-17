@@ -2,8 +2,9 @@
 
 FSS_BASE_EAGER_NODE_ENV=0
 FSS_BASE_SKIP_SHUNT_SOURCE=1
+FSS_BASE_SKIP_ACL_INIT=1
 source /koolshare/scripts/ss_base.sh
-unset FSS_BASE_EAGER_NODE_ENV FSS_BASE_SKIP_SHUNT_SOURCE
+unset FSS_BASE_EAGER_NODE_ENV FSS_BASE_SKIP_SHUNT_SOURCE FSS_BASE_SKIP_ACL_INIT
 
 STATUS_TOOL_BIN="/koolshare/bin/status-tool"
 STATUS_DAEMON_PIDFILE="/var/run/status-tool.pid"
@@ -16,13 +17,13 @@ STATUS_WS_LOCK_DIR="/tmp/fancyss_status_ws.lock"
 STATUS_HTTP_LOCK_DIR="/tmp/fancyss_status_http.lock"
 
 kill_status_stream_followers() {
-	ps w | grep -F "/tmp/upload/ssf_status.stream" | grep -v grep | awk '{print $1}' | while read -r pid; do
-		[ -n "${pid}" ] && kill "${pid}" >/dev/null 2>&1
-	done
-	ps w | grep -F "/tmp/upload/ssc_status.stream" | grep -v grep | awk '{print $1}' | while read -r pid; do
-		[ -n "${pid}" ] && kill "${pid}" >/dev/null 2>&1
-	done
-	ps w | grep -F "sh /koolshare/scripts/ss_status_ws.sh" | grep -v grep | awk '{print $1}' | while read -r pid; do
+	ps w 2>/dev/null | awk '
+		index($0, "/tmp/upload/ssf_status.stream") ||
+		index($0, "/tmp/upload/ssc_status.stream") ||
+		index($0, "sh /koolshare/scripts/ss_status_ws.sh") {
+			if ($0 !~ /awk/) print $1
+		}
+	' | while read -r pid; do
 		[ -n "${pid}" ] && kill "${pid}" >/dev/null 2>&1
 	done
 }
@@ -57,6 +58,7 @@ pick_status_urls() {
 write_waiting_cache() {
 	local now="$(TZ=UTC-8 date -R "+%Y-%m-%d %H:%M:%S")"
 	local ipv6="$(dbus get ss_basic_proxy_ipv6)"
+	[ ! -f /tmp/.fss_ipv6_proxy_deferred ] || ipv6="0"
 	mkdir -p /tmp/upload
 	if [ "${ipv6}" = "1" ];then
 		printf '%s' "国外IPv4 【${now}】：等待...@@国外IPv6 【${now}】：等待...@@国内连接 【${now}】：等待..." > "${STATUS_DAEMON_LEGACY}"
@@ -85,6 +87,7 @@ start_status_daemon() {
 	EOF
 	interval_ms="$(pick_status_interval_ms)"
 	proxy_ipv6="$(dbus get ss_basic_proxy_ipv6)"
+	[ ! -f /tmp/.fss_ipv6_proxy_deferred ] || proxy_ipv6="0"
 	env TZ="$(status_tool_tz)" start-stop-daemon -S -q -b -m -p "${STATUS_DAEMON_PIDFILE}" -x "${STATUS_TOOL_BIN}" -- daemon \
 		--china-url "${chn_url}" \
 		--foreign-url "${frn_url}" \
@@ -93,18 +96,6 @@ start_status_daemon() {
 		--interval-ms "${interval_ms}" \
 		--state-file "${STATUS_DAEMON_STATE}" \
 		--legacy-file "${STATUS_DAEMON_LEGACY}"
-}
-
-status_probe_mode() {
-	local mode="$(dbus get ss_basic_status_mode 2>/dev/null)"
-	case "${mode}" in
-	serve|once)
-		printf '%s' "${mode}"
-		;;
-	*)
-		printf '%s' "serve"
-		;;
-	esac
 }
 
 start_status_serve() {
@@ -120,6 +111,7 @@ start_status_serve() {
 	$(pick_status_urls)
 	EOF
 	proxy_ipv6="$(dbus get ss_basic_proxy_ipv6)"
+	[ ! -f /tmp/.fss_ipv6_proxy_deferred ] || proxy_ipv6="0"
 	ps w | grep -E '(^| )/koolshare/bin/status-tool serve( |$)' | grep -v grep | awk '{print $1}' | while read -r pid; do
 		[ -n "${pid}" ] && kill "${pid}" >/dev/null 2>&1
 	done
@@ -137,7 +129,11 @@ start_status_serve() {
 		--foreign-proxy "socks5://127.0.0.1:23456" \
 		--state-file "${STATUS_DAEMON_STATE}" \
 		--legacy-file "${STATUS_DAEMON_LEGACY}" >/tmp/upload/status-tool-serve.log 2>&1
-	sleep 1
+	if [ -x /koolshare/bin/proc-tool ]; then
+		/koolshare/bin/proc-tool wait-socket "${STATUS_SERVE_SOCKET}" --timeout-ms 2000 >/dev/null 2>&1
+	else
+		sleep 1
+	fi
 	if [ -f "${STATUS_SERVE_PIDFILE}" ] && [ -S "${STATUS_SERVE_SOCKET}" ];then
 		return 0
 	fi
@@ -145,6 +141,7 @@ start_status_serve() {
 }
 
 stop_status_daemon() {
+	killall statusctl >/dev/null 2>&1
 	kill_status_stream_followers
 	if [ -f "${STATUS_DAEMON_PIDFILE}" ];then
 		start-stop-daemon -K -q -p "${STATUS_DAEMON_PIDFILE}" >/dev/null 2>&1
@@ -164,7 +161,7 @@ restart_status_daemon() {
 	stop_status_daemon
 	if [ "$(dbus get ss_failover_enable)" = "1" ];then
 		start_status_daemon
-	elif [ "$(status_probe_mode)" = "serve" ];then
+	else
 		start_status_serve
 	fi
 }
@@ -173,7 +170,7 @@ case "$1" in
 start)
 	if [ "$(dbus get ss_failover_enable)" = "1" ];then
 		start_status_daemon
-	elif [ "$(status_probe_mode)" = "serve" ];then
+	else
 		start_status_serve
 	fi
 	;;

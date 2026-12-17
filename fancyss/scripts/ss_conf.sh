@@ -2,7 +2,11 @@
 
 # fancyss script for asuswrt/merlin based router with software center
 
+FSS_BASE_EAGER_NODE_ENV=0
+FSS_BASE_SKIP_SHUNT_SOURCE=1
+FSS_BASE_SKIP_ACL_INIT=1
 source /koolshare/scripts/ss_base.sh
+unset FSS_BASE_EAGER_NODE_ENV FSS_BASE_SKIP_SHUNT_SOURCE FSS_BASE_SKIP_ACL_INIT
 source /koolshare/scripts/ss_node_common.sh
 [ -f /koolshare/scripts/ss_subscribe_profile_lib.sh ] && source /koolshare/scripts/ss_subscribe_profile_lib.sh
 LOG_FILE=/tmp/upload/ss_log.txt
@@ -255,7 +259,7 @@ backup_tar_do(){
 
 	# 4. Binaries (exact full/lite manifest, skipping firmware-builtin symlinks)
 	for _item in anytls-zig chinadns-ng curl-fancyss dns_cache_mgr dnsclient geotool \
-		ipt2socks jq node-tool obfs-local rss-local smartdns sponge status-tool \
+		ipt2socks jq node-tool obfs-local proc-tool rss-local smartdns sponge status-tool \
 		statusctl sub-tool timeout-zig websocketd webtest-tool webtestctl xapi-tool xray
 	do
 		backup_tar_copy_bin "${_item}" "${target_dir}/bin" || {
@@ -411,10 +415,12 @@ remove_now(){
 	[ -z "${ss_basic_udpall}" ] && dbus set ss_basic_udpall=0
 	[ -z "${ss_basic_udpgpt}" ] && dbus set ss_basic_udpgpt=1
 	[ -z "${ss_basic_nonetcheck}" ] && dbus set ss_basic_nonetcheck=1
+	[ -z "${ss_basic_nochnipcheck}" ] && dbus set ss_basic_nochnipcheck=1
 	[ -z "${ss_basic_notimecheck}" ] && dbus set ss_basic_notimecheck=1
 	[ -z "${ss_basic_nocdnscheck}" ] && dbus set ss_basic_nocdnscheck=1
 	[ -z "${ss_basic_nofdnscheck}" ] && dbus set ss_basic_nofdnscheck=1
-	[ -z "${ss_basic_qrcode}" ] && dbus set ss_basic_qrcode=1
+	dbus remove ss_basic_qrcode >/dev/null 2>&1
+	dbus remove ss_basic_dragable >/dev/null 2>&1
 	dbus set ss_basic_node_cards=1
 
 	# others
@@ -425,26 +431,17 @@ remove_now(){
 	[ -z "$(dbus get ss_acl_default_quic)" ] && dbus set ss_acl_default_quic=1
 	[ -z "$(dbus get ss_acl_default_ports)" ] && dbus set ss_acl_default_ports="22,80,443,8080,8443"
 	[ -z "$(dbus get ss_basic_interval)" ] && dbus set ss_basic_interval=2
-	[ -z "$(dbus list ss_basic_status_mode 2>/dev/null | sed -n '1p')" ] && dbus set ss_basic_status_mode=serve
+	dbus remove ss_basic_status_mode >/dev/null 2>&1
+	dbus remove ss_basic_tfo >/dev/null 2>&1
+	dbus remove ss_basic_shunt_hot_reload >/dev/null 2>&1
 	[ -z "$(dbus get ss_basic_furl)" ] && dbus set ss_basic_furl="http://www.google.com/generate_204"
 	[ -z "$(dbus get ss_basic_curl)" ] && dbus set ss_basic_curl="http://connectivitycheck.platform.hicloud.com/generate_204"
 
 	# 延迟测试默认开启，所有平台默认显示 web 落地延迟列
 	dbus set ss_basic_latency_val=2
 	dbus set ss_basic_latency_batch=1
-	
-	# lite
-	if [ ! -x "/koolshare/bin/v2ray" ];then
-		dbus set ss_basic_vcore=1
-	else
-		dbus set ss_basic_vcore=0
-	fi
-	
-	if [ ! -x "/koolshare/bin/trojan" ];then
-		dbus set ss_basic_tcore=1
-	else
-		dbus set ss_basic_tcore=0
-	fi
+	dbus remove ss_basic_vcore >/dev/null 2>&1
+	dbus remove ss_basic_tcore >/dev/null 2>&1
 
 	echo_date "设置完毕"
 }

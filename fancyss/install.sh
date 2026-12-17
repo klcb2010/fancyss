@@ -3,12 +3,14 @@
 # fancyss script for asuswrt/merlin based router with software center
 
 source /koolshare/scripts/base.sh
-NEW_PATH=$(echo $PATH|tr ':' '\n'|sed '/opt/d;/mmc/d'|awk '!a[$0]++'|tr '\n' ':'|sed '$ s/:$//')
+NEW_PATH=$(printf '%s\n' "$PATH" | awk -F: '{out=""; for(i=1;i<=NF;i++){if($i!="" && $i !~ /opt|mmc/ && !a[$i]++){out=(out==""?$i:out":"$i)}} print out}')
 export PATH=${NEW_PATH}
 MODEL=
 FW_TYPE_NAME=
 DIR=$(cd $(dirname $0); pwd)
 FSS_INSTALL_SCRIPTS="$DIR/scripts"
+[ -x "$DIR/bin/proc-tool" ] && FSS_LOG_BIN="$DIR/bin/proc-tool" || FSS_LOG_BIN=""
+. "$DIR/scripts/ss_common_util.sh"
 . "$DIR/scripts/ss_jq.sh"
 [ -f "${DIR}/scripts/ss_node_common.sh" ] && source "${DIR}/scripts/ss_node_common.sh"
 [ -f "${DIR}/scripts/ss_subscribe_profile_lib.sh" ] && source "${DIR}/scripts/ss_subscribe_profile_lib.sh"
@@ -16,10 +18,6 @@ FSS_INSTALL_SCRIPTS="$DIR/scripts"
 unset FSS_INSTALL_SCRIPTS
 module=${DIR##*/}
 LINUX_VER=$(uname -r|awk -F"." '{print $1$2}')
-
-run_bg(){
-	env -i PATH=${PATH} "$@" >/dev/null 2>&1 &
-}
 
 version_ge() {
 	local current="$1"
@@ -49,12 +47,6 @@ invalidate_runtime_caches_after_install() {
 	fss_clear_webtest_runtime_results >/dev/null 2>&1 || true
 	rm -rf /tmp/fancyss_webtest >/dev/null 2>&1
 	rm -rf /tmp/fancyss_cache_state >/dev/null 2>&1
-}
-
-refresh_runtime_caches_after_install() {
-	invalidate_runtime_caches_after_install
-	fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	fss_schedule_webtest_cache_warm >/dev/null 2>&1 || true
 }
 
 get_proc_name(){
@@ -364,8 +356,7 @@ restart_status_runtime_async() {
 		}
 		should_start_status_serve() {
 			[ "$(dbus get ss_basic_enable)" = "1" ] || return 1
-			[ "$(dbus get ss_failover_enable)" != "1" ] || return 1
-			[ "$(dbus get ss_basic_status_mode)" = "serve" ]
+			[ "$(dbus get ss_failover_enable)" != "1" ]
 		}
 		wait_status_preready() {
 			local waited=0
@@ -451,10 +442,10 @@ sync_pkg_meta_runtime() {
 	pkg_type="$(get_pkg_field_from_file "${pkg_file}" "TYPE")"
 	pkg_exta="$(get_pkg_field_from_file "${pkg_file}" "EXTA")"
 
-	[ -n "${pkg_name}" ] && dbus set ss_basic_pkg_name="${pkg_name}"
-	[ -n "${pkg_arch}" ] && dbus set ss_basic_pkg_arch="${pkg_arch}"
-	[ -n "${pkg_type}" ] && dbus set ss_basic_pkg_type="${pkg_type}"
-	dbus set ss_basic_pkg_exta="${pkg_exta}"
+	[ -n "${pkg_name}" ] && fss_dbus_set_if_diff "ss_basic_pkg_name" "${pkg_name}"
+	[ -n "${pkg_arch}" ] && fss_dbus_set_if_diff "ss_basic_pkg_arch" "${pkg_arch}"
+	[ -n "${pkg_type}" ] && fss_dbus_set_if_diff "ss_basic_pkg_type" "${pkg_type}"
+	fss_dbus_set_if_diff "ss_basic_pkg_exta" "${pkg_exta}"
 
 	if [ -n "${pkg_arch}" ];then
 		echo "${pkg_arch}" > /koolshare/.valid
@@ -1092,32 +1083,6 @@ platform_test(){
 				exit_install 1
 				;;
 		esac
-	fi
-}
-
-set_skin(){
-	local UI_TYPE=ASUSWRT
-	local SC_SKIN=$(nvram get sc_skin)
-	local TS_FLAG=$(grep -o "2ED9C3" /www/css/difference.css 2>/dev/null|head -n1)
-	local ROG_FLAG=$(cat /www/form_style.css|grep -A1 ".tab_NW:hover{"|grep "background"|sed 's/,//g'|grep -o "2071044")
-	local TUF_FLAG=$(cat /www/form_style.css|grep -A1 ".tab_NW:hover{"|grep "background"|sed 's/,//g'|grep -o "D0982C")
-	local WRT_FLAG=$(cat /www/form_style.css|grep -A1 ".tab_NW:hover{"|grep "background"|sed 's/,//g'|grep -o "4F5B5F")
-	if [ -n "${TS_FLAG}" ];then
-		UI_TYPE="TS"
-	else
-		if [ -n "${TUF_FLAG}" ];then
-			UI_TYPE="TUF"
-		fi
-		if [ -n "${ROG_FLAG}" ];then
-			UI_TYPE="ROG"
-		fi
-		if [ -n "${WRT_FLAG}" ];then
-			UI_TYPE="ASUSWRT"
-		fi
-	fi
-	if [ -z "${SC_SKIN}" -o "${SC_SKIN}" != "${UI_TYPE}" ];then
-		nvram set sc_skin="${UI_TYPE}"
-		nvram commit
 	fi
 }
 
@@ -2077,25 +2042,6 @@ atomic_install_file() {
 	return 1
 }
 
-write_installed_sizes_receipt() {
-	local plan_dir="$1"
-	local jffs_fs="$2"
-	local data_fs="$3"
-	local receipt="/koolshare/ss/.installed_sizes"
-	local tmp_receipt="/koolshare/ss/.installed_sizes.fssnew.$$"
-	local mnt action rel dst tpath raw_b md5 fs_b
-
-	mkdir -p /koolshare/ss || return 1
-	{
-		printf '# format=1\n'
-		printf '# fs: jffs=%s data=%s\n' "${jffs_fs}" "${data_fs}"
-		while IFS="$(printf '\t')" read -r mnt action rel dst tpath raw_b md5 fs_b; do
-			[ -n "${tpath}" ] || continue
-			printf '%s\t%s\t%s\t%s\n' "${mnt}" "${tpath}" "${raw_b}" "${fs_b}"
-		done < "${plan_dir}/plan_actions.tsv"
-	} > "${tmp_receipt}" && mv -f "${tmp_receipt}" "${receipt}"
-}
-
 measure_paths_kb() {
 	local fs_type="$1"
 	shift
@@ -2132,7 +2078,7 @@ estimate_reclaimable_jffs_kb() {
 		dnsmasq Pcap_DNSProxy cdns chinadns chinadns1 https_dns_proxy \
 		pdu koolgame dnscrypt-proxy resolveip ss-redir ss-tunnel ss-local \
 		geotool xapi-tool sub-tool node-tool status-tool statusctl \
-		webtest-tool webtestctl websocketd timeout-zig jq
+		webtest-tool webtestctl websocketd timeout-zig proc-tool jq
 	do
 		path="/koolshare/bin/${name}"
 		[ -e "${path}" ] && [ ! -L "${path}" ] && set -- "$@" "${path}"
@@ -2802,11 +2748,15 @@ install_now(){
 		dbus set ss_basic_udpall=0
 	fi
 	[ -z "${ss_basic_nonetcheck}" ] && dbus set ss_basic_nonetcheck=1
+	[ -z "${ss_basic_nochnipcheck}" ] && dbus set ss_basic_nochnipcheck=1
 	[ -z "${ss_basic_notimecheck}" ] && dbus set ss_basic_notimecheck=1
 	[ -z "${ss_basic_nocdnscheck}" ] && dbus set ss_basic_nocdnscheck=1
 	[ -z "${ss_basic_nofdnscheck}" ] && dbus set ss_basic_nofdnscheck=1
-	[ -z "${ss_basic_noruncheck}" ] && dbus set ss_basic_noruncheck=1
-	[ -z "${ss_basic_qrcode}" ] && dbus set ss_basic_qrcode=1
+	[ -n "${ss_basic_noruncheck}" ] && dbus remove ss_basic_noruncheck >/dev/null 2>&1
+	[ -n "${ss_basic_tfo}" ] && dbus remove ss_basic_tfo >/dev/null 2>&1
+	[ -n "${ss_basic_shunt_hot_reload}" ] && dbus remove ss_basic_shunt_hot_reload >/dev/null 2>&1
+	[ -n "${ss_basic_qrcode}" ] && dbus remove ss_basic_qrcode >/dev/null 2>&1
+	[ -n "${ss_basic_dragable}" ] && dbus remove ss_basic_dragable >/dev/null 2>&1
 	[ -z "${ss_basic_node_cards}" ] && dbus set ss_basic_node_cards=1
 
 	[ -z "${ss_basic_chng_xact}" ] && dbus set ss_basic_chng_xact=0
@@ -2815,22 +2765,21 @@ install_now(){
 	
 	# others
 	fss_cleanup_acl_default_port_keys >/dev/null 2>&1
-	[ -z "$(dbus get ss_acl_default_mode)" ] && dbus set ss_acl_default_mode=follow
-	[ -z "$(dbus get ss_acl_default_mode_format)" ] && dbus set ss_acl_default_mode_format=2
-	[ -z "$(dbus get ss_acl_default_udp)" ] && dbus set ss_acl_default_udp=0
-	[ -z "$(dbus get ss_acl_default_quic)" ] && dbus set ss_acl_default_quic=1
+	[ -z "${ss_acl_default_mode}" ] && dbus set ss_acl_default_mode=follow
+	[ -z "${ss_acl_default_mode_format}" ] && dbus set ss_acl_default_mode_format=2
+	[ -z "${ss_acl_default_udp}" ] && dbus set ss_acl_default_udp=0
+	[ -z "${ss_acl_default_quic}" ] && dbus set ss_acl_default_quic=1
 	[ -z "$(dbus get ss_acl_default_ports)" ] && dbus set ss_acl_default_ports="22,80,443,8080,8443"
-	[ -z "$(dbus get ss_basic_interval)" ] && dbus set ss_basic_interval=2
-	[ -z "$(dbus list ss_basic_status_mode 2>/dev/null | sed -n '1p')" ] && dbus set ss_basic_status_mode=serve
-	[ -z "$(dbus get ss_basic_furl)" ] && dbus set ss_basic_furl="http://www.google.com/generate_204"
-	[ -z "$(dbus get ss_basic_curl)" ] && dbus set ss_basic_curl="http://connectivitycheck.platform.hicloud.com/generate_204"
+	[ -z "${ss_basic_interval}" ] && dbus set ss_basic_interval=2
+	[ -n "${ss_basic_status_mode}" ] && dbus remove ss_basic_status_mode >/dev/null 2>&1
+	[ -z "${ss_basic_furl}" ] && dbus set ss_basic_furl="http://www.google.com/generate_204"
+	[ -z "${ss_basic_curl}" ] && dbus set ss_basic_curl="http://connectivitycheck.platform.hicloud.com/generate_204"
 
 	# 延迟测试默认开启，所有平台默认显示 web 落地延迟列；若用户已手动关闭（ss_basic_latency_val=0），升级时保持关闭
-	local _latency_val="$(dbus get ss_basic_latency_val 2>/dev/null)"
-	if [ "${_latency_val}" != "0" ]; then
-		dbus set ss_basic_latency_val="2"
+	if [ "${ss_basic_latency_val}" != "0" ]; then
+		fss_dbus_set_if_diff "ss_basic_latency_val" "2"
 	fi
-	[ -z "$(dbus get ss_basic_latency_batch 2>/dev/null)" ] && dbus set ss_basic_latency_batch="1"
+	[ -z "${ss_basic_latency_batch}" ] && dbus set ss_basic_latency_batch="1"
 
 	# 因版本变化导致一些值没有了，更改一下
 	if [ "${ss_basic_chng_china_2_tcp}" == "5" ];then
@@ -2839,11 +2788,9 @@ install_now(){
 
 	# 某些版本不含ss-rust，默认由xray运行ss协议
 	if [ ! -x "/koolshare/bin/sslocal" ];then
-		dbus set ss_basic_score=1
-		ss_basic_score=1
+		fss_dbus_set_if_diff "ss_basic_score" "1"
 	else
-		dbus set ss_basic_score=0
-		ss_basic_score=0
+		fss_dbus_set_if_diff "ss_basic_score" "0"
 	fi
 
 	local MIGRATED_SUB_PROFILES=""
@@ -2918,16 +2865,45 @@ install_now(){
 	esac
 
 	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
+		local _need_secret_full=0
+		local _need_anytls_scan=0
 		if [ "${STORAGE_SCHEMA_BEFORE}" != "2" ];then
 			if [ "$(dbus get fss_data_secret_mode 2>/dev/null)" = "raw" ];then
 				echo_date "schema1 -> schema2 升级已使用 raw 密码字段，跳过密码字段二次校正。"
 			else
-				normalize_schema2_secret_fields_after_install "schema1 -> schema2 升级"
+				_need_secret_full=1
 			fi
 		elif [ "${FORCE_SCHEMA2_SECRET_NORMALIZE}" = "1" ]; then
-			normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏" "1"
+			_need_secret_full=1
 		fi
-		normalize_schema2_anytls_pass_after_install "旧版 AnyTLS 数据纠偏"
+		[ "$(dbus get fss_data_anytls_pass_raw 2>/dev/null)" = "1" ] || _need_anytls_scan=1
+
+		if [ "${_need_secret_full}" = "1" ] || [ "${_need_anytls_scan}" = "1" ]; then
+			local _nt_bin="$(fss_pick_node_tool 2>/dev/null)"
+			if [ -n "${_nt_bin}" ] && fss_node_tool_supports_command "${_nt_bin}" "normalize-secrets"; then
+				local _ns_args=""
+				if [ "${_need_secret_full}" = "1" ]; then
+					[ "${FORCE_SCHEMA2_SECRET_NORMALIZE}" = "1" ] && _ns_args="--force"
+				else
+					_ns_args="--anytls-only"
+				fi
+				local _ns_out=""
+				_ns_out="$("${_nt_bin}" normalize-secrets ${_ns_args} 2>/dev/null)" && {
+					echo_date "node-tool 密码字段校正完成：${_ns_out}"
+				} || {
+					[ "${_need_secret_full}" = "1" ] && normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏" "${FORCE_SCHEMA2_SECRET_NORMALIZE}"
+					[ "${_need_anytls_scan}" = "1" ] && normalize_schema2_anytls_pass_after_install "旧版 AnyTLS 数据纠偏" && dbus set fss_data_anytls_pass_raw=1
+				}
+			else
+				if [ "${_need_secret_full}" = "1" ]; then
+					normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏" "${FORCE_SCHEMA2_SECRET_NORMALIZE}"
+				fi
+				if [ "${_need_anytls_scan}" = "1" ]; then
+					normalize_schema2_anytls_pass_after_install "旧版 AnyTLS 数据纠偏"
+					dbus set fss_data_anytls_pass_raw=1
+				fi
+			fi
+		fi
 	fi
 
 	if [ -n "${MIGRATED_SUB_PROFILES}" ]; then
@@ -3586,7 +3562,7 @@ install_now(){
 
 	# dbus value
 	echo_date "设置插件安装参数..."
-	dbus set ss_basic_version_local="${PLVER}"
+	fss_dbus_set_if_diff "ss_basic_version_local" "${PLVER}"
 	dbus set softcenter_module_${module}_version="${PLVER}"
 	dbus set softcenter_module_${module}_install="4"
 	dbus set softcenter_module_${module}_name="${module}"

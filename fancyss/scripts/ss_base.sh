@@ -9,6 +9,7 @@
 
 export KSROOT=/koolshare
 source $KSROOT/scripts/base.sh
+. "$KSROOT/scripts/ss_common_util.sh"
 . "$KSROOT/scripts/ss_listeners.sh"
 . "$KSROOT/scripts/ss_wan.sh"
 source $KSROOT/scripts/ss_node_common.sh
@@ -20,47 +21,29 @@ fss_require_shunt_lib() {
 	FSS_SHUNT_LIB_LOADED=1
 }
 [ "${FSS_BASE_SKIP_SHUNT_SOURCE:-0}" = "1" ] || fss_require_shunt_lib >/dev/null 2>&1 || true
-NEW_PATH=$(echo $PATH|tr ':' '\n'|sed '/opt/d;/mmc/d'|awk '!a[$0]++'|tr '\n' ':'|sed '$ s/:$//')
+NEW_PATH=$(printf '%s\n' "$PATH" | awk -F: '{out=""; for(i=1;i<=NF;i++){if($i!="" && $i !~ /opt|mmc/ && !a[$i]++){out=(out==""?$i:out":"$i)}} print out}')
 export PATH=${NEW_PATH}
 source helper.sh
-fss_cleanup_acl_default_port_keys >/dev/null 2>&1
-eval $(dbus export ss | sed 's/export //' | sed 's/;export /\n/g;' | sed '/ssconf_.*$/d'|sed 's/^/export /' | tr '\n' ';')
+eval "$(dbus export ss | awk '
+	{
+		if (NR == 1) sub(/^export /, "")
+		n = split($0, parts, ";export ")
+		for (i = 1; i <= n; i++) {
+			sub(/;+$/, "", parts[i])
+			if (parts[i] != "" && parts[i] !~ /^ssconf_/) printf "export %s\n", parts[i]
+		}
+	}
+')"
 export FSS_GLOBAL_BASIC_MODE="${ss_basic_mode}"
 AIRPORT_DNS_ACTIVE="0"
 AIRPORT_DNS_CURRENT_MATCHED="0"
 AIRPORT_DNS_AIRPORT_IDENTITY=""
 AIRPORT_DNS_AIRPORT_LABEL=""
 AIRPORT_DNS_PREFERRED_PLAN=""
-unset usb2jffs_time_hour
-unset usb2jffs_week
-unset usb2jffs_title
-unset usb2jffs_day
-unset usb2jffs_rsync
-unset usb2jffs_sync
-unset usb2jffs_inter_day
-unset usb2jffs_inter_pre
-unset usb2jffs_version
-unset usb2jffs_mount_path
-unset usb2jffs_inter_hour
-unset usb2jffs_time_min
-unset usb2jffs_inter_min
-unset usb2jffs_backupfile_name
-unset usb2jffs_backup_file
-unset usb2jffs_mtd_jffs
-unset usb2jffs_warn_2
-unset DEVICENAME
-unset DEVNAME
-unset DEVPATH
-unset DEVTYPE
-unset INTERFACE
-unset PRODUCT
-unset USBPORT
-unset SUBSYSTEM
-unset SEQNUM
-unset MAJOR
-unset MINOR
-unset SHLVL
-unset TERM
+unset usb2jffs_time_hour usb2jffs_week usb2jffs_title usb2jffs_day usb2jffs_rsync usb2jffs_sync \
+	usb2jffs_inter_day usb2jffs_inter_pre usb2jffs_version usb2jffs_mount_path usb2jffs_inter_hour \
+	usb2jffs_time_min usb2jffs_inter_min usb2jffs_backupfile_name usb2jffs_backup_file usb2jffs_mtd_jffs \
+	usb2jffs_warn_2 DEVICENAME DEVNAME DEVPATH DEVTYPE INTERFACE PRODUCT USBPORT SUBSYSTEM SEQNUM MAJOR MINOR SHLVL TERM
 
 . "$KSROOT/scripts/ss_log.sh"
 
@@ -75,22 +58,6 @@ get_runtime_proxy_mode() {
 		[ -n "${mode}" ] || mode="${ss_basic_mode}"
 	fi
 	echo "${mode}"
-}
-
-get_type_name() {
-	case "$1" in
-	0) echo "SS" ;;
-	1) echo "SSR" ;;
-	3) echo "V2Ray" ;;
-	4) echo "Xray" ;;
-	5) echo "Trojan" ;;
-	6) echo "NaïveProxy" ;;
-	7) echo "TUIC" ;;
-	8) echo "Hysteria2" ;;
-	9) echo "AnyTLS" ;;
-	10) echo "Chain" ;;
-	*) echo "未知协议" ;;
-	esac
 }
 
 get_fancyss_default_furl() {
@@ -140,6 +107,8 @@ fss_base_load_current_node_env() {
 		export ss_failover_s4_3
 	fi
 	FSS_CURRENT_NODE_ENV_LOADED=1
+	FSS_BASE_NODE_VARS_NORMALIZED=0
+	type fss_normalize_base_node_vars >/dev/null 2>&1 && fss_normalize_base_node_vars
 }
 
 [ "${FSS_BASE_EAGER_NODE_ENV:-1}" = "1" ] && fss_base_load_current_node_env
@@ -406,12 +375,7 @@ is_valid_acl_source() {
 		;;
 	esac
 
-	echo "${host_ip}" | grep -Eq "^([0-9]{1,3}[.]){3}[0-9]{1,3}$" || return 1
-	for octet in $(echo "${host_ip}" | tr '.' ' ')
-	do
-		[ "${octet}" -ge 0 ] && [ "${octet}" -le 255 ] || return 1
-	done
-	return 0
+	fss_valid_ip4 "${host_ip}"
 }
 
 get_acl_ip_mark() {
@@ -530,6 +494,10 @@ list_acl_rule_indexes() {
 }
 
 get_acl_rule_indexes() {
+	if [ -n "${FSS_ACL_INDEXES_CACHE_SET:-}" ]; then
+		echo ${FSS_ACL_INDEXES_CACHE}
+		return 0
+	fi
 	local acl valid=""
 	for acl in $(list_acl_rule_indexes); do
 		is_acl_rule_complete "$acl" && valid="${valid} ${acl}"
@@ -565,59 +533,67 @@ prepare_acl_rules() {
 	return 0
 }
 
-if [ "${FSS_BASE_SKIP_ACL_INIT:-0}" != "1" ]; then
-acl_nu=$(get_acl_rule_indexes)
-if [ -n "${acl_nu}" ];then
-	default_mode=$(resolve_acl_default_mode 1)
-else
-	default_mode=$(resolve_acl_default_mode 0)
-fi
-default_udp_flag=$(resolve_acl_udp_flag "$(resolve_acl_default_udp_raw)" "${default_mode}")
-if [ "${default_mode}" != "0" -a "${default_udp_flag}" == "1" ];then
-	mangle=1
-fi
-
-for acl in ${acl_nu}
-do
-	eval acl_mode=\$ss_acl_mode_${acl}
-	eval acl_udp=\$ss_acl_udp_${acl}
-	acl_udp=$(resolve_acl_udp_flag "${acl_udp}" "${acl_mode}")
-	if [ "${acl_mode}" != "0" -a "${acl_udp}" == "1" ];then
-		mangle=1
-		break
-	fi
-done
-
-# naive / ss tls obfs 节点不支持udp
-if [ "${ss_basic_type}" == "6" ] || [ "${ss_basic_type}" == "0" -a "${ss_basic_ss_obfs}" == "tls" ];then
+fss_init_acl_context() {
 	mangle=0
-fi
-
-if [ "${ss_basic_type}" == "6" ];then
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ]; then
-		ss_basic_password="${ss_basic_naive_pass}"
+	acl_nu=$(get_acl_rule_indexes)
+	if [ -n "${acl_nu}" ];then
+		default_mode=$(resolve_acl_default_mode 1)
 	else
-		ss_basic_password=$(printf '%s' "${ss_basic_naive_pass}" | base64_decode)
+		default_mode=$(resolve_acl_default_mode 0)
 	fi
-	ss_basic_server=${ss_basic_naive_server}
-elif [ "${ss_basic_type}" == "8" ];then
-	ss_basic_server=${ss_basic_hy2_server}
-elif [ "${ss_basic_type}" == "9" ];then
-	ss_basic_password="${ss_basic_anytls_pass}"
-	ss_basic_server=${ss_basic_anytls_server}
-else
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ]; then
-		:
+	default_udp_flag=$(resolve_acl_udp_flag "$(resolve_acl_default_udp_raw)" "${default_mode}")
+	if [ "${default_mode}" != "0" -a "${default_udp_flag}" == "1" ];then
+		mangle=1
+	fi
+
+	for acl in ${acl_nu}
+	do
+		eval acl_mode=\$ss_acl_mode_${acl}
+		eval acl_udp=\$ss_acl_udp_${acl}
+		acl_udp=$(resolve_acl_udp_flag "${acl_udp}" "${acl_mode}")
+		if [ "${acl_mode}" != "0" -a "${acl_udp}" == "1" ];then
+			mangle=1
+			break
+		fi
+	done
+
+	# naive / ss tls obfs 节点不支持udp
+	if [ "${ss_basic_type}" == "6" ] || [ "${ss_basic_type}" == "0" -a "${ss_basic_ss_obfs}" == "tls" ];then
+		mangle=0
+	fi
+}
+
+fss_normalize_base_node_vars() {
+	[ -z "${ss_basic_furl}" ] && ss_basic_furl="$(get_fancyss_default_furl)"
+	[ -z "${ss_basic_curl}" ] && ss_basic_curl="$(get_fancyss_default_curl)"
+	[ "${FSS_BASE_NODE_VARS_NORMALIZED:-0}" = "1" ] && return 0
+	[ "${FSS_CURRENT_NODE_ENV_LOADED:-0}" = "1" ] || [ -n "${ss_basic_type}" ] || return 0
+	if [ "${ss_basic_type}" == "6" ];then
+		if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ]; then
+			ss_basic_password="${ss_basic_naive_pass}"
+		else
+			ss_basic_password=$(printf '%s' "${ss_basic_naive_pass}" | base64_decode)
+		fi
+		ss_basic_server=${ss_basic_naive_server}
+	elif [ "${ss_basic_type}" == "8" ];then
+		ss_basic_server=${ss_basic_hy2_server}
+	elif [ "${ss_basic_type}" == "9" ];then
+		ss_basic_password="${ss_basic_anytls_pass}"
+		ss_basic_server=${ss_basic_anytls_server}
 	else
-		ss_basic_password=$(echo ${ss_basic_password} | base64_decode)
+		if [ "$(fss_detect_storage_schema 2>/dev/null)" != "2" ]; then
+			ss_basic_password=$(echo ${ss_basic_password} | base64_decode)
+		fi
 	fi
-fi
 
-ss_basic_server_orig=${ss_basic_server}
+	ss_basic_server_orig=${ss_basic_server}
+	FSS_BASE_NODE_VARS_NORMALIZED=1
+}
 
-[ -z "$(dbus get ss_basic_furl)" ] && ss_basic_furl="$(get_fancyss_default_furl)"
-[ -z "$(dbus get ss_basic_curl)" ] && ss_basic_curl="$(get_fancyss_default_curl)"
+if [ "${FSS_BASE_SKIP_ACL_INIT:-0}" != "1" ]; then
+	fss_init_acl_context
 fi
+fss_normalize_base_node_vars
 
 #----------------------------
 number_test(){
@@ -634,10 +610,6 @@ number_test(){
 cmd() {
 	echo_date "$@"
 	env -i PATH=${PATH} "$@" >/dev/null 2>&1 &
-}
-
-run(){
-	env -i PATH=${PATH} "$@"
 }
 
 fss_is_private_xray_host(){
@@ -799,7 +771,7 @@ fss_cfg_err_map_record_simple(){
 	[ -n "${clean_err}" ] || clean_err="xray rejected node config"
 	raw_b64="$(dbus get fss_data_cfg_err_map 2>/dev/null)"
 	if [ -n "${raw_b64}" ]; then
-		cur_map="$(fss_b64_decode "${raw_b64}" 2>/dev/null | "${jq_bin}" -c 'if type=="object" then . else {} end' 2>/dev/null)" || cur_map="{}"
+		cur_map="$(fss_b64_decode "${raw_b64}" 2>/dev/null)" || cur_map="{}"
 	fi
 	[ -n "${cur_map}" ] || cur_map="{}"
 	new_map="$(printf '%s' "${cur_map}" | "${jq_bin}" -c \
@@ -807,9 +779,11 @@ fss_cfg_err_map_record_simple(){
 		--arg err "${clean_err}" \
 		--arg xver "${xver}" \
 		--argjson rev "${rev}" \
-		'.[$id] = {"err": $err, "xver": $xver, "rev": $rev}' 2>/dev/null)" || return 1
+		'(if type=="object" then . else {} end) | .[$id] = {"err": $err, "xver": $xver, "rev": $rev}' 2>/dev/null)" || return 1
 	dbus set fss_data_cfg_err_map="$(fss_b64_encode "${new_map}")" >/dev/null 2>&1 || true
-	[ -n "${xver}" ] && dbus set fss_data_xray_ver="${xver}" >/dev/null 2>&1 || true
+	if [ -n "${xver}" ] && [ "$(dbus get fss_data_xray_ver 2>/dev/null)" != "${xver}" ]; then
+		dbus set fss_data_xray_ver="${xver}" >/dev/null 2>&1 || true
+	fi
 }
 
 # Add opaque provider objects after the generated defaults have been stripped of nulls.
@@ -977,94 +951,36 @@ fss_build_tuic_runtime_json(){
 	'
 }
 
-run_loud(){
-	echo_date "$@"
-	"$@"
-}
-
-run_bg(){
-	env -i PATH=${PATH} "$@" >/dev/null 2>&1 &
-}
-
-__timeout_run() {
-	# Usage: __timeout_run <seconds> <cmd...>
-	# Always uses bundled /koolshare/bin/timeout-zig (GNU semantics, returns 124 on timeout).
-	local _t="$1"
-	local _rc=0
-	shift
-
-	[ -z "${1}" ] && return 127
-
-	env -i PATH="${PATH}" ${TZ:+TZ="${TZ}"} /koolshare/bin/timeout-zig -k 2 "${_t}" "$@"
-	_rc=$?
-	[ "${_rc}" = "137" ] && return 124
-	return "${_rc}"
-}
-
-run5(){
-	__timeout_run 5 "$@"
-}
-
-run2(){
-	__timeout_run 2 "$@"
+fss_set_tfo() {
+	local enable="$1" desc="${2:-}"
+	[ "${LINUX_VER}" != "26" ] || return 0
+	if [ "${enable}" = "1" ]; then
+		[ -n "${desc}" ] && echo_date "${desc}"
+		echo 3 >/proc/sys/net/ipv4/tcp_fastopen
+	else
+		echo 1 >/proc/sys/net/ipv4/tcp_fastopen
+	fi
 }
 
 __valid_ip() {
-	# 验证是否为ipv4或者ipv6地址，是则正确返回，不是返回空值
-	local format_4=$(echo "$1" | grep -Eo "([0-9]{1,3}[\.]){3}[0-9]{1,3}$")
-	local format_6=$(echo "$1" | grep -Eo '^\s*((([0-9A-Fa-f]{1,4}:){7}([0-9A-Fa-f]{1,4}|:))|(([0-9A-Fa-f]{1,4}:){6}(:[0-9A-Fa-f]{1,4}|((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9A-Fa-f]{1,4}:){5}(((:[0-9A-Fa-f]{1,4}){1,2})|:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9A-Fa-f]{1,4}:){4}(((:[0-9A-Fa-f]{1,4}){1,3})|((:[0-9A-Fa-f]{1,4})?:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){3}(((:[0-9A-Fa-f]{1,4}){1,4})|((:[0-9A-Fa-f]{1,4}){0,2}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){2}(((:[0-9A-Fa-f]{1,4}){1,5})|((:[0-9A-Fa-f]{1,4}){0,3}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){1}(((:[0-9A-Fa-f]{1,4}){1,6})|((:[0-9A-Fa-f]{1,4}){0,4}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(:(((:[0-9A-Fa-f]{1,4}){1,7})|((:[0-9A-Fa-f]{1,4}){0,5}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:)))(%.+)?\s*')
-	if [ -n "${format_4}" -a -z "${format_6}" ]; then
-		echo "${format_4}"
+	fss_valid_ip46 "$1"
+	local rc=$?
+	if [ "${rc}" = "0" ] || [ "${rc}" = "1" ]; then
+		echo "$1"
 		return 0
-	elif [ -z "${format_4}" -a -n "${format_6}" ]; then
-		echo "$format_6"
-		return 0
-	else
-		echo ""
-		return 1
 	fi
+	echo ""
+	return 1
 }
 
 __valid_ip_silent() {
-	# 验证是否为ipv4或者ipv6地址，是则正确返回，不是返回空值
-	local format_4=$(echo "$1" | grep -Eo "([0-9]{1,3}[\.]){3}[0-9]{1,3}$")
-	local format_6=$(echo "$1" | grep -Eo '^\s*((([0-9A-Fa-f]{1,4}:){7}([0-9A-Fa-f]{1,4}|:))|(([0-9A-Fa-f]{1,4}:){6}(:[0-9A-Fa-f]{1,4}|((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9A-Fa-f]{1,4}:){5}(((:[0-9A-Fa-f]{1,4}){1,2})|:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9A-Fa-f]{1,4}:){4}(((:[0-9A-Fa-f]{1,4}){1,3})|((:[0-9A-Fa-f]{1,4})?:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){3}(((:[0-9A-Fa-f]{1,4}){1,4})|((:[0-9A-Fa-f]{1,4}){0,2}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){2}(((:[0-9A-Fa-f]{1,4}){1,5})|((:[0-9A-Fa-f]{1,4}){0,3}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){1}(((:[0-9A-Fa-f]{1,4}){1,6})|((:[0-9A-Fa-f]{1,4}){0,4}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(:(((:[0-9A-Fa-f]{1,4}){1,7})|((:[0-9A-Fa-f]{1,4}){0,5}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:)))(%.+)?\s*')
-	if [ -n "${format_4}" -a -z "${format_6}" ]; then
-		return 0
-	elif [ -z "${format_4}" -a -n "${format_6}" ]; then
-		return 0
-	else
-		return 1
-	fi
+	fss_valid_ip46 "$1"
+	local rc=$?
+	[ "${rc}" = "0" ] || [ "${rc}" = "1" ]
 }
 
 __valid_ip46() {
-	# 验证是否为ipv4或者ipv6地址，ipv4返回0，ipv6返回1
-	local format_4=$(echo "$1" | grep -Eo "([0-9]{1,3}[\.]){3}[0-9]{1,3}$")
-	local format_6=$(echo "$1" | grep -Eo '^\s*((([0-9A-Fa-f]{1,4}:){7}([0-9A-Fa-f]{1,4}|:))|(([0-9A-Fa-f]{1,4}:){6}(:[0-9A-Fa-f]{1,4}|((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9A-Fa-f]{1,4}:){5}(((:[0-9A-Fa-f]{1,4}){1,2})|:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9A-Fa-f]{1,4}:){4}(((:[0-9A-Fa-f]{1,4}){1,3})|((:[0-9A-Fa-f]{1,4})?:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){3}(((:[0-9A-Fa-f]{1,4}){1,4})|((:[0-9A-Fa-f]{1,4}){0,2}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){2}(((:[0-9A-Fa-f]{1,4}){1,5})|((:[0-9A-Fa-f]{1,4}){0,3}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){1}(((:[0-9A-Fa-f]{1,4}){1,6})|((:[0-9A-Fa-f]{1,4}){0,4}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(:(((:[0-9A-Fa-f]{1,4}){1,7})|((:[0-9A-Fa-f]{1,4}){0,5}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:)))(%.+)?\s*')
-	if [ -n "${format_4}" -a -z "${format_6}" ]; then
-		return 0
-	elif [ -z "${format_4}" -a -n "${format_6}" ]; then
-		return 1
-	else
-		return 2
-	fi
-}
-
-__valid_port() {
-	local port=$1
-	if [ $(number_test ${port}) != "0" ];then
-		echo ""
-		return 1
-	fi
-
-	if [ ${port} -gt "1" -a ${port} -lt "65535" ];then
-		echo "${port}"
-		return 0
-	else
-		echo ""
-		return 1
-	fi
+	fss_valid_ip46 "$1"
 }
 
 close_in_five() {
@@ -1107,86 +1023,96 @@ close_in_five() {
 	exit "${2:-0}"
 }
 
-detect_running_status(){
-	# detect process by binary name and PIDFILE content
-	local BINNAME=$1
-	local PIDFILE=$2
-	local FORCE=$3
-	[ "${ss_basic_noruncheck}" == "1" -a -z "${FORCE}" ] && return
-	local PID1
-	local PID2
-	local i=40
-	if [ -n "${PIDFILE}" ];then
-		until [ -n "${PID1}" -a -n "${PID2}" -a -n $(echo ${PID1} | grep -Eow ${PID2} 2>/dev/null) ]; do
-			usleep 250000
-			i=$(($i - 1))
-			PID1=$(pidof ${BINNAME})
-			PID2=$(cat ${PIDFILE})
-			if [ "$i" -lt 1 ]; then
-				echo_date "$1进程启动失败！请检查你的配置！"
-				#return 1
-				close_in_five flag
-			fi
-		done
-		echo_date "$1启动成功！pid：${PID2}"
-	else
-		until [ -n "${PID1}" ]; do
-			usleep 250000
-			i=$(($i - 1))
-			PID1=$(pidof ${BINNAME})
-			if [ "$i" -lt 1 ]; then
-				echo_date "$1进程启动失败，请检查你的配置！"
-				#return 1
-				close_in_five flag
-			fi
-		done
-		echo_date "$1启动成功，pid：${PID1}"
-	fi
+fss_stop_proc_graceful() {
+	local bin="$1" timeout_ms="${2:-3000}" force_after_ms="${3:-1500}"
+	[ -n "${bin}" ] || return 0
+	/koolshare/bin/proc-tool stop --bin "${bin}" --timeout-ms "${timeout_ms}" --force-after-ms "${force_after_ms}" >/dev/null 2>&1
 }
 
-detect_running_status2(){
-	# detect process by binary name and key word
-	local BINNAME=$1
-	local KEY=$2
-	local SLIENT=$3
-	local FORCE=$4
-	[ "${ss_basic_noruncheck}" == "1" -a -z "${FORCE}" ] && return
-	local i=100
-	local DPID
- 	until [ -n "${DPID}" ]; do
- 		# wait for 0.1s
-		usleep 100000
-		i=$(($i - 1))
-		DPID=$(ps -w | grep "${BINNAME}" | grep -v "grep" | grep "${KEY}" | awk '{print $1}')
-		if [ "$i" -lt 1 ]; then
-			echo_date "$1进程启动失败，请检查你的配置！"
-			#return 1
-			close_in_five flag
+# Unified daemon readiness check powered by /koolshare/bin/proc-tool wait.
+# Usage: fss_wait_service --bin <name> [--port <p1|p2>] [--proto <any|tcp|udp>]
+#                         [--pid <pid>] [--pidfile <path>] [--match <substr>]
+#                         [--timeout-ms <ms>] [--verbose] [--soft]
+fss_wait_service() {
+	local bin="" ports="" proto="any" pid="" pidfile="" match="" timeout_ms="" verbose="0" soft="0"
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		--bin) bin="$2"; shift 2 ;;
+		--port) ports="$2"; shift 2 ;;
+		--proto) proto="$2"; shift 2 ;;
+		--pid) pid="$2"; shift 2 ;;
+		--pidfile) pidfile="$2"; shift 2 ;;
+		--match) match="$2"; shift 2 ;;
+		--timeout-ms) timeout_ms="$2"; shift 2 ;;
+		--verbose) verbose="1"; shift ;;
+		--soft) soft="1"; shift ;;
+		*) shift ;;
+		esac
+	done
+	[ -n "${bin}" ] || return 1
+	if [ -z "${pid}" ] && [ -n "${FSS_WAIT_PID:-}" ]; then
+		pid="${FSS_WAIT_PID}"
+	fi
+	FSS_WAIT_PID=""
+	if [ -z "${timeout_ms}" ]; then
+		[ -n "${ports}" ] && timeout_ms="5000" || timeout_ms="10000"
+	fi
+	local got_pid="" rc=0 err_file="/tmp/fss_wait_err.$$" tag="" cport="" cpid="" cname=""
+	set -- wait --bin "${bin}" --timeout-ms "${timeout_ms}"
+	[ -n "${ports}" ] && set -- "$@" --port "${ports}" --proto "${proto}" --report-conflicts
+	[ -n "${pid}" ] && set -- "$@" --pid "${pid}"
+	[ -n "${pidfile}" ] && set -- "$@" --pidfile "${pidfile}"
+	[ -n "${match}" ] && set -- "$@" --match "${match}"
+	got_pid=$(/koolshare/bin/proc-tool "$@" 2>"${err_file}")
+	rc=$?
+	if [ "${rc}" = "0" ] && [ -n "${got_pid}" ]; then
+		rm -f "${err_file}" >/dev/null 2>&1
+		[ "${verbose}" = "1" ] && echo_date "${bin}启动成功，pid：${got_pid}"
+		return 0
+	fi
+	if [ "${soft}" = "1" ]; then
+		rm -f "${err_file}" >/dev/null 2>&1
+		return "${rc}"
+	fi
+	if [ -n "${ports}" ]; then
+		if [ "${rc}" = "2" ]; then
+			echo_date "${bin} 进程在启动阶段异常退出（未监听端口 ${ports}），请检查配置！"
+		else
+			echo_date "${bin} 未监听预期端口 ${ports}，请检查配置及端口占用。"
 		fi
-	done
-	if [ -z "${SLIENT}" ];then
-		echo_date "$1启动成功，pid：${DPID}"
+		if [ -s "${err_file}" ]; then
+			while read -r tag cport cpid cname; do
+				[ "${tag}" = "CONFLICT" ] || continue
+				echo_date "端口 ${cport} 的监听者：${cname}（pid ${cpid}）。"
+			done < "${err_file}"
+		fi
+	else
+		echo_date "${bin}进程启动失败！请检查你的配置！"
 	fi
-}
-
-detect_running_status3(){
-	local bin="$1" ports="$2" verbose="$3" force="$4" protocol="${5:-any}" pid port name i=50
-	[ "${ss_basic_noruncheck}" != 1 ] || [ -n "$force" ] || return 0
-	while [ "$i" -gt 0 ]; do
-		pid=$(fss_named_listener "$protocol" "$ports" "$bin") && {
-			[ "$verbose" != 1 ] || echo_date "${bin}启动成功，pid：$pid"
-			return 0
-		}
-		usleep 100000
-		i=$((i-1))
-	done
-	echo_date "$bin 未监听预期端口 $ports，请检查配置及端口占用。"
-	fss_listener_owners "$protocol" "$ports" all | while read -r port pid; do
-		IFS= read -r name 2>/dev/null <"/proc/$pid/comm" || continue
-		echo_date "端口 $port 的监听者：$name（pid $pid）。"
-	done
+	rm -f "${err_file}" >/dev/null 2>&1
 	close_in_five flag
 	return 1
+}
+
+# Thin compatibility wrappers for external/user postscripts.
+detect_running_status() {
+	set -- --bin "$1" --verbose
+	[ -n "${2:-}" ] && set -- "$@" --pidfile "$2"
+	fss_wait_service "$@"
+}
+
+detect_running_status2() {
+	set -- --bin "$1" --match "$2"
+	[ -z "${3:-}" ] && set -- "$@" --verbose
+	fss_wait_service "$@"
+}
+
+detect_running_status3() {
+	local bin="$1" ports="$2" verbose="$3" proto="${5:-any}" watch_pid="${6:-}"
+	set -- --bin "${bin}" --port "${ports}" --proto "${proto}"
+	[ "${verbose}" = "1" ] && set -- "$@" --verbose
+	[ -n "${watch_pid}" ] && set -- "$@" --pid "${watch_pid}"
+	fss_wait_service "$@"
 }
 
 get_rand_port(){
@@ -1194,77 +1120,18 @@ get_rand_port(){
 }
 
 get_avail_ports(){
-	local need="$1"
-	local tmp_dir=""
-	local used_file="${tmp_dir}/used.txt"
-	local extra_file=""
-	local tmp_seed=""
-	local tmp_try=0
-	local ret=0
-
-	printf '%s' "${need}" | grep -Eq '^[0-9]+$' || need=1
+	local need="$1" extra_file="" n=0
+	case "${need}" in ''|*[!0-9]*) need=1 ;; esac
 	[ "${need}" -gt 0 ] || need=1
-	tmp_seed=$(date +%s 2>/dev/null)
-	[ -n "${tmp_seed}" ] || tmp_seed="0"
-	while [ "${tmp_try}" -lt 128 ]
-	do
-		tmp_dir="/tmp/fss_ports.${tmp_seed}.$$.$tmp_try"
-		if mkdir "${tmp_dir}" 2>/dev/null; then
-			break
-		fi
-		tmp_try=$((tmp_try + 1))
-	done
-	[ -n "${tmp_dir}" ] && [ -d "${tmp_dir}" ] || return 1
-	used_file="${tmp_dir}/used.txt"
-	: > "${used_file}"
-
-	# `-nlp` 只能看到监听端口，测速时大量已建立/TIME_WAIT 的本地端口也会占用 bind。
-	netstat -an 2>/dev/null | awk '
-		/^(tcp|udp|raw)/ {
-			n = split($4, parts, ":")
-			port = parts[n]
-			if (port ~ /^[0-9]+$/) {
-				print port
-			}
-		}
-	' > "${used_file}"
 	shift
-	for extra_file in "$@"
-	do
-		[ -f "${extra_file}" ] || continue
-		cat "${extra_file}" >> "${used_file}"
+	n=$#
+	while [ "$n" -gt 0 ]; do
+		extra_file="$1"
+		shift
+		[ -f "${extra_file}" ] && set -- "$@" --exclude-file "${extra_file}"
+		n=$((n - 1))
 	done
-	awk -v need="${need}" -v seed="${tmp_seed}" '
-		/^[0-9]+$/ {
-			used[$1] = 1
-			next
-		}
-		END {
-			min = 12000
-			max = 31999
-			range = max - min + 1
-			if (need < 1) {
-				need = 1
-			}
-			srand(seed + 0)
-			start = int(rand() * range)
-			count = 0
-			for (offset = 0; offset < range && count < need; offset++) {
-				port = min + ((start + offset) % range)
-				if (!(port in used)) {
-					print port
-					used[port] = 1
-					count++
-				}
-			}
-			if (count < need) {
-				exit 1
-			}
-		}
-	' "${used_file}"
-	ret=$?
-	rm -rf "${tmp_dir}"
-	return "${ret}"
+	/koolshare/bin/proc-tool avail-ports --count "${need}" --min 12000 --max 31999 "$@"
 }
 
 kill_used_port(){
@@ -1274,39 +1141,62 @@ kill_used_port(){
 }
 
 fss_cleanup_listener_ports() {
-	local owners port pid name
-	owners=$(fss_listener_owners any "$1" all) || return 0
-	while read -r port pid; do
-		IFS= read -r name <"/proc/$pid/comm" || continue
-		if [ "${FSS_SKIP_XRAY_PORT_CLEANUP}" = 1 ] && [ "$name" = xray ]; then
-			echo_date "[hot-reload] 端口 $port 由 xray 占用，保留进程 $pid。"
-			continue
-		fi
-		# Recheck ownership immediately before acting on the saved PID.
-		fss_listener_owners any "$port" "$pid" >/dev/null || continue
-		if ! fss_plugin_listener_process "$pid" "$name"; then
-			echo_date "端口 $port 由 $name（pid $pid）占用，保留该进程。"
-			continue
-		fi
-		echo_date "关闭残留的 fancyss 进程 $name（pid $pid），释放端口 $port。"
-		kill -9 "$pid" 2>/dev/null || :
-	done <<-OWNERS
-	$owners
-	OWNERS
+	local action="" port="" pid="" name="" out=""
+	set -- cleanup-ports --ports "$1"
+	[ "${FSS_SKIP_XRAY_PORT_CLEANUP}" = 1 ] && set -- "$@" --skip-xray
+	out=$(/koolshare/bin/proc-tool "$@" 2>/dev/null) || return 0
+	[ -n "${out}" ] || return 0
+	out=$(printf '%s\n' "${out}" | awk '
+		NF >= 4 {
+			k = $1 SUBSEP $3 SUBSEP $4
+			if (!(k in seen)) {
+				order[++n] = k
+				act[k] = $1; pid[k] = $3; name[k] = $4
+				seen[k] = 1
+			}
+			if (!pseen[k, $2]++) {
+				ports[k] = (ports[k] == "" ? $2 : ports[k] "、" $2)
+			}
+		}
+		END {
+			for (i = 1; i <= n; i++) {
+				k = order[i]
+				print act[k], ports[k], pid[k], name[k]
+			}
+		}
+	')
+	while read -r action port pid name; do
+		case "${action}" in
+		SKIP_XRAY)
+			echo_date "[hot-reload] 端口 ${port} 由 ${name} 占用，保留进程 ${pid}。"
+			;;
+		KEEP_OTHER)
+			echo_date "端口 ${port} 由 ${name}（pid ${pid}）占用，保留该进程。"
+			;;
+		KILLED)
+			echo_date "关闭残留的 fancyss 进程 ${name}（pid ${pid}），释放端口 ${port}。"
+			;;
+		esac
+	done <<-CLEANUP
+	${out}
+	CLEANUP
 }
 
 set_default() {
 	local var_name="$1"
 	local default_value="$2"
+	local current_value=""
 	
 	# 使用间接变量引用获取变量的值
 	eval "current_value=\$$var_name"
 	
-	# 如果该变量为空，则赋值并更新 dbus
-	if [ -z "$current_value" ]; then
+	# 如果该变量为空，则赋值并更新 dbus（使用内置 case 避免高频外部 [ fork）
+	case "${current_value}" in
+	"")
 		eval "$var_name=\$default_value"
 		dbus set "$var_name=$default_value"
-	fi
+		;;
+	esac
 }
 
 # Static entries share black_list with the resolver's learned addresses.

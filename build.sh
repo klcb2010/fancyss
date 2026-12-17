@@ -211,6 +211,15 @@ sync_binary(){
 	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv7hf ${CURR_PATH}/fancyss/bin-hnd/dnsclient
 	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-qca/dnsclient
 	cp -rf ${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv5te ${CURR_PATH}/fancyss/bin-arm/dnsclient
+
+	local PROC_TOOL_VER="v$(zig_tool_version proc-tool)"
+	cp -rf ${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-mtk/proc-tool
+	cp -rf ${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-hnd_v8/proc-tool
+	cp -rf ${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-ipq64/proc-tool
+	cp -rf ${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-ipq32/proc-tool
+	cp -rf ${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-armv7hf ${CURR_PATH}/fancyss/bin-hnd/proc-tool
+	cp -rf ${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-qca/proc-tool
+	cp -rf ${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-armv5te ${CURR_PATH}/fancyss/bin-arm/proc-tool
 }
 
 verify_zig_tool_binaries(){
@@ -340,6 +349,15 @@ verify_zig_tool_binaries(){
 	verify_zig_copy "${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv7a" qca dnsclient
 	verify_zig_copy "${CURR_PATH}/binaries/dnsclient/dnsclient-${DNSCLIENT_VER}-linux-armv5te" arm dnsclient
 
+	local PROC_TOOL_VER="v$(zig_tool_version proc-tool)"
+	verify_zig_copy "${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-aarch64" mtk proc-tool
+	verify_zig_copy "${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-aarch64" hnd_v8 proc-tool
+	verify_zig_copy "${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-aarch64" ipq64 proc-tool
+	verify_zig_copy "${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-armv7a" ipq32 proc-tool
+	verify_zig_copy "${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-armv7hf" hnd proc-tool
+	verify_zig_copy "${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-armv7a" qca proc-tool
+	verify_zig_copy "${CURR_PATH}/binaries/proc-tool/proc-tool-${PROC_TOOL_VER}-linux-armv5te" arm proc-tool
+
 	return ${missing}
 }
 
@@ -400,7 +418,6 @@ gen_folder(){
 		echo arm > ./shadowsocks/.valid
 		sed -i '/fancyss-hnd/d' ./shadowsocks/webs/Module_shadowsocks.asp
 		sed -i '/ss_basic_mcore/d' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i '/ss_basic_tfo/d' ./shadowsocks/webs/Module_shadowsocks.asp
 	fi
 	if [ "${platform}" == "mtk" ];then
 		rm -rf ./shadowsocks/bin-arm

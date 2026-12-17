@@ -49,7 +49,8 @@ echo 'fss_node_22=changed' >>fss_.db
 [[ $(scope_now) = full ]]
 if compgen -G 'fancyss-inputs.*' >/dev/null; then exit 1; fi
 
-# Only shunt mode may acknowledge the current-node reference with the fallback.
+# Both shunt mode and single-node Xray modes acknowledge current-node switches via hot-reload;
+# normal saves without acknowledgment still detect a full change.
 sed 's/ss_basic_mode=2/ss_basic_mode=7/' initial >ss.db
 echo 'fss_node_current=22' >fss_.db
 save_apply_signature "$(apply_settings_signature)"
@@ -59,28 +60,27 @@ echo 'ss_basic_shunt_default_node=23' >>ss.db
 acknowledge_shunt_settings "$(apply_settings_signature)"
 [[ $(scope_now) = unchanged ]]
 cp initial ss.db
+echo 'fss_node_current=22' >fss_.db
 save_apply_signature "$(apply_settings_signature)"
 echo 'fss_node_current=24' >fss_.db
-acknowledge_shunt_settings "$(apply_settings_signature)"
 [[ $(scope_now) = full ]]
+acknowledge_shunt_settings "$(apply_settings_signature)"
+[[ $(scope_now) = unchanged ]]
 
-# Identical saved settings restart the service while hot reload is off (also on older installs).
+# Partial apply (unchanged / ACL / cron / DNS) is enabled by default without any hot-reload opt-in key.
 (
 	WAN_STATE=$tmp/wan-state
 	echo fixture >"$WAN_STATE"
 	fss_wan_refresh() { :; }
 	fss_wan_signature() { echo fixture; }
 	wan_services_ready() { return 0; }
-	for hot in missing 0 1; do
-		cp initial ss.db
-		[[ $hot == missing ]] || echo "ss_basic_shunt_hot_reload=$hot" >>ss.db
-		save_apply_signature "$(apply_settings_signature)"
-		plan_saved_settings
-		if [[ $hot == 1 ]]; then [[ $scope == unchanged ]]; else [[ $scope == full ]]; fi
-		echo 'ss_acl_mode_3=0' >>ss.db
-		plan_saved_settings
-		if [[ $hot == 1 ]]; then [[ $scope == acl ]]; else [[ $scope == full ]]; fi
-	done
+	cp initial ss.db
+	save_apply_signature "$(apply_settings_signature)"
+	plan_saved_settings
+	[[ $scope == unchanged ]]
+	echo 'ss_acl_mode_3=0' >>ss.db
+	plan_saved_settings
+	[[ $scope == acl ]]
 )
 
 # A failed cross-family commit restores previously committed tables in reverse order.
@@ -232,7 +232,14 @@ cd "$work"
 sed "s#/var/run/fancyss-#$work/fancyss-#g" "$repo/fancyss/scripts/ss_partial_apply.sh" >"$work/apply.sh"
 . "$work/apply.sh"
 . "$repo/fancyss/scripts/ss_cron.sh"
-sed -n '/^dns_hijack_control() {/,/^}/p' "$repo/fancyss/ss/ssconfig.sh" >"$work/dns.sh"
+{
+	for fn in get_acl_rule_label get_acl_match_mode; do
+		sed -n "/^${fn}() {/,/^}/p" "$repo/fancyss/scripts/ss_base.sh"
+	done
+	for fn in fss_ipt_exec dns_hijack_control; do
+		sed -n "/^${fn}() {/,/^}/p" "$repo/fancyss/scripts/ss_iptables.sh"
+	done
+} >"$work/dns.sh"
 . "$work/dns.sh"
 
 cat >"$work/bin/restore-common.sh" <<'RESTORE'

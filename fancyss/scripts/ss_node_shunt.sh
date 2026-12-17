@@ -3,7 +3,6 @@
 [ -z "${KSROOT}" ] && export KSROOT=/koolshare
 [ -f "${KSROOT}/scripts/base.sh" ] && source ${KSROOT}/scripts/base.sh
 [ -f "${KSROOT}/scripts/ss_node_common.sh" ] && source ${KSROOT}/scripts/ss_node_common.sh
-[ -f "${KSROOT}/scripts/ss_webtest_gen.sh" ] && source ${KSROOT}/scripts/ss_webtest_gen.sh
 
 eval $(dbus export ss_basic_)
 
@@ -162,10 +161,6 @@ fss_shunt_rules_enabled() {
 	return 0
 }
 
-fss_shunt_is_active() {
-	fss_shunt_mode_selected
-}
-
 fss_shunt_cleanup_runtime() {
 	fss_shunt_stop_runtime_artifact_helpers >/dev/null 2>&1 || true
 	rm -rf "${FSS_SHUNT_RUNTIME_DIR}" >/dev/null 2>&1
@@ -314,58 +309,6 @@ fss_shunt_export_ip_assets() {
 		[ -f "${FSS_SHUNT_IP_DIR}/${asset_id}.txt" ] || continue
 		cat "${FSS_SHUNT_IP_DIR}/${asset_id}.txt"
 	done | awk '!seen[$0]++' > "${out_file}"
-}
-
-fss_shunt_export_runtime_base_rules() {
-	local geotool_bin=""
-	local stamp_file="/tmp/.fss_base_rules.stamp"
-	local cur_stamp="" saved_stamp=""
-	local plan_file="/tmp/fss_shunt_base_rules.plan.$$"
-
-	fss_shunt_dat_store_ready || return 1
-	cur_stamp="$(md5sum "${FSS_SHUNT_GEOSITE_FILE}" "${FSS_SHUNT_GEOIP_FILE}" 2>/dev/null | awk '{printf "%s%s", (NR>1 ? ":" : ""), $1} END{printf "\n"}')"
-	if [ -n "${cur_stamp}" ] && [ -s "${stamp_file}" ] && \
-		[ -s "${FSS_SHUNT_RUNTIME_CHNLIST_FILE}" ] && [ -s "${FSS_SHUNT_RUNTIME_GFWLIST_FILE}" ] && \
-		[ -s "/tmp/rotlist.txt" ] && [ -s "/tmp/block_list.txt" ] && \
-		[ -s "${FSS_SHUNT_RUNTIME_CHNROUTE4_FILE}" ] && [ -s "${FSS_SHUNT_RUNTIME_CHNROUTE6_FILE}" ]; then
-		IFS= read -r saved_stamp < "${stamp_file}" 2>/dev/null || saved_stamp=""
-		if [ "${saved_stamp}" = "${cur_stamp}" ]; then
-			return 0
-		fi
-	fi
-
-	geotool_bin="$(fss_shunt_pick_geotool)" || return 1
-	rm -f "${stamp_file}"
-
-	cat > "${plan_file}" <<-EOF
-		site|domain|cn|${FSS_SHUNT_RUNTIME_CHNLIST_FILE}
-		site|domain|gfw|${FSS_SHUNT_RUNTIME_GFWLIST_FILE}
-		site|domain|rotlist|/tmp/rotlist.txt
-		site|domain|block-list|/tmp/block_list.txt
-		ip|cidr4|cn|${FSS_SHUNT_RUNTIME_CHNROUTE4_FILE}
-		ip|cidr6|cn|${FSS_SHUNT_RUNTIME_CHNROUTE6_FILE}
-	EOF
-
-	"${geotool_bin}" batch-export \
-		--geosite "${FSS_SHUNT_GEOSITE_FILE}" \
-		--geoip "${FSS_SHUNT_GEOIP_FILE}" \
-		--plan "${plan_file}" >/dev/null 2>&1
-	local ret=$?
-	rm -f "${plan_file}"
-	if [ "${ret}" = "0" ] && [ -n "${cur_stamp}" ]; then
-		printf '%s\n' "${cur_stamp}" > "${stamp_file}.tmp.$$" && mv -f "${stamp_file}.tmp.$$" "${stamp_file}"
-	fi
-	return "${ret}"
-}
-
-fss_shunt_get_runtime_chnroute4_file() {
-	[ -s "${FSS_SHUNT_RUNTIME_CHNROUTE4_FILE}" ] || return 1
-	printf '%s\n' "${FSS_SHUNT_RUNTIME_CHNROUTE4_FILE}"
-}
-
-fss_shunt_get_runtime_chnroute6_file() {
-	[ -s "${FSS_SHUNT_RUNTIME_CHNROUTE6_FILE}" ] || return 1
-	printf '%s\n' "${FSS_SHUNT_RUNTIME_CHNROUTE6_FILE}"
 }
 
 fss_shunt_batch_export_assets() {
@@ -588,35 +531,45 @@ fss_shunt_sync_identity_shadows() {
 	local default_identity=""
 	local new_default_identity=""
 	local new_json=""
+	local rows="" updates="" idx="" target_id="" target_identity="" resolved_identity=""
 
 	json="$(fss_shunt_rules_json)"
 	jq_bin="$(fss_pick_jq_bin)"
 	[ -n "${jq_bin}" ] || return 0
-	new_json="$(printf '%s' "${json}" | "${jq_bin}" -c '.[]?' 2>/dev/null | while IFS= read -r line
-	do
-		local target_id=""
-		local target_identity=""
-		local resolved_identity=""
-		[ -n "${line}" ] || continue
-		target_id=$(printf '%s' "${line}" | "${jq_bin}" -r '.target_node_id // empty' 2>/dev/null)
-		target_identity=$(printf '%s' "${line}" | "${jq_bin}" -r '.target_node_identity // empty' 2>/dev/null)
-		if fss_shunt_target_is_direct "${target_id}" || fss_shunt_target_is_reject "${target_id}"; then
-			printf '%s' "${line}" | "${jq_bin}" -c '.target_node_identity = ""'
-			continue
-		fi
-		if [ -n "${target_id}" ] && fss_shunt_target_is_proxy_node "${target_id}" && fss_shunt_needs_identity_sync "$target_id" "$target_identity" "$saved_ids"; then
-			resolved_identity="$(fss_get_node_identity_by_id "${target_id}" 2>/dev/null)"
-			if [ -n "${resolved_identity}" ]; then
-				printf '%s' "${line}" | "${jq_bin}" -c --arg identity "${resolved_identity}" '.target_node_identity = $identity'
+	rows="$(printf '%s' "${json}" | "${jq_bin}" -r '
+		to_entries[] | [(.key | tostring), (.value.target_node_id // "" | tostring), (.value.target_node_identity // "" | tostring)] | join("|")
+	' 2>/dev/null || true)"
+	if [ -n "${rows}" ]; then
+		local _nl="
+"
+		while IFS='|' read -r idx target_id target_identity; do
+			[ -n "${idx}" ] || continue
+			if fss_shunt_target_is_direct "${target_id}" || fss_shunt_target_is_reject "${target_id}"; then
+				if [ -n "${target_identity}" ]; then
+					updates="${updates}${updates:+${_nl}}${idx}|"
+				fi
 				continue
 			fi
+			if [ -n "${target_id}" ] && fss_shunt_target_is_proxy_node "${target_id}" && fss_shunt_needs_identity_sync "$target_id" "$target_identity" "$saved_ids"; then
+				resolved_identity="$(fss_get_node_identity_by_id "${target_id}" 2>/dev/null)"
+				if [ -n "${resolved_identity}" ] && [ "${resolved_identity}" != "${target_identity}" ]; then
+					updates="${updates}${updates:+${_nl}}${idx}|${resolved_identity}"
+				fi
+			fi
+		done <<-EOF
+		${rows}
+		EOF
+	fi
+	if [ -n "${updates}" ]; then
+		new_json="$(printf '%s' "${json}" | "${jq_bin}" -c --arg updates "${updates}" '
+			($updates | split("\n") | map(select(length > 0) | split("|")) | map({key: .[0], value: (.[1:] | join("|"))}) | from_entries) as $u
+			| to_entries | map(if ($u[(.key | tostring)] != null) then .value.target_node_identity = $u[(.key | tostring)] else .value end)
+		' 2>/dev/null || true)"
+		[ -n "${new_json}" ] || new_json="${json}"
+		if [ "${new_json}" != "${json}" ]; then
+			dbus set ${FSS_SHUNT_RULES_DBUS_KEY}="$(fss_b64_encode "${new_json}")"
+			fss_shunt_write_rules_mirror "${new_json}" >/dev/null 2>&1 || true
 		fi
-		printf '%s\n' "${line}"
-	done | "${jq_bin}" -s -c '.')"
-	[ -n "${new_json}" ] || new_json='[]'
-	if [ "${new_json}" != "${json}" ]; then
-		dbus set ${FSS_SHUNT_RULES_DBUS_KEY}="$(fss_b64_encode "${new_json}")"
-		fss_shunt_write_rules_mirror "${new_json}" >/dev/null 2>&1 || true
 	fi
 
 	default_target="${ss_basic_shunt_default_node}"
@@ -660,6 +613,7 @@ fss_shunt_resolve_target_id() {
 fss_shunt_rules_json_resolved() {
 	local json=""
 	local jq_bin=""
+	local rows="" updates="" idx="" target_id="" target_identity="" resolved=""
 
 	[ "${FSS_NODE_READONLY:-0}" = 1 ] || fss_shunt_sync_identity_shadows >/dev/null 2>&1 || true
 	json="$(fss_shunt_rules_json)"
@@ -668,17 +622,30 @@ fss_shunt_rules_json_resolved() {
 		echo '[]'
 		return 0
 	}
-	printf '%s' "${json}" | "${jq_bin}" -c '.[]?' 2>/dev/null | while IFS= read -r line
-	do
-		local target_id=""
-		local target_identity=""
-		local resolved=""
-		[ -n "${line}" ] || continue
-		target_id=$(printf '%s' "${line}" | "${jq_bin}" -r '.target_node_id // empty' 2>/dev/null)
-		target_identity=$(printf '%s' "${line}" | "${jq_bin}" -r '.target_node_identity // empty' 2>/dev/null)
-		resolved=$(fss_shunt_resolve_target_id "${target_id}" "${target_identity}" 2>/dev/null) || resolved="${target_id}"
-		printf '%s' "${line}" | "${jq_bin}" -c --arg target "${resolved}" '.target_node_id = $target'
-	done | "${jq_bin}" -s -c '.'
+	rows="$(printf '%s' "${json}" | "${jq_bin}" -r '
+		to_entries[] | [(.key | tostring), (.value.target_node_id // "" | tostring), (.value.target_node_identity // "" | tostring)] | join("|")
+	' 2>/dev/null || true)"
+	if [ -n "${rows}" ]; then
+		local _nl="
+"
+		while IFS='|' read -r idx target_id target_identity; do
+			[ -n "${idx}" ] || continue
+			resolved=$(fss_shunt_resolve_target_id "${target_id}" "${target_identity}" 2>/dev/null) || resolved="${target_id}"
+			if [ "${resolved}" != "${target_id}" ]; then
+				updates="${updates}${updates:+${_nl}}${idx}|${resolved}"
+			fi
+		done <<-EOF
+		${rows}
+		EOF
+	fi
+	if [ -z "${updates}" ]; then
+		printf '%s\n' "${json}"
+		return 0
+	fi
+	printf '%s' "${json}" | "${jq_bin}" -c --arg updates "${updates}" '
+		($updates | split("\n") | map(select(length > 0) | split("|")) | map({key: .[0], value: (.[1:] | join("|"))}) | from_entries) as $u
+		| to_entries | map(if ($u[(.key | tostring)] != null) then .value.target_node_id = $u[(.key | tostring)] else .value end)
+	' 2>/dev/null || printf '%s\n' "${json}"
 }
 
 fss_shunt_write_rules_mirror() {
@@ -718,6 +685,69 @@ fss_shunt_node_has_static_cfg_err() {
 	local node_id="$1"
 	local node_type="$2"
 	local p="xray" ai="" uj="" jb64=""
+	local nt_bin="" nt_out="" qfields="" line="" k="" v=""
+	local f_server="" f_hy2_server="" f_net="" f_kcp="" f_seed="" f_flow="" f_sec="" f_enc=""
+	case "${node_type}" in
+	3) p="v2ray" ;;
+	4) p="xray" ;;
+	5|8) ;;
+	*) return 1 ;;
+	esac
+	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ] && nt_bin="$(fss_pick_node_tool 2>/dev/null)"; then
+		case "${node_type}" in
+		5) qfields="server trojan_ai" ;;
+		8) qfields="hy2_server hy2_ai" ;;
+		3) qfields="v2ray_use_json v2ray_network v2ray_headtype_kcp v2ray_kcp_seed v2ray_flow v2ray_network_security v2ray_network_security_ai server" ;;
+		4) qfields="xray_use_json xray_network xray_headtype_kcp xray_kcp_seed xray_flow xray_network_security xray_network_security_ai server xray_encryption" ;;
+		esac
+		nt_out="$("${nt_bin}" current-env --ids "${node_id}" --fields "${qfields}" 2>/dev/null || true)"
+		if [ -n "${nt_out}" ]; then
+			while IFS= read -r line; do
+				case "${line}" in
+				export\ ss_basic_*=*)
+					k="${line#export ss_basic_}"
+					v="${k#*=}"
+					k="${k%%=*}"
+					v="${v#\'}"
+					v="${v%\'}"
+					case "${k}" in
+					server) f_server="${v}" ;;
+					hy2_server) f_hy2_server="${v}" ;;
+					trojan_ai|hy2_ai|v2ray_network_security_ai|xray_network_security_ai) ai="${v}" ;;
+					v2ray_use_json|xray_use_json) uj="${v}" ;;
+					v2ray_network|xray_network) f_net="${v}" ;;
+					v2ray_headtype_kcp|xray_headtype_kcp) f_kcp="${v}" ;;
+					v2ray_kcp_seed|xray_kcp_seed) f_seed="${v}" ;;
+					v2ray_flow|xray_flow) f_flow="${v}" ;;
+					v2ray_network_security|xray_network_security) f_sec="${v}" ;;
+					xray_encryption) f_enc="${v}" ;;
+					esac
+					;;
+				esac
+			done <<-EOF_NT_ERR
+${nt_out}
+EOF_NT_ERR
+			case "${node_type}" in
+			5)
+				fss_xray_form_transport_issue "" "" "" "" "" "5" "${f_server}" "" "${ai}" >/dev/null
+				return $?
+				;;
+			8)
+				fss_xray_form_transport_issue "" "" "" "" "" "8" "${f_hy2_server}" "" "${ai}" >/dev/null
+				return $?
+				;;
+			esac
+			if [ "${uj}" = "1" ]; then
+				jb64="$(fss_get_node_field_plain "${node_id}" "${p}_json" 2>/dev/null)"
+				[ -n "${jb64}" ] && fss_b64_decode "${jb64}" 2>/dev/null | grep -Eq '"allowInsecure"[[:space:]]*:[[:space:]]*true' && return 0
+				return 1
+			fi
+			fss_xray_form_transport_issue \
+				"${f_net}" "${f_kcp}" "${f_seed}" "${f_flow}" "${f_sec}" \
+				"${node_type}" "${f_server}" "${f_enc}" "${ai}" >/dev/null
+			return $?
+		fi
+	fi
 	case "${node_type}" in
 	5)
 		fss_xray_form_transport_issue "" "" "" "" "" "5" "$(fss_get_node_field_plain "${node_id}" server 2>/dev/null)" "" "$(fss_get_node_field_plain "${node_id}" trojan_ai 2>/dev/null)" >/dev/null
@@ -727,9 +757,6 @@ fss_shunt_node_has_static_cfg_err() {
 		fss_xray_form_transport_issue "" "" "" "" "" "8" "$(fss_get_node_field_plain "${node_id}" hy2_server 2>/dev/null)" "" "$(fss_get_node_field_plain "${node_id}" hy2_ai 2>/dev/null)" >/dev/null
 		return $?
 		;;
-	3) p="v2ray" ;;
-	4) p="xray" ;;
-	*) return 1 ;;
 	esac
 	uj="$(fss_get_node_field_plain "${node_id}" "${p}_use_json" 2>/dev/null)"
 	if [ "${uj}" = "1" ]; then
@@ -994,12 +1021,6 @@ fss_shunt_get_active_rule_count() {
 	printf '%s\n' "${count:-0}"
 }
 
-fss_shunt_current_node_supported() {
-	local node_id="$1"
-	[ -n "${node_id}" ] || node_id="$(fss_shunt_get_default_node_id)"
-	fss_shunt_node_supported "${node_id}"
-}
-
 fss_shunt_get_configured_default_target() {
 	local target="${ss_basic_shunt_default_node}"
 	local target_identity=""
@@ -1071,10 +1092,18 @@ fss_shunt_resolve_default_node_id() {
 	local node_id="$1"
 	FSS_SHUNT_DEFAULT_NODE_ID_PICK=""
 
-	[ -n "${node_id}" ] || node_id="$(fss_shunt_get_current_node_id 2>/dev/null)"
-	if [ -n "${node_id}" ] && fss_shunt_target_is_proxy_node "${node_id}"; then
-		FSS_SHUNT_DEFAULT_NODE_ID_PICK="${node_id}"
-		return 0
+	if [ -n "${node_id}" ]; then
+		if fss_shunt_target_is_proxy_node "${node_id}"; then
+			FSS_SHUNT_DEFAULT_NODE_ID_PICK="${node_id}"
+			return 0
+		fi
+	else
+		node_id="$(fss_shunt_get_current_node_id 2>/dev/null)"
+		if [ -n "${node_id}" ]; then
+			FSS_SHUNT_DEFAULT_NODE_ID_PICK="${node_id}"
+			FSS_SHUNT_NODE_SUPPORTED_CACHE="${FSS_SHUNT_NODE_SUPPORTED_CACHE:-} ${node_id}"
+			return 0
+		fi
 	fi
 	node_id="$(fss_shunt_get_configured_default_target 2>/dev/null)"
 	if [ -n "${node_id}" ] && fss_shunt_target_is_proxy_node "${node_id}"; then
@@ -1700,29 +1729,6 @@ fss_shunt_prepare_runtime() {
 	rm -rf "${tmp_dir}" >/dev/null 2>&1
 }
 
-fss_shunt_host_from_url() {
-	local url="$1"
-	local host=""
-
-	[ -n "${url}" ] || return 1
-	host="${url#*://}"
-	host="${host%%/*}"
-	host="${host%%\?*}"
-	host="${host%%#*}"
-	host="${host##*@}"
-	case "${host}" in
-	\[*\]*)
-		host="${host#\[}"
-		host="${host%%\]*}"
-		;;
-	*:*)
-		host="${host%%:*}"
-		;;
-	esac
-	[ -n "${host}" ] || return 1
-	printf '%s\n' "${host}"
-}
-
 fss_shunt_decode_b64_text() {
 	local raw="$1"
 	[ -n "${raw}" ] || return 0
@@ -1954,31 +1960,6 @@ fss_shunt_json_array_from_file() {
 			printf "]"
 		}
 	' "${file}"
-}
-
-fss_shunt_json_array_from_csv() {
-	local csv="$1"
-	local prefix="$2"
-	local old_ifs="${IFS}"
-	local item=""
-	local first=1
-
-	IFS=','
-	printf '['
-	for item in ${csv}
-	do
-		[ -n "${item}" ] || continue
-		item="${prefix}${item}"
-		item=$(printf '%s' "${item}" | sed 's/\\/\\\\/g; s/"/\\"/g')
-		if [ "${first}" = "1" ]; then
-			first=0
-		else
-			printf ','
-		fi
-		printf '"%s"' "${item}"
-	done
-	printf ']'
-	IFS="${old_ifs}"
 }
 
 fss_shunt_csv_to_xray_refs() {
@@ -2241,20 +2222,6 @@ fss_shunt_get_webtest_cache_meta() {
 	sed -n "s/^${key}=//p" "${FSS_WEBTEST_CACHE_GLOBAL_META_FILE}" | sed -n '1p'
 }
 
-fss_shunt_webtest_cache_settings_match() {
-	local cache_linux_ver=""
-	local cache_tfo=""
-
-	[ -n "${LINUX_VER}" ] || LINUX_VER=$(uname -r|awk -F"." '{print $1$2}')
-	[ -n "${ss_basic_tfo}" ] || ss_basic_tfo="$(dbus get ss_basic_tfo)"
-	[ -n "${ss_basic_tfo}" ] || ss_basic_tfo="0"
-	cache_linux_ver="$(fss_shunt_get_webtest_cache_meta linux_ver)"
-	cache_tfo="$(fss_shunt_get_webtest_cache_meta ss_basic_tfo)"
-	[ "${cache_linux_ver}" = "${LINUX_VER}" ] || return 1
-	[ "${cache_tfo}" = "${ss_basic_tfo}" ] || return 1
-	return 0
-}
-
 fss_shunt_webtest_cache_node_is_fresh() {
 	local node_id="$1"
 	local cache_out="${FSS_WEBTEST_CACHE_NODE_DIR}/${node_id}_outbounds.json"
@@ -2262,23 +2229,18 @@ fss_shunt_webtest_cache_node_is_fresh() {
 	local current_rev=""
 	local cached_rev=""
 	local cache_linux_ver=""
-	local cache_tfo=""
 
 	[ -n "${node_id}" ] || return 1
 	[ -s "${cache_out}" ] || return 1
 	[ -f "${meta_file}" ] || return 1
 	[ -n "${LINUX_VER}" ] || LINUX_VER=$(uname -r|awk -F"." '{print $1$2}')
-	[ -n "${ss_basic_tfo}" ] || ss_basic_tfo="$(dbus get ss_basic_tfo)"
-	[ -n "${ss_basic_tfo}" ] || ss_basic_tfo="0"
 	current_rev="$(fss_get_node_field_plain "${node_id}" "_rev" 2>/dev/null)"
 	[ -n "${current_rev}" ] || current_rev="0"
 	cached_rev="$(sed -n 's/^node_rev=//p' "${meta_file}" | sed -n '1p')"
 	[ -n "${cached_rev}" ] || cached_rev="0"
 	cache_linux_ver="$(sed -n 's/^linux_ver=//p' "${meta_file}" | sed -n '1p')"
-	cache_tfo="$(sed -n 's/^ss_basic_tfo=//p' "${meta_file}" | sed -n '1p')"
 	[ "${cached_rev}" = "${current_rev}" ] || return 1
 	[ "${cache_linux_ver}" = "${LINUX_VER}" ] || return 1
-	[ "${cache_tfo}" = "${ss_basic_tfo}" ] || return 1
 	return 0
 }
 
@@ -2583,8 +2545,12 @@ fss_shunt_start_anytls_sidecar() {
 
 	jq_bin="$(fss_pick_jq_bin)"
 	if [ -n "${jq_bin}" ]; then
-		ep_count="$("${jq_bin}" -r '.endpoints | length' "${out_conf}" 2>/dev/null || echo 0)"
-		last_port="$("${jq_bin}" -r '.endpoints[-1].listen // ""' "${out_conf}" 2>/dev/null | awk -F':' '{print $NF}')"
+		local _meta=""
+		_meta="$("${jq_bin}" -r '[(.endpoints | length | tostring), (.endpoints[-1].listen // "")] | join("\t")' "${out_conf}" 2>/dev/null || true)"
+		ep_count="${_meta%%	*}"
+		[ -n "${ep_count}" ] || ep_count=0
+		last_port="${_meta#*	}"
+		last_port="${last_port##*:}"
 	fi
 	fss_shunt_log "开启 anytls-zig 分流旁路进程（承载 ${ep_count} 个 AnyTLS 出站）..."
 	/koolshare/bin/anytls-zig -c "${out_conf}" >/dev/null 2>&1 8>&- 9>&- &
@@ -2593,9 +2559,18 @@ fss_shunt_start_anytls_sidecar() {
 	printf '%s\n' "${cur_md5}" > "${md5_file}"
 
 	case "${last_port}" in
-	''|*[!0-9]*) last_port_hex="" ;;
-	*) last_port_hex="$(printf '%04X' "${last_port}" 2>/dev/null)" ;;
+	''|*[!0-9]*) last_port="" ;;
 	esac
+	if [ -n "${last_port}" ] && [ -x /koolshare/bin/proc-tool ]; then
+		/koolshare/bin/proc-tool wait --pid "${new_pid}" --port "${last_port}" --proto tcp --timeout-ms 2000 >/dev/null 2>&1
+		case $? in
+		0) return 0 ;;
+		2) return 1 ;;
+		esac
+		kill -0 "${new_pid}" 2>/dev/null
+		return $?
+	fi
+	[ -n "${last_port}" ] && last_port_hex="$(printf '%04X' "${last_port}" 2>/dev/null)" || last_port_hex=""
 	_w=0
 	while [ "${_w}" -lt 20 ]; do
 		kill -0 "${new_pid}" 2>/dev/null || return 1
@@ -2705,6 +2680,15 @@ fss_shunt_start_one_sidecar() {
 	printf '%s\n' "${cur_md5}" > "${md5_file}"
 	printf '%s\n' "${port}" > "${port_file}"
 
+	if [ -x /koolshare/bin/proc-tool ]; then
+		/koolshare/bin/proc-tool wait --pid "${new_pid}" --port "${port}" --proto tcp --timeout-ms 2500 >/dev/null 2>&1
+		case $? in
+		0) return 0 ;;
+		2) return 1 ;;
+		esac
+		kill -0 "${new_pid}" 2>/dev/null
+		return $?
+	fi
 	port_hex="$(printf '%04X' "${port}" 2>/dev/null || true)"
 	_w=0
 	while [ "${_w}" -lt 25 ]; do
@@ -2732,8 +2716,14 @@ fss_shunt_sync_protocol_sidecar_configs() {
 			[ -n "${node_id}" ] || continue
 			meta_file="${FSS_SHUNT_RUNTIME_ARTIFACT_DIR}/meta/${node_id}.meta"
 			[ -f "${meta_file}" ] || continue
-			ntype="$(sed -n 's/^node_type=//p' "${meta_file}" | sed -n '1p')"
-			port="$(sed -n 's/^start_port=//p' "${meta_file}" | sed -n '1p')"
+			ntype=""; port=""
+			local _mk="" _mv=""
+			while IFS='=' read -r _mk _mv; do
+				case "${_mk}" in
+				node_type) [ -n "${ntype}" ] || ntype="${_mv}" ;;
+				start_port) [ -n "${port}" ] || port="${_mv}" ;;
+				esac
+			done < "${meta_file}"
 			if [ "${ntype}" = "7" ]; then
 				conf="${FSS_SHUNT_RUNTIME_ARTIFACT_DIR}/nodes/${node_id}_tuic.json"
 				[ -s "${conf}" ] && printf 'tuic\t%s\t%s\t%s\n' "${node_id}" "${port}" "${conf}" >> "${tmp_wanted}"
@@ -2758,7 +2748,8 @@ fss_shunt_start_protocol_sidecars() {
 	fi
 	for pid_file in "${FSS_SHUNT_SIDECAR_DIR}"/*.pid; do
 		[ -f "${pid_file}" ] || continue
-		base="$(basename "${pid_file}" .pid)"
+		base="${pid_file##*/}"
+		base="${base%.pid}"
 		proto="${base%%_*}"
 		node_id="${base#*_}"
 		if ! grep -Eq "^${proto}	${node_id}	" "${wanted_file}" 2>/dev/null; then
@@ -2831,6 +2822,75 @@ fss_shunt_build_xray_config() {
 	build_started="$(date +%s)"
 	fss_shunt_validate_current_node "${current_id}" || return 1
 	fss_shunt_prepare_runtime || return 1
+
+	local node_tool=""
+	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ] && node_tool="$(fss_pick_node_tool 2>/dev/null)" && fss_node_tool_supports_command "${node_tool}" "build-shunt-config"; then
+		local nt_backend="" nt_tuic_lim=0 nt_ssr_lim=0 nt_arch_label="32位"
+		local nt_out="" nt_err_file="${tmp_file}.nt_err" nt_rc=0
+		local nt_rebuilt=0 nt_pruned=0 nt_helpers=0 nt_native=0 nt_shell=0 nt_missing=0 nt_other=0
+		local _k="" _v=""
+		default_target="$(fss_shunt_get_effective_default_target 2>/dev/null || true)"
+		[ -n "${default_target}" ] || default_target="${current_id}"
+		nt_backend="$(fss_shunt_rule_backend)"
+		nt_tuic_lim="$(fss_shunt_protocol_limit 7)"
+		nt_ssr_lim="$(fss_shunt_protocol_limit 1)"
+		fss_shunt_is_64bit_arch && nt_arch_label="64位"
+		fss_shunt_runtime_artifact_lock_acquire || return 1
+		nt_out="$("${node_tool}" build-shunt-config \
+			--id "${current_id}" \
+			--default-target "${default_target}" \
+			--runtime-dir "${FSS_SHUNT_RUNTIME_DIR}" \
+			--output "${tmp_file}" \
+			--backend "${nt_backend}" \
+			--presets-file "${FSS_SHUNT_META_PRESETS_FILE}" \
+			--anytls-conf "/tmp/anytls_shunt.json" \
+			--tuic-limit "${nt_tuic_lim}" \
+			--ssr-limit "${nt_ssr_lim}" \
+			--arch-label "${nt_arch_label}" 2>"${nt_err_file}")" || nt_rc=$?
+		if [ "${nt_rc}" -eq 0 ] && [ -s "${tmp_file}" ]; then
+			while IFS='=' read -r _k _v; do
+				case "${_k}" in
+				rebuilt) nt_rebuilt="${_v}" ;;
+				pruned) nt_pruned="${_v}" ;;
+				helpers) nt_helpers="${_v}" ;;
+				native) nt_native="${_v}" ;;
+				shell) nt_shell="${_v}" ;;
+				missing) nt_missing="${_v}" ;;
+				other) nt_other="${_v}" ;;
+				esac
+			done <<-EOF_NT_SHUNT
+${nt_out}
+EOF_NT_SHUNT
+			if [ "${nt_helpers}" = "1" ]; then
+				fss_shunt_start_runtime_artifact_helpers "${FSS_SHUNT_RUNTIME_DIR}/cache_ids.txt" >/dev/null 2>&1 || true
+			fi
+			if [ "${nt_pruned}" = "1" ] && [ -f "${FSS_SHUNT_RUNTIME_ACTIVE_FILE}" ]; then
+				fss_shunt_rebuild_proxy_domains "${FSS_SHUNT_RUNTIME_ACTIVE_FILE}" "${FSS_SHUNT_RUNTIME_ACTIVE_FILE}.proxy.$$" >/dev/null 2>&1 || true
+			fi
+			fss_shunt_state_ready "runtime_artifact" "${FSS_SHUNT_RUNTIME_DIR}/cache_ids.txt" "分流运行产物已就绪。"
+			fss_shunt_runtime_artifact_lock_release
+			rm -f "${nt_err_file}" >/dev/null 2>&1
+			if [ "${nt_rebuilt}" = "1" ]; then
+				fss_shunt_log "ℹ️通过node-tool重建shunt统一运行产物与配置（native ${nt_native}，shell ${nt_shell}，missing ${nt_missing}，other ${nt_other}）。"
+			else
+				fss_shunt_log "ℹ️通过node-tool复用shunt运行产物并生成配置（native ${nt_native}，shell ${nt_shell}，missing ${nt_missing}，other ${nt_other}）。"
+			fi
+			mv -f "${tmp_file}" "${config_file}"
+			build_elapsed=$(( $(date +%s) - build_started ))
+			fss_shunt_log "xray分流配置已生成，用时${build_elapsed}s。"
+			return 0
+		fi
+		fss_shunt_runtime_artifact_lock_release
+		if [ -s "${nt_err_file}" ]; then
+			local _err_line=""
+			while IFS= read -r _err_line; do
+				[ -n "${_err_line}" ] && fss_shunt_log "${_err_line}"
+			done < "${nt_err_file}"
+		fi
+		rm -f "${nt_err_file}" "${tmp_file}" >/dev/null 2>&1
+		return 1
+	fi
+
 	fss_shunt_prepare_outbound_cache "${current_id}" || return 1
 	fss_shunt_sync_anytls_config "${current_id}" || return 1
 	fss_shunt_sync_protocol_sidecar_configs || return 1
