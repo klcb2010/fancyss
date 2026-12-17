@@ -41,69 +41,15 @@ if [ -z "${_TARGET_FILE}" ];then
 	_TARGET_FILE=/koolshare/bin/xray
 fi
 
-xray_main_pids() {
-	local pid args
-	for pid in $(pidof xray); do
-		args=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) || continue
-		case "$args" in "/koolshare/bin/xray run -c $config "|"xray run -c $config ") echo "$pid" ;; esac
-	done
-}
-
-start_updated_xray() {
-	local n=0 _pid=""
-	if [ "$supervised" = 1 ]; then
-		perpctl u xray || return 1
-	else
-		env -i PATH="$PATH" "xray.location.asset=$assets" /koolshare/bin/xray run -c "$config" </dev/null >/dev/null 2>&1 9>&- &
-		_pid=$!
-	fi
-	if [ -x /koolshare/bin/proc-tool ]; then
-		if [ -n "$_pid" ]; then
-			/koolshare/bin/proc-tool wait --bin xray --match "$config" --pid "$_pid" --timeout-ms 6000 >/dev/null 2>&1 && return 0
-		else
-			/koolshare/bin/proc-tool wait --bin xray --match "$config" --timeout-ms 6000 >/dev/null 2>&1 && return 0
-		fi
-		return 1
-	fi
-	while [ "$n" -lt 6 ]; do
-		sleep 1
-		[ -z "$(xray_main_pids)" ] || return 0
-		n=$((n+1))
-	done
-	return 1
-}
-
-install_xray() {
-	local target="$1" digest="$2" stage="${1%/*}/.fancyss-xray.$$"
-	local config=/koolshare/ss/xray.json assets supervised=0 pid n
-	cd /koolshare/bin || return 1
-	(umask 077; mkdir "$stage") || return 1
-	core_stage="$stage"
-	cp "$work/xray" "$stage/new" && chmod 755 "$stage/new" && update_verify "$stage/new" "$digest" || return 1
-	pid=$(xray_main_pids)
-	if [ -n "$pid" ]; then
-		case "$pid" in *[!0-9]*) update_log "发现多个活动的主配置进程，已取消更新。"; return 1 ;; esac
-		assets=$(tr '\0' '\n' <"/proc/$pid/environ" | sed -n 's/^xray\.location\.asset=//p')
-		# Preserve the live core's asset lookup when checking the staged binary.
-		[ -n "$assets" ] || assets=${target%/*}
-		env "xray.location.asset=$assets" "$stage/new" run -test -c "$config" || { update_log "新核心未通过当前配置检查。"; return 1; }
-		ln "$target" "$stage/old" || cp -p "$target" "$stage/old" || return 1
-		[ ! -f /koolshare/perp/xray/rc.main ] || supervised=1
-	fi
-	# A rename within the destination filesystem also preserves /data symlinks.
-	mv -f "$stage/new" "$target" || return 1
-	if [ -n "$pid" ]; then
-		if [ "$supervised" = 1 ]; then perpctl d xray; else kill "$pid"; fi
-		n=0
-		while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 120 ]; do
-			usleep 50000 2>/dev/null || sleep 1
-			n=$((n+1))
-		done
-		if [ "$(xray_main_pids)" = "$pid" ] || ! start_updated_xray; then
-			update_log "新核心未完成切换，恢复原核心。"
-			mv -f "$stage/old" "$target" || return 1
-			[ -n "$(xray_main_pids)" ] || start_updated_xray
-			return 1
+get_latest_version(){
+	local VERSION_FILE=$1
+	rm -rf /tmp/xray_latest_info.txt
+	echo_date "检测Xray最新版本..."
+	curl --connect-timeout 8 -s ${url_main}/${VERSION_FILE}.txt > /tmp/xray_latest_info.txt
+	if [ "$?" == "0" ];then
+		if [ -z "$(cat /tmp/xray_latest_info.txt)" ];then
+			echo_date "获取Xray最新版本信息失败！使用备用服务器检测！"
+			failed_warning_xray
 		fi
 		if [ -n "$(cat /tmp/xray_latest_info.txt|grep 404)" ];then
 			echo_date "获取Xray最新版本信息失败！使用备用服务器检测！"

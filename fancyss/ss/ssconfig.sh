@@ -2,72 +2,13 @@
 
 # fancyss script for asuswrt/merlin based router with software center
 
-SERVICE_ACTION=$1
-
-# Preparation precedes rule recovery, loading node data and stopping live services.
-. /koolshare/scripts/ss_jq.sh
-case "$1" in
-restart|apply|start|start_nat|failover)
-	if [ "${FSS_JQ_PREPARED:-0}" != "1" ] && { [ "$SERVICE_ACTION" = restart ] || [ "$(dbus get ss_basic_enable)" = 1 ]; } && ! PATH=/koolshare/bin:/bin:/sbin:/usr/bin:/usr/sbin fss_prepare_jq; then
-		printf '%s\n' "$FSS_JQ_HINT" >&2
-		# Boot, cron and WAN hooks can run without a web log collector.
-		if [ -z "${FSS_APPLY_RESULT:-}" ]; then
-			printf '%s\nXU6J03M6\n' "$FSS_JQ_HINT" >/tmp/upload/ss_log.txt
-		fi
-		exit 1
-	fi ;;
-esac
-
-# Recover an interrupted rules-directory switch before any startup consumer.
-case "$1" in
-start|restart|apply|start_nat|failover)
-	# Let the updater resolve rules_ng2, including symlinks with a missing target.
-	if [ "${FSS_RULE_APPLY:-0}" != 1 ]; then
-		sh /koolshare/scripts/ss_rule_update.sh recover || exit 1
-	fi ;;
-esac
-unset FSS_RULE_APPLY
-if [ "$1" = apply ]; then . /koolshare/scripts/base.sh; fi
-. /koolshare/scripts/ss_log.sh
-. /koolshare/scripts/ss_partial_apply.sh
-. /koolshare/scripts/ss_cron.sh
-WAN_STATE=/var/run/fancyss-wan.context
-if [ "$1" = apply ]; then
-	# Wait before loading DBus into the shell environment.
-	exec 1000>/var/lock/koolss.lock
-	flock -x 1000 || exit 1
-	. /koolshare/scripts/ss_listeners.sh
-	. /koolshare/scripts/ss_wan.sh
-	[ "$(dbus get ss_basic_enable)" = 1 ] || { apply_progress off; echo_date "插件已停用。"; exit 0; }
-	scope=full
-	[ -n "$(dbus get ss_failover_pending)" ] || plan_saved_settings
-	case "$scope" in *acl*)
-		# Learning or cleaning an ACL changes its signature. Finish this under
-		# the apply lock before taking the snapshot used to build the rules.
-		( FSS_BASE_EAGER_NODE_ENV=0; FSS_BASE_SKIP_SHUNT_SOURCE=1; FSS_BASE_SKIP_ACL_INIT=1
-		  . /koolshare/scripts/ss_base.sh; prepare_acl_rules ) || exit 1
-		plan_saved_settings ;;
-	esac
-	case "$scope" in
-	unchanged) apply_progress unchanged; echo_date "配置与运行状态一致。"; exit 0 ;;
-	cron)
-		apply_planned_scopes
-		exit $? ;;
-	esac
-	export FSS_BASE_EAGER_NODE_ENV=1
-elif [ "$1" = reload_dns ]; then
-	export FSS_BASE_EAGER_NODE_ENV=1
-else
-	export FSS_BASE_EAGER_NODE_ENV=0
-fi
+export FSS_BASE_EAGER_NODE_ENV=0
 export FSS_BASE_SKIP_SHUNT_SOURCE=1
-export FSS_BASE_SKIP_ACL_INIT=1
 source /koolshare/scripts/ss_base.sh
 unset FSS_BASE_EAGER_NODE_ENV
 unset FSS_BASE_SKIP_SHUNT_SOURCE
-unset FSS_BASE_SKIP_ACL_INIT
-unset fss_trial_node
-. /koolshare/scripts/ss_failover.sh
+NEW_PATH=$(echo $PATH|tr ':' '\n'|sed '/opt/d;/mmc/d'|awk '!a[$0]++'|tr '\n' ':'|sed '$ s/:$//')
+export PATH=${NEW_PATH}
 #-----------------------------------------------
 # Variable definitions
 THREAD=""
@@ -100,18 +41,15 @@ unset_lock() {
 }
 
 refresh_runtime_context() {
-	local local_ver="" ps_snap=""
 	[ -n "${THREAD}" ] || THREAD=$(grep -c '^processor' /proc/cpuinfo)
-	[ -r /koolshare/ss/version ] && read -r local_ver </koolshare/ss/version
-	[ -n "${local_ver}" ] && fss_dbus_set_if_diff "ss_basic_version_local" "${local_ver}"
-	fss_wan_refresh
-	echo_date "活动 WAN${FSS_WAN_UNIT}：接口 ${FSS_WAN_IF:-未知}，运营商 DNS：$(echo $FSS_WAN_DNS)"
+	dbus set ss_basic_version_local=$(cat /koolshare/ss/version)
+	ISP_DNS1=$(nvram get wan0_dns | sed 's/ /\n/g' | grep -v 0.0.0.0 | grep -v 127.0.0.1 | sed -n 1p | grep -E "([0-9]{1,3}[\.]){3}[0-9]{1,3}|:")
+	ISP_DNS2=$(nvram get wan0_dns | sed 's/ /\n/g' | grep -v 0.0.0.0 | grep -v 127.0.0.1 | sed -n 2p | grep -E "([0-9]{1,3}[\.]){3}[0-9]{1,3}|:")
 	lan_ipaddr=$(nvram get lan_ipaddr)
-	ip_prefix_hex=$(printf '%s\n' "${lan_ipaddr}" | awk -F "." '{printf "0x%02x%02x%02x00/0xffffff00\n", $1, $2, $3}')
-	ps_snap=$(ps 2>/dev/null)
-	WAN_ACTION=$(printf '%s\n' "${ps_snap}" | grep -F "/jffs/scripts/wan-start" | grep -v grep)
-	NAT_ACTION=$(printf '%s\n' "${ps_snap}" | grep -F "/jffs/scripts/nat-start" | grep -v grep)
-	WEB_ACTION=$(printf '%s\n' "${ps_snap}" | grep -F "ss_config.sh" | grep -v grep)
+	ip_prefix_hex=$(nvram get lan_ipaddr | awk -F "." '{printf ("0x%02x", $1)} {printf ("%02x", $2)} {printf ("%02x", $3)} {printf ("00/0xffffff00\n")}')
+	WAN_ACTION=$(ps | grep /jffs/scripts/wan-start | grep -v grep)
+	NAT_ACTION=$(ps | grep /jffs/scripts/nat-start | grep -v grep)
+	WEB_ACTION=$(ps | grep "ss_config.sh" | grep -v grep)
 }
 
 normalize_ss2022_password() {
@@ -127,6 +65,47 @@ normalize_ss2022_password() {
 	ss_basic_password="${decoded}"
 }
 
+refresh_schema2_secret_fields() {
+	local current_node_id=""
+	local raw_password=""
+
+	[ "$(fss_detect_storage_schema)" = "2" ] || return 0
+	current_node_id="$(fss_get_current_node_id 2>/dev/null)"
+	[ -n "${current_node_id}" ] || return 0
+
+	case "${ss_basic_type}" in
+	0|1)
+		raw_password="$(fss_get_node_field_plain "${current_node_id}" password 2>/dev/null)"
+		if [ -n "${raw_password}" ] && [ "${raw_password}" != "${ss_basic_password}" ]; then
+			ss_basic_password="${raw_password}"
+		fi
+		;;
+	9)
+		raw_password="$(fss_get_node_field_plain "${current_node_id}" anytls_pass 2>/dev/null)"
+		if [ -n "${raw_password}" ] && [ "${raw_password}" != "${ss_basic_anytls_pass}" ]; then
+			ss_basic_anytls_pass="${raw_password}"
+		fi
+		;;
+	esac
+}
+mihomo_hook_check() {
+
+    refresh_schema2_secret_fields
+
+    # AnyTLS = 9
+    if [ "${ss_basic_type}" = "9" ]; then
+
+        echo "[mihomo] AnyTLS detected"
+
+        dbus set ss_mode=mihomo
+
+        /jffs/.koolshare/scripts/ss_mihomo.sh start
+
+        return 1
+    fi
+
+    return 0
+}
 get_model_name(){
 	local ODMPID=$(nvram get odmpid)
 	local PRODUCTID=$(nvram get productid)
@@ -134,6 +113,32 @@ get_model_name(){
 		echo "${ODMPID}"
 	else
 		echo "${PRODUCTID}"
+	fi
+}
+
+set_skin(){
+	local UI_TYPE=ASUSWRT
+	local SC_SKIN=$(nvram get sc_skin)
+	local TS_FLAG=$(grep -o "2ED9C3" /www/css/difference.css 2>/dev/null|head -n1)
+	local ROG_FLAG=$(cat /www/form_style.css|grep -A1 ".tab_NW:hover{"|grep "background"|sed 's/,//g'|grep -o "2071044")
+	local TUF_FLAG=$(cat /www/form_style.css|grep -A1 ".tab_NW:hover{"|grep "background"|sed 's/,//g'|grep -o "D0982C")
+	local WRT_FLAG=$(cat /www/form_style.css|grep -A1 ".tab_NW:hover{"|grep "background"|sed 's/,//g'|grep -o "4F5B5F")
+	if [ -n "${TS_FLAG}" ];then
+		UI_TYPE="TS"
+	else
+		if [ -n "${TUF_FLAG}" ];then
+			UI_TYPE="TUF"
+		fi
+		if [ -n "${ROG_FLAG}" ];then
+			UI_TYPE="ROG"
+		fi
+		if [ -n "${WRT_FLAG}" ];then
+			UI_TYPE="ASUSWRT"
+		fi
+	fi
+	if [ -z "${SC_SKIN}" -o "${SC_SKIN}" != "${UI_TYPE}" ];then
+		nvram set sc_skin="${UI_TYPE}"
+		nvram commit
 	fi
 }
 
@@ -226,36 +231,34 @@ compare_time(){
 	fi
 }
 
-log_xray_conf_test_failure(){
-	local raw_ret="$1"
-	local hint_node_id="${2:-}"
-	local zh_reason="" tag_id="" bad_id="" bad_name="" short_raw="" xver=""
-	[ -n "${raw_ret}" ] || return 0
-	tag_id=$(printf '%s' "${raw_ret}" | sed -n 's/.*failed to build outbound config with tag proxy\([0-9][0-9]*\).*/\1/p' | head -n 1)
-	if [ -n "${tag_id}" ]; then
-		bad_id="${tag_id}"
-	elif [ -n "${hint_node_id}" ]; then
-		bad_id="${hint_node_id}"
-	else
-		bad_id="$(fss_get_current_node_id 2>/dev/null || true)"
+test_xray_conf(){
+	#uset _test_ret
+	local conf=$1
+	local xray_asset_dir=""
+	echo_date "测试xray配置文件"
+	if [ "$(get_runtime_proxy_mode)" = "7" ] && type fss_shunt_xray_asset_dir >/dev/null 2>&1; then
+		xray_asset_dir="$(fss_shunt_xray_asset_dir 2>/dev/null || true)"
 	fi
-	[ -n "${bad_id}" ] && bad_name="$(fss_get_node_field_plain "${bad_id}" name 2>/dev/null || true)"
-	[ -x "/koolshare/bin/xray" ] && xver=$(/koolshare/bin/xray version 2>/dev/null | awk 'NR==1{print $2; exit}')
-	zh_reason="$(fss_explain_xray_test_error "${raw_ret}" 2>/dev/null || true)"
-	if [ -n "${zh_reason}" ]; then
-		echo_date "================================================================="
-		echo_date "⚠️ 节点配置不被新版 Xray-core${xver:+（${xver}）}支持（非 fancyss 插件故障）！"
-		[ -n "${bad_name}" ] && echo_date "问题节点：【${bad_name}】（ID: ${bad_id}）"
-		echo_date "${zh_reason}"
-		echo_date "================================================================="
-		if [ -n "${bad_id}" ]; then
-			short_raw=$(printf '%s\n' "${raw_ret}" | grep -m1 "Failed to start:" | awk '{
-				s=$0; sub(/^.*Failed to start:[ \t]*/,"",s); n=split(s,p," > "); m=p[n];
-				sub(/^infra\/conf:[ \t]*/,"",m); sub(/^app\/proxyman\/outbound:[ \t]*/,"",m);
-				gsub(/[ \t]+/," ",m); sub(/^ /,"",m); sub(/ $/,"",m); print substr(m,1,160)
-			}')
-			[ -n "${short_raw}" ] && fss_cfg_err_map_record_simple "${bad_id}" "${short_raw}"
-		fi
+	if [ -n "${xray_asset_dir}" ]; then
+		local test_ret=$(run env "xray.location.asset=${xray_asset_dir}" /koolshare/bin/xray run -config="${conf}" -test 2>&1)
+	else
+		local test_ret=$(run /koolshare/bin/xray run -config="${conf}" -test 2>&1)
+	fi
+	local ret_1=$(echo "$test_ret" | grep "Configuration OK.")
+	local ret_2=$(echo "$test_ret" | grep "does not support fingerprint")
+	#local ret_2=$(echo $test_ret | grep "Old version of XTLS does not support fingerprint")
+	if [ -n "${ret_1}" ]; then
+		# test OK
+		_test_ret=${ret_1}
+		return 0
+	elif [ -n "${ret_2}" ];then
+		# fingerprint should be deleted
+		_test_ret=${ret_2}
+		return 2
+	else
+		# test faild
+		_test_ret=${test_ret}
+		return 1
 	fi
 }
 
@@ -276,18 +279,14 @@ check_time(){
 	
 	local RET=$(run curl-fancyss -4sk --connect-timeout 2 --max-time 2 "http://worldtimeapi.org/api/timezone/Asia/Shanghai")
 	if [ -n "${RET}" ];then
-		local _tmeta="" _client_ip=""
-		_tmeta=$(printf '%s' "${RET}" | run jq -r '[(.client_ip // "" | tostring), (.unixtime // "" | tostring)] | join("|")' 2>/dev/null || true)
-		IFS='|' read -r _client_ip SERVER_TIMESTAMP <<-EOF
-		${_tmeta}
-		EOF
 		if [ "${ss_basic_nochnipcheck}" != "1" ];then
 			REMOTE_IP_OUT_SRC="worldtimeapi.org"
-			REMOTE_IP_OUT="${_client_ip}"
+			REMOTE_IP_OUT=$(echo ${RET}|run jq -r '.client_ip')
 		fi
 		local TIMESTAMP_SOURCE="worldtimeapi.org"
+		local SERVER_TIMESTAMP=$(echo ${RET}|run jq -r '.unixtime')
 		if [ "${SERVER_TIMESTAMP}" == "null" ];then
-			SERVER_TIMESTAMP=""
+			local SERVER_TIMESTAMP=""
 		fi
 		compare_time "worldtimeapi.org" ${SERVER_TIMESTAMP}
 	fi
@@ -441,55 +440,8 @@ check_internet(){
 	fi
 }
 
-FSS_IPV6_DEFER_FLAG="/tmp/.fss_ipv6_proxy_deferred"
-FSS_IPV6_WATCHER_PID="/var/run/fss_ipv6_wait.pid"
-
 ipv6_proxy_enabled() {
-	[ "${ss_basic_proxy_ipv6}" == "1" ] && [ ! -f "${FSS_IPV6_DEFER_FLAG}" ]
-}
-
-stop_ipv6_defer_watcher() {
-	local wpid=""
-	if [ -r "${FSS_IPV6_WATCHER_PID}" ]; then
-		read -r wpid < "${FSS_IPV6_WATCHER_PID}" 2>/dev/null || wpid=""
-		case "${wpid}" in
-		''|*[!0-9]*) ;;
-		*) kill "${wpid}" >/dev/null 2>&1 || true ;;
-		esac
-		rm -f "${FSS_IPV6_WATCHER_PID}" >/dev/null 2>&1 || true
-	fi
-}
-
-defer_ipv6_proxy_runtime() {
-	ss_basic_proxy_ipv6="0"
-	ss_basic_chng_ipv6_drop_proxy="1"
-	: > "${FSS_IPV6_DEFER_FLAG}" 2>/dev/null || true
-}
-
-start_ipv6_defer_watcher() {
-	[ -f "${FSS_IPV6_DEFER_FLAG}" ] || return 0
-	[ "$(dbus get ss_basic_enable 2>/dev/null)" = "1" ] || return 0
-	[ "$(dbus get ss_basic_proxy_ipv6 2>/dev/null)" = "1" ] || return 0
-	stop_ipv6_defer_watcher
-	(
-		i=0
-		while [ "${i}" -lt 24 ]; do
-			sleep 5
-			[ -f "${FSS_IPV6_DEFER_FLAG}" ] || exit 0
-			[ "$(dbus get ss_basic_enable 2>/dev/null)" = "1" ] || exit 0
-			[ "$(dbus get ss_basic_proxy_ipv6 2>/dev/null)" = "1" ] || exit 0
-			fss_wan_refresh >/dev/null 2>&1 || true
-			if check_internet6_pre >/dev/null 2>&1; then
-				sleep 2
-				[ -f "${FSS_IPV6_DEFER_FLAG}" ] || exit 0
-				/bin/sh /koolshare/ss/ssconfig.sh start_nat >/dev/null 2>&1 || true
-				exit 0
-			fi
-			i=$((i + 1))
-		done
-		rm -f "${FSS_IPV6_WATCHER_PID}" >/dev/null 2>&1 || true
-	) </dev/null >/dev/null 2>&1 8>&- 9>&- 1000>&- &
-	printf '%s\n' "$!" > "${FSS_IPV6_WATCHER_PID}" 2>/dev/null || true
+	[ "${ss_basic_proxy_ipv6}" == "1" ]
 }
 
 ipv6_proxy_supported() {
@@ -506,8 +458,6 @@ ipv6_proxy_supported() {
 }
 
 check_ipv6_proxy_prerequisites() {
-	stop_ipv6_defer_watcher
-	rm -f "${FSS_IPV6_DEFER_FLAG}" >/dev/null 2>&1 || true
 	ipv6_proxy_enabled || return 0
 	echo_date "➡️ IPv6透明代理预检查"
 	if ! ipv6_proxy_supported; then
@@ -543,22 +493,20 @@ check_ipv6_proxy_prerequisites() {
 	check_internet6_pre
 	if [ "${INTERNET6}" != "1" ];then
 		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
-		echo_date "+ 检测到路由器当前暂未获取到可用的IPv6全局地址，本次先回退到纯IPv4模式！ +"
-		echo_date "+ 已保留【开启ipv6代理】开关，待路由器获取到IPv6地址后将自动启用。       +"
+		echo_date "+ 检测到路由器当前没有可用的IPv6全局地址，无法开启IPv6透明代理！ +"
 		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
-		defer_ipv6_proxy_runtime
-		echo_date "↪ 本次以纯IPv4代理模式继续运行（未修改IPv6代理开关设置）。"
+		disable_ipv6_proxy_runtime
+		echo_date "↪ 已自动关闭IPv6代理开关，回退到纯IPv4代理模式继续运行。"
 		return 0
 	fi
 
 	check_internet6
 	if [ "${INTERNET6}" != "1" ];then
 		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
-		echo_date "+ 检测到路由器当前暂无法正常访问IPv6公网，本次先回退到纯IPv4模式！     +"
-		echo_date "+ 已保留【开启ipv6代理】开关，待IPv6网络就绪后将自动启用。             +"
+		echo_date "+ 检测到路由器当前无法正常访问IPv6公网，无法开启IPv6透明代理！ +"
 		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
-		defer_ipv6_proxy_runtime
-		echo_date "↪ 本次以纯IPv4代理模式继续运行（未修改IPv6代理开关设置）。"
+		disable_ipv6_proxy_runtime
+		echo_date "↪ 已自动关闭IPv6代理开关，回退到纯IPv4代理模式继续运行。"
 		return 0
 	fi
 
@@ -686,14 +634,8 @@ check_chn_public_ip(){
 		close_in_five flag
 	fi
 	
-	# 5.3 判断（若 chnroute ipset 已在内核中存在，O(1) 毫秒级直测，跳过 6000 行 awk 扫描）
-	local ISCHN_OUT=""
-	if ipset list -t chnroute >/dev/null 2>&1; then
-		ipset test chnroute "${REMOTE_IP_OUT}" >/dev/null 2>&1 && ISCHN_OUT="1"
-	else
-		ensure_runtime_base_rules >/dev/null 2>&1 || true
-		ISCHN_OUT=$(awk -F'[./]' -v ip=${REMOTE_IP_OUT} '{for (i=1;i<=int($NF/8);i++){a=a$i"."} if (index(ip, a)==1){split( ip, A, ".");b=int($NF/8);if (A[b+1]<($(NF+b-4)+2^(8-$NF%8))&&A[b+1]>=$(NF+b-4)) {print 1; exit}} a=""}' /tmp/chnroute.txt 2>/dev/null)
-	fi
+	# 5.3 判断
+	local ISCHN_OUT=$(awk -F'[./]' -v ip=${REMOTE_IP_OUT} '{for (i=1;i<=int($NF/8);i++){a=a$i"."} if (index(ip, a)==1){split( ip, A, ".");b=int($NF/8);if (A[b+1]<($(NF+b-4)+2^(8-$NF%8))&&A[b+1]>=$(NF+b-4)) print ip,"belongs to",$0} a=""}' /koolshare/ss/rules/chnroute.txt)
 	if [ -n "${ISCHN_OUT}" ];then
 		# 大陆地址
 		echo_date "公网出口IPV4地址：${REMOTE_IP_OUT}，属地：大陆，来源：${REMOTE_IP_OUT_SRC}"
@@ -748,7 +690,7 @@ prepare_system() {
 	
 	# 1. 检测是否是路由模式，科学上网插件工作方式为透明代理 + NAT（iptables），而非路由模式是没有NAT的，所以无法工作！
 	local ROUTER_MODE=$(nvram get sw_mode)
-	if [ "${ROUTER_MODE}" != "1" ]; then
+	if [ "$(nvram get sw_mode)" != "1" ]; then
 		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 		echo_date "+          无法启用插件，因为当前路由器工作在非无线路由器模式下          +"
 		echo_date "+     科学上网插件工作方式为透明代理，需要在NAT下，即路由模式下才能工作    +"
@@ -841,51 +783,65 @@ prepare_system() {
 		run /koolshare/bin/haveged -w 1024 >/dev/null 2>&1
 	fi
 
-	# 9. 用户自定义的dns不需要，新固件这里已经不管用了（合并为至多一次 nvram commit 减少闪存写入）
-	local _nv_dirty=0 _nv_k=""
+	# 9. 用户自定义的dns不需要，新固件这里已经不管用了
 	if [ -n "$(nvram get dhcp_dns1_x)" ]; then
 		nvram unset dhcp_dns1_x
-		_nv_dirty=1
+		nvram commit
 	fi
 	if [ -n "$(nvram get dhcp_dns2_x)" ]; then
 		nvram unset dhcp_dns2_x
-		_nv_dirty=1
+		nvram commit
 	fi
 	# 这些值，如果等1，则重设置为0
-	for _nv_k in dns_fwd_local dns_norebind dnssec_enable dnspriv_enable; do
-		if [ "$(nvram get "${_nv_k}")" = "1" ]; then
-			nvram set "${_nv_k}=0"
-			_nv_dirty=1
-		fi
-	done
-	[ "${_nv_dirty}" = "1" ] && nvram commit
+	if [ "$(nvram get dns_fwd_local)" == "1" ]; then
+		nvram set dns_fwd_local=0
+		nvram commit
+	fi
+	if [ "$(nvram get dns_norebind)" == "1" ]; then
+		nvram set dns_norebind=0
+		nvram commit
+	fi
+	if [ "$(nvram get dnssec_enable)" == "1" ]; then
+		nvram set dnssec_enable=0
+		nvram commit
+	fi
+	if [ "$(nvram get dnspriv_enable)" == "1" ]; then
+		nvram set dnspriv_enable=0
+		nvram commit
+	fi
 
-	case "${ss_basic_type}" in
-	0)
-		echo_date "ℹ️使用Xray-core运行ss协议节点..."
+	if [ "${ss_basic_type}" == "0" ];then
+		echo_date "ℹ️使用Xray-core运行ss协议节点"
 		SS_CONFIG_TEMP="/tmp/xray_tmp.json"
 		SS_CONFIG_FILE="/koolshare/ss/xray.json"
-		;;
-	3)
-		echo_date "ℹ️使用Xray-core运行vmess协议节点..."
+	fi
+
+	
+	if [ "${ss_basic_type}" == "3" ];then
+		echo_date "ℹ️使用Xray-core运行vmess协议节点"
+		VCORE_NAME=Xray
 		VMESS_CONFIG_TEMP="/tmp/xray_tmp.json"
 		VMESS_CONFIG_FILE="/koolshare/ss/xray.json"
-		;;
-	4)
+	fi
+
+	if [ "${ss_basic_type}" == "4" ];then
 		VLESS_CONFIG_TEMP="/tmp/xray_tmp.json"
 		VLESS_CONFIG_FILE="/koolshare/ss/xray.json"
-		;;
-	5)
-		echo_date "ℹ️使用Xray-core运行trojan协议节点..."
+	fi
+
+	# 11. set tcore (trojan core) name
+	if [ "${ss_basic_type}" == "5" ];then
+		echo_date "ℹ️使用Xray-core运行trojan协议节点"
 		TROJAN_CONFIG_TEMP="/tmp/xray_tmp.json"
 		TROJAN_CONFIG_FILE="/koolshare/ss/xray.json"
-		;;
-	8)
-		echo_date "ℹ️使用Xray-core运行hysteia2协议节点..."
+	fi
+
+	# 11. set hy2 core name
+	if [ "${ss_basic_type}" == "8" ];then
+		echo_date "ℹ️使用Xray-core运行hysteia2协议节点"
 		HY2_CONFIG_TEMP="/tmp/xray_tmp.json"
 		HY2_CONFIG_FILE="/koolshare/ss/xray.json"
-		;;
-	esac
+	fi
 
 	if ! proxy_core_supports_udp && [ "${ss_basic_mode}" == "3" ];then
 		echo_date "$(proxy_core_udp_unsupported_name)不支持udp代理，因此不支持游戏模式，自动切换为大陆白名单模式！"
@@ -941,6 +897,30 @@ prepare_system() {
 	echo "${curr_node_index}" >>/tmp/upload/fancyss_node_name.txt
 }
 
+get_lan_cidr() {
+	local netmask=$(nvram get lan_netmask)
+	local x=${netmask##*255.}
+	set -- 0^^^128^192^224^240^248^252^254^ $(((${#netmask} - ${#x}) * 2)) ${x%%.*}
+	x=${1%%$3*}
+	suffix=$(($2 + (${#x} / 4)))
+	#prefix=`nvram get lan_ipaddr | cut -d "." -f1,2,3`
+	echo $lan_ipaddr/$suffix
+}
+
+get_wan0_cidr() {
+	local netmask=$(nvram get wan0_netmask)
+	local x=${netmask##*255.}
+	set -- 0^^^128^192^224^240^248^252^254^ $(((${#netmask} - ${#x}) * 2)) ${x%%.*}
+	x=${1%%$3*}
+	suffix=$(($2 + (${#x} / 4)))
+	prefix=$(nvram get wan0_ipaddr)
+	if [ -n "$prefix" -a -n "$netmask" ]; then
+		echo $prefix/$suffix
+	else
+		echo ""
+	fi
+}
+
 __get_type_abbr_name() {
 	case "${ss_basic_type}" in
 	0)
@@ -973,6 +953,10 @@ __get_type_abbr_name() {
 	esac
 }
 
+get_tproxy_port4() {
+	echo "3333"
+}
+
 get_tproxy_port6() {
 	echo "3333"
 }
@@ -1001,10 +985,11 @@ proxy_core_udp_unsupported_name() {
 }
 
 normalize_server_resolv_mode() {
-	fss_dbus_set_if_diff "ss_basic_server_resolv_mode" "1"
-	[ -n "${ss_basic_server_resolv:-}" ] && { unset ss_basic_server_resolv; dbus remove ss_basic_server_resolv; }
-	[ -n "${ss_basic_server_resolv_user:-}" ] && { unset ss_basic_server_resolv_user; dbus remove ss_basic_server_resolv_user; }
-	[ -n "${ss_basic_lastru:-}" ] && { unset ss_basic_lastru; dbus remove ss_basic_lastru; }
+	ss_basic_server_resolv_mode="1"
+	dbus set ss_basic_server_resolv_mode="1"
+	dbus remove ss_basic_server_resolv
+	dbus remove ss_basic_server_resolv_user
+	dbus remove ss_basic_lastru
 }
 
 server_resolv_mode_is_dynamic() {
@@ -1014,10 +999,10 @@ server_resolv_mode_is_dynamic() {
 clear_current_node_server_ip() {
 	unset CURRENT_NODE_SERVER_RESOLVED_IP
 	unset CURRENT_NODE_SERVER_RESOLVED_HOST
-	[ -n "${ss_basic_server_ip:-}" ] && dbus remove ss_basic_server_ip
-	[ -n "${ss_basic_server_ip_host:-}" ] && dbus remove ss_basic_server_ip_host
 	unset ss_basic_server_ip
 	unset ss_basic_server_ip_host
+	dbus remove ss_basic_server_ip
+	dbus remove ss_basic_server_ip_host
 }
 
 record_current_node_server_ip() {
@@ -1119,18 +1104,13 @@ resolve_current_node_server_meta() {
 		;;
 	7)
 		json_text="$(printf '%s' "${ss_basic_tuic_json}" | base64_decode 2>/dev/null)"
-		local _tmeta="" pinned_ip=""
-		_tmeta="$(printf '%s' "${json_text}" | run jq -r '[((.server // .relay.server) // "" | tostring), (((.ip // .relay.ip) | select(type=="string" and length>0)) // "")] | join("|")' 2>/dev/null || true)"
-		IFS='|' read -r relay_server pinned_ip <<-EOF
-		${_tmeta}
-		EOF
+		relay_server="$(printf '%s' "${json_text}" | run jq -r '.relay.server // empty' 2>/dev/null)"
 		{
 			read -r host
 			read -r port
 		} <<-EOF
 		$(extract_tuic_server_host_port "${relay_server}")
 		EOF
-		[ -z "${pinned_ip}" ] || host="${pinned_ip}"
 		;;
 	8)
 		host="${ss_basic_hy2_server}"
@@ -1152,6 +1132,12 @@ resolve_current_node_server_meta() {
 	CURRENT_NODE_SERVER_IS_IP="$?"
 }
 
+current_node_server_is_domain_target() {
+	resolve_current_node_server_meta
+	[ -n "${CURRENT_NODE_SERVER_HOST}" ] || return 1
+	[ -n "$(is_domain "${CURRENT_NODE_SERVER_HOST}")" ]
+}
+
 refresh_node_direct_domain_file() {
 	fss_require_base_dns >/dev/null 2>&1 || true
 	fss_refresh_node_direct_cache
@@ -1170,16 +1156,13 @@ refresh_node_direct_domain_file() {
 }
 
 refresh_node_direct_dns() {
-	local airport_servers=""
-	# Refresh domain/policy targets first so smartdns_prepare_airport_servers sees the latest partition.
-	case "${ss_basic_enable}:${ss_basic_dns_plan}" in
-	1:1|1:2)
-		fss_require_base_dns || return 1
-		refresh_node_direct_domain_file || return 1
-		if [ "${ss_basic_dns_plan}" = "2" ] && [ "${AIRPORT_DNS_ACTIVE}" = "1" ]; then
-			fss_require_dns_smartdns || return 1
-			airport_servers=$(smartdns_prepare_airport_servers) || return 1
-		fi
+	refresh_node_direct_domain_file || return 1
+	[ "${ss_basic_enable}" = "1" ] || return 0
+	case "${ss_basic_dns_plan}" in
+	1|2)
+		;;
+	*)
+		return 0
 		;;
 	esac
 	stop_dns_process
@@ -1253,36 +1236,21 @@ rewrite_xray_like_outbound_server() {
 # ================================= ss stop ===============================
 
 restore_conf() {
-	local clean_base_rules="${1:-0}"
-	local keep_dnsmasq_for_restart="${2:-0}"
-	echo_date "删除fancyss相关的名单配置文件..."
-	if [ "${keep_dnsmasq_for_restart}" != "1" ]; then
-		rm -f /jffs/configs/dnsmasq.d/custom.conf
-		rm -f /jffs/scripts/dnsmasq.postconf
-		rm -f /jffs/scripts/dnsmasq-sdn.postconf
-		rm -f /tmp/custom.conf
-		rm -f /tmp/ss_node_domains.txt
-	fi
+	echo_date "删除fancyss相关的名单配置文件"
+	rm -f /jffs/configs/dnsmasq.d/custom.conf
 	rm -f /jffs/configs/dnsmasq.d/ss_host.conf
 	rm -f /jffs/configs/dnsmasq.d/ss_server.conf
 	rm -f /jffs/configs/dnsmasq.d/ss_domain.conf
+	rm -f /jffs/scripts/dnsmasq.postconf
+	rm -f /jffs/scripts/dnsmasq-sdn.postconf
+	rm -f /tmp/custom.conf
 	rm -f /tmp/ss_host.conf
+	rm -f /tmp/gfwlist.txt
+	rm -f /tmp/chnlist.txt
+	rm -f /tmp/ss_node_domains.txt
 	rm -f /tmp/black_list.txt
 	rm -f /tmp/white_list.txt
-	if [ "${clean_base_rules}" = "1" ]; then
-		rm -f /tmp/gfwlist.txt
-		rm -f /tmp/chnlist.txt
-		rm -f /tmp/block_list.txt
-		rm -f /tmp/rotlist.txt
-		rm -f /tmp/chnroute.txt
-		rm -f /tmp/chnroute6.txt
-		rm -f /tmp/.fss_base_rules.stamp
-		rm -f /tmp/.fss_dnsmasq_applied.sig
-		rm -f /tmp/.fss_airport_dns_runtime.stamp
-		rm -f /tmp/.fss_shunt_xray.stamp
-		rm -f /tmp/.fss_smartdns_noipset.stamp
-	fi
-	FSS_RUNTIME_BASE_RULES_READY="0"
+	rm -f /tmp/block_list.txt
 
 	if [ -z "${WEB_ACTION}" ]; then
 		if [ -n "${WAN_ACTION}" ]; then
@@ -1298,133 +1266,114 @@ restore_conf() {
 }
 
 kill_process() {
-	if [ -d /var/run/fancyss-shunt-hot ]; then
-		sh /koolshare/scripts/ss_shunt_hot_reload.sh clear || echo_date "清理动态出站辅助进程时遇到错误，继续关闭代理。"
-	fi
-	if type fss_shunt_stop_protocol_sidecars >/dev/null 2>&1; then
-		fss_shunt_stop_protocol_sidecars
+	local v2ray_process=$(pidof v2ray)
+	if [ -n "$v2ray_process" ]; then
+		echo_date "关闭V2Ray进程"
+		# 有时候killall杀不了v2ray进程，所以用不同方式杀两次
+		killall v2ray >/dev/null 2>&1
+		kill -9 "$v2ray_process" >/dev/null 2>&1
 	fi
 
-	# Single ps w snapshot instead of 14 separate pidof / ps|grep pipelines.
-	local ps_snap="" p_v2ray="" p_xray="" p_rssredir="" p_ssrlocal="" p_ssrshunt="" p_sstunnel=""
-	local p_chng="" p_sdns="" p_haveged="" p_socat="" p_ipt2socks="" p_naive="" p_tuic="" p_anytls="" p_obfs=""
-	ps_snap=$(ps w 2>/dev/null)
-	eval "$(printf '%s\n' "${ps_snap}" | awk '
-		/awk/ { next }
-		{ pid = $1 }
-		pid !~ /^[0-9]+$/ { next }
-		/(^|[ \/])v2ray([ \t]|$)/ { v2ray = v2ray " " pid }
-		/(^|[ \/])xray([ \t]|$)/ { xray = xray " " pid }
-		/(^|[ \/])rss-redir([ \t]|$)/ { rssredir = rssredir " " pid }
-		/(^|[ \/])rss-local([ \t]|$)/ && /(^|[ \t])23456([ \t]|$)/ { ssrlocal = ssrlocal " " pid }
-		/(^|[ \/])rss-local([ \t]|$)/ && index($0, "fss_shunt_sidecars") { ssrshunt = ssrshunt " " pid }
-		/(^|[ \/])ss-tunnel([ \t]|$)/ { sstunnel = sstunnel " " pid }
-		/(^|[ \/])chinadns-ng([ \t]|$)/ { chng = chng " " pid }
-		/(^|[ \/])smartdns([ \t]|$)/ { sdns = sdns " " pid }
-		index($0, "/koolshare/bin/haveged") { haveged = haveged " " pid }
-		/socat/ && /(2055|2056)/ { socat = socat " " pid }
-		/(^|[ \/])ipt2socks([ \t]|$)/ { ipt2socks = ipt2socks " " pid }
-		/(^|[ \/])naive([ \t]|$)/ { naive = naive " " pid }
-		/(^|[ \/])tuic-client([ \t]|$)/ { tuic = tuic " " pid }
-		/(^|[ \/])anytls-zig([ \t]|$)/ { anytls = anytls " " pid }
-		/(^|[ \/])obfs-local([ \t]|$)/ { obfs = obfs " " pid }
-		END {
-			printf "p_v2ray=\"%s\"; p_xray=\"%s\"; p_rssredir=\"%s\"; p_ssrlocal=\"%s\"; p_ssrshunt=\"%s\"; p_sstunnel=\"%s\"; p_chng=\"%s\"; p_sdns=\"%s\"; p_haveged=\"%s\"; p_socat=\"%s\"; p_ipt2socks=\"%s\"; p_naive=\"%s\"; p_tuic=\"%s\"; p_anytls=\"%s\"; p_obfs=\"%s\"\n",
-				v2ray, xray, rssredir, ssrlocal, ssrshunt, sstunnel, chng, sdns, haveged, socat, ipt2socks, naive, tuic, anytls, obfs
-		}
-	')"
-
-	if [ -n "${p_v2ray# }" ]; then
-		echo_date "关闭V2Ray进程..."
-		kill ${p_v2ray} >/dev/null 2>&1
-		kill -9 ${p_v2ray} >/dev/null 2>&1
-	fi
-	if [ -n "${p_xray# }" ]; then
-		echo_date "关闭xray进程..."
+	local xray_process=$(pidof xray)
+	if [ -n "$xray_process" ]; then
+		echo_date "关闭xray进程"
 		if [ -d "/koolshare/perp/xray" ];then
 			perpctl d xray >/dev/null 2>&1
 			rm -rf /koolshare/perp/xray >/dev/null 2>&1
 		fi
-		kill ${p_xray} >/dev/null 2>&1
-		kill -9 ${p_xray} >/dev/null 2>&1
+		killall xray >/dev/null 2>&1
+		kill -9 "$xray_process" >/dev/null 2>&1
 	fi
-	if [ -n "${p_rssredir# }" ]; then
-		echo_date "关闭ssr-redir进程..."
-		kill ${p_rssredir} >/dev/null 2>&1
+
+	local rssredir=$(pidof rss-redir)
+	if [ -n "$rssredir" ]; then
+		echo_date "关闭ssr-redir进程"
+		killall rss-redir >/dev/null 2>&1
 	fi
-	if [ -n "${p_ssrlocal# }" ]; then
-		echo_date "关闭ssr-local进程:23456端口..."
-		kill ${p_ssrlocal} >/dev/null 2>&1
+
+	local ssrlocal=$(ps | grep -w rss-local | grep -v "grep" | grep -w "23456" | awk '{print $1}')
+	if [ -n "$ssrlocal" ]; then
+		echo_date "关闭ssr-local进程:23456端口"
+		kill $ssrlocal >/dev/null 2>&1
 	fi
-	if [ -n "${p_ssrshunt# }" ]; then
-		echo_date "关闭rss-local分流旁路进程..."
-		kill ${p_ssrshunt} >/dev/null 2>&1
+
+	local sstunnel=$(pidof ss-tunnel)
+	if [ -n "$sstunnel" ]; then
+		echo_date "关闭进程"
+		killall ss-tunnel >/dev/null 2>&1
 	fi
-	if [ -n "${p_sstunnel# }" ]; then
-		echo_date "关闭进程..."
-		kill ${p_sstunnel} >/dev/null 2>&1
-	fi
-	if [ -n "${p_chng# }" ]; then
-		echo_date "关闭chinadns-ng进程..."
+
+	local CHNG_PID=$(pidof chinadns-ng)
+	if [ -n "${CHNG_PID}" ];then
+		echo_date "关闭chinadns-ng进程"
 		if [ -d "/koolshare/perp/chinadns-ng" ];then
 			perpctl d chinadns-ng >/dev/null 2>&1
 			rm -rf /koolshare/perp/chinadns-ng >/dev/null 2>&1
 		fi
-		kill ${p_chng} >/dev/null 2>&1
-		kill -9 ${p_chng} >/dev/null 2>&1
+		killall chinadns-ng >/dev/null 2>&1
+		kill -9 ${CHNG_PID} >/dev/null 2>&1
 	fi
-	if [ -n "${p_sdns# }" ]; then
-		echo_date "关闭smartdns进程..."
-		kill ${p_sdns} >/dev/null 2>&1
+
+	local smartdns_process=$(pidof smartdns)
+	if [ -n "$smartdns_process" ]; then
+		echo_date "关闭smartdns进程"
+		killall smartdns >/dev/null 2>&1
 	fi
-	if [ -n "${p_haveged# }" ]; then
-		echo_date "关闭haveged进程..."
-		kill -9 ${p_haveged} >/dev/null 2>&1
+
+	# only close haveged form fancyss, not haveged from system
+	local haveged_pid=$(ps |grep "/koolshare/bin/haveged"|grep -v grep|awk '{print $1}')
+	if [ -n "${haveged_pid}" ]; then
+		echo_date "关闭haveged进程"
+		killall -9 ${haveged_pid} >/dev/null 2>&1
 	fi
-	if [ -n "${p_socat# }" ]; then
-		echo_date "关闭socat进程..."
-		kill -9 ${p_socat} >/dev/null 2>&1
+
+	local SOCAT_PID=$(ps | grep -E "socat" | grep -E "2055|2056" | awk '{print $1}')
+	if [ -n "${SOCAT_PID}" ];then
+		echo_date "关闭socat进程"
+		kill -9 ${SOCAT_PID}
 	fi
-	if [ -n "${p_ipt2socks# }" ]; then
-		echo_date "关闭ipt2socks进程..."
-		kill ${p_ipt2socks} >/dev/null 2>&1
+
+	local IPT2SOCKS_PID=$(ps | grep "ipt2socks" | grep -v grep | awk '{print $1}')
+	if [ -n "${IPT2SOCKS_PID}" ];then
+		echo_date "关闭ipt2socks进程"
+		killall ipt2socks
+	fi	
+
+	local NAIVE_PID=$(ps | grep "naive" | grep -v grep | awk '{print $1}')
+	if [ -n "${NAIVE_PID}" ];then
+		echo_date "关闭naive进程"
+		killall naive
 	fi
-	if [ -n "${p_naive# }" ]; then
-		echo_date "关闭naive进程..."
-		kill ${p_naive} >/dev/null 2>&1
+
+	local TUIC_PID=$(ps | grep "tuic-client" | grep -v grep | awk '{print $1}')
+	if [ -n "${TUIC_PID}" ];then
+		echo_date "关闭tuic-client进程"
+		killall tuic-client
 	fi
-	if [ -n "${p_tuic# }" ]; then
-		echo_date "关闭tuic-client进程..."
-		kill ${p_tuic} >/dev/null 2>&1
+
+	local ANYTLS_PID=$(ps | grep "anytls-zig" | grep -v grep | awk '{print $1}')
+	if [ -n "${ANYTLS_PID}" ];then
+		echo_date "关闭anytls-zig进程"
+		killall anytls-zig anytls-zig.bak 2>/dev/null
 	fi
-	if [ -n "${p_anytls# }" ]; then
-		echo_date "关闭anytls-zig进程..."
-		kill ${p_anytls} >/dev/null 2>&1
-	fi
-	if [ -n "${p_obfs# }" ]; then
-		echo_date "关闭obfs-local进程..."
-		kill ${p_obfs} >/dev/null 2>&1
+
+	local OBFSLOCAL_PID=$(ps | grep "obfs-local" | grep -v grep | awk '{print $1}')
+	if [ -n "${OBFSLOCAL_PID}" ];then
+		echo_date "关闭obfs-local进程"
+		killall obfs-local
 	fi
 	rm -f /koolshare/ss/start-obfs.sh >/dev/null 2>&1
 	
 	# close tcp_fastopen
-	fss_set_tfo 0
-}
-
-fss_runtime_uses_xray_client() {
-	[ "${ss_basic_mode}" = "7" ] && return 0
-	case "${ss_basic_type}" in
-	0|3|4|5|8|10) return 0 ;;
-	esac
-	return 1
+	if [ "${LINUX_VER}" != "26" ]; then
+		echo 1 >/proc/sys/net/ipv4/tcp_fastopen
+	fi
 }
 
 shunt_hot_restart_eligible() {
 	[ "${ss_basic_status}" = "1" ] || return 1
-	if [ "${ss_basic_mode}" != "7" ]; then
-		fss_base_load_current_node_env >/dev/null 2>&1 || true
-	fi
-	fss_runtime_uses_xray_client || return 1
+	[ "${ss_basic_mode}" = "7" ] || return 1
+	[ "${ss_basic_shunt_hot_reload}" = "1" ] || return 1
 	[ -x "/koolshare/scripts/ss_shunt_hot_reload.sh" ] || return 1
 	[ -s "/koolshare/ss/xray.json" ] || return 1
 	pidof xray >/dev/null 2>&1 || return 1
@@ -1440,17 +1389,27 @@ shunt_configs_equivalent() {
 
 	[ -s "${old_file}" ] || return 1
 	[ -s "${new_file}" ] || return 1
-	cmp -s "${old_file}" "${new_file}" && return 0
 	if type fss_pick_jq_bin >/dev/null 2>&1; then
 		jq_bin="$(fss_pick_jq_bin 2>/dev/null)"
 	fi
 	[ -n "${jq_bin}" ] || jq_bin="$(command -v jq 2>/dev/null)"
 	if [ -n "${jq_bin}" ]; then
-		"${jq_bin}" -en --slurpfile a "${old_file}" --slurpfile b "${new_file}" \
-			'($a[0] | if (.outbounds | type) == "array" then .outbounds |= sort_by(.tag // "") else . end) == ($b[0] | if (.outbounds | type) == "array" then .outbounds |= sort_by(.tag // "") else . end)' >/dev/null 2>&1
-		return $?
+		old_norm="${old_file}.norm.$$"
+		new_norm="${new_file}.norm.$$"
+		"${jq_bin}" -S . "${old_file}" > "${old_norm}" 2>/dev/null || {
+			rm -f "${old_norm}" "${new_norm}" >/dev/null 2>&1
+			return 1
+		}
+		"${jq_bin}" -S . "${new_file}" > "${new_norm}" 2>/dev/null || {
+			rm -f "${old_norm}" "${new_norm}" >/dev/null 2>&1
+			return 1
+		}
+		cmp -s "${old_norm}" "${new_norm}"
+		local ret=$?
+		rm -f "${old_norm}" "${new_norm}" >/dev/null 2>&1
+		return "${ret}"
 	fi
-	return 1
+	cmp -s "${old_file}" "${new_file}"
 }
 # ================================= ss start ==============================
 
@@ -1538,10 +1497,8 @@ get_proxy_server_ip(){
 	fi
 
 	if [ -n "${CURRENT_NODE_SERVER_RESOLVED_IP}" ]; then
-		local _ip_rc=2
 		__valid_ip46 "${CURRENT_NODE_SERVER_RESOLVED_IP}"
-		_ip_rc=$?
-		if [ "${_ip_rc}" = "0" ]; then
+		if [ "$?" == "0" ]; then
 			# ipv4
 			ipset test chnroute ${CURRENT_NODE_SERVER_RESOLVED_IP} >/dev/null 2>&1
 			if [ "$?" != "0" ]; then
@@ -1553,7 +1510,7 @@ get_proxy_server_ip(){
 				ss_real_server_ip=""
 				echo_date "检测到代理服务器的ip地址为：${CURRENT_NODE_SERVER_RESOLVED_IP}，是国内IP，可能是国内中转节点！"
 			fi
-		elif [ "${_ip_rc}" = "1" ]; then
+		elif [ "$?" == "1" ]; then
 			# ipv6
 			ipset test chnroute6 ${CURRENT_NODE_SERVER_RESOLVED_IP} >/dev/null 2>&1
 			if [ "$?" != "0" ]; then
@@ -1582,7 +1539,23 @@ start_ssr_local() {
 
 	echo_date "开启ssr-local，提供socks5代理端口：23456"
 	run_bg rss-local -b 127.0.0.1 -l 23456 -c ${CONFIG_FILE} -u -f /var/run/ssrlocal.pid
-	fss_wait_service --bin rss-local --port 23456 --proto tcp --pidfile /var/run/ssrlocal.pid --verbose
+	detect_running_status rss-local "/var/run/ssrlocal.pid"
+}
+
+dbus_dset(){
+	# set key when value exist, delete when empty
+	if [ -n "$2" ];then
+		dbus set $1=$2
+	else
+		dbus remove $1
+	fi
+}
+
+dbus_eset(){
+	# set key when value exist
+	if [ -n "$2" ];then
+		dbus set $1=$2
+	fi
 }
 
 start_dns_x(){
@@ -1649,7 +1622,6 @@ start_dns_x(){
 			fi
 		fi
 	
-		fss_require_dns_chinadns || return 1
 		start_chinadns_ng
 	elif [ "${dns_plan_runtime}" == "2" ];then
 		# DNS分流模式和iptables分流需要匹配，不然效果不好，这里需要检测用户当前代理模式和当前DNS模式
@@ -1669,289 +1641,1145 @@ start_dns_x(){
 			fi
 		fi
 	
-		fss_require_dns_smartdns || return 1
 		echo_date "start smartdns"
 		start_smartdns ${ss_basic_smrt}
 	fi
 }
 
-FSS_DNS_SMARTDNS_LOADED="0"
-FSS_DNS_CHINADNS_LOADED="0"
-FSS_IPTABLES_LOADED="0"
-
-fss_require_dns_smartdns() {
-	[ "${FSS_DNS_SMARTDNS_LOADED}" = "1" ] && return 0
-	. /koolshare/scripts/ss_dns_smartdns.sh || return 1
-	FSS_DNS_SMARTDNS_LOADED="1"
+smartdns_format_addr() {
+	local addr="$1"
+	local port="$2"
+	if [ -z "${port}" ] || [ "${port}" = "53" ];then
+		echo "${addr}"
+		return
+	fi
+	case "${addr}" in
+	*:* )
+		echo "[${addr}]:${port}"
+		;;
+	*)
+		echo "${addr}:${port}"
+		;;
+	esac
 }
 
-fss_require_dns_chinadns() {
-	[ "${FSS_DNS_CHINADNS_LOADED}" = "1" ] && return 0
-	. /koolshare/scripts/ss_dns_chinadns.sh || return 1
-	FSS_DNS_CHINADNS_LOADED="1"
+smartdns_server_flags() {
+	local mode="$1"
+	local scope="$2"
+	case "${mode}_${scope}" in
+	1_chn_group)
+		echo "-group chn -blacklist-ip"
+		;;
+	1_gfw_group)
+		echo "-group gfw -exclude-default-group"
+		;;
+	2_chn_group)
+		echo "-group chn -blacklist-ip -exclude-default-group"
+		;;
+	2_gfw_group)
+		echo "-group gfw"
+		;;
+	3_chn_group)
+		echo "-group chn -blacklist-ip -exclude-default-group"
+		;;
+	3_gfw_group)
+		echo "-group gfw -blacklist-ip -exclude-default-group"
+		;;
+	3_chn_default)
+		echo "-whitelist-ip -blacklist-ip"
+		;;
+	3_gfw_default)
+		echo "-blacklist-ip"
+		;;
+	esac
 }
 
-fss_require_iptables() {
-	[ "${FSS_IPTABLES_LOADED}" = "1" ] && return 0
-	. /koolshare/scripts/ss_iptables.sh || return 1
-	FSS_IPTABLES_LOADED="1"
-}
-
-generate_runtime_hosts_file() {
-	local outfile="${1:-/tmp/etc/fss_hosts}"
-	local tmpfile="${outfile}.$$"
-	local seen_files="" f="" real_f="" dnsmasq_conf="" fsize=0
-
-	[ -r /etc/dnsmasq.conf ] && dnsmasq_conf="/etc/dnsmasq.conf"
-	[ -z "${dnsmasq_conf}" ] && [ -r /tmp/etc/dnsmasq.conf ] && dnsmasq_conf="/tmp/etc/dnsmasq.conf"
-
-	{
-		# 1. Primary Asus/Merlin hosts files (/etc -> /tmp/etc on Asuswrt)
-		for f in /etc/hosts /tmp/etc/hosts /etc/hosts.dnsmasq /tmp/etc/hosts.dnsmasq; do
-			[ -r "${f}" ] && [ -s "${f}" ] || continue
-			real_f="$(readlink -f "${f}" 2>/dev/null || echo "${f}")"
-			[ -n "${real_f}" ] || real_f="${f}"
-			case "${seen_files}" in
-			*"|${real_f}|"*) continue ;;
-			esac
-			seen_files="${seen_files}|${real_f}|"
-			cat "${f}" 2>/dev/null
-			echo ""
-		done
-
-		# 2. Extra addn-hosts files declared in /etc/dnsmasq.conf (skip oversized adblock lists > 256KB)
-		if [ -n "${dnsmasq_conf}" ]; then
-			while IFS= read -r f; do
-				[ -n "${f}" ] && [ -r "${f}" ] && [ -s "${f}" ] || continue
-				real_f="$(readlink -f "${f}" 2>/dev/null || echo "${f}")"
-				[ -n "${real_f}" ] || real_f="${f}"
-				case "${seen_files}" in
-				*"|${real_f}|"*) continue ;;
-				esac
-				fsize="$(wc -c < "${real_f}" 2>/dev/null | awk '{print $1}')"
-				[ -n "${fsize}" ] && [ "${fsize}" -gt 262144 ] 2>/dev/null && continue
-				seen_files="${seen_files}|${real_f}|"
-				cat "${real_f}" 2>/dev/null
-				echo ""
-			done <<-EOF
-$(tr -d '\r' < "${dnsmasq_conf}" 2>/dev/null | awk -F '=' '/^[ \t]*addn-hosts=/ { sub(/[ \t]*#.*$/, "", $2); sub(/^[ \t]+/, "", $2); sub(/[ \t]+$/, "", $2); if ($2 != "") print $2 }')
-			EOF
-
-			# 3. Single-IP address=/domain[/domain2...]/ip entries in /etc/dnsmasq.conf (e.g. findasus.local)
-			tr -d '\r' < "${dnsmasq_conf}" 2>/dev/null | awk '
-				/^[ \t]*address=\// {
-					line = $0
-					sub(/^[ \t]*address=\//, "", line)
-					sub(/[ \t]*#.*$/, "", line)
-					n = split(line, parts, "/")
-					if (n < 2) next
-					ip = parts[n]
-					gsub(/^[ \t]+|[ \t]+$/, "", ip)
-					if (ip == "" || ip == "#" || ip == "0.0.0.0" || ip == "::") next
-					if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || (index(ip, ":") > 0 && ip ~ /^[0-9a-fA-F:]+$/)) {
-						for (i = 1; i < n; i++) {
-							dom = parts[i]
-							gsub(/^[ \t]+|[ \t]+$/, "", dom)
-							sub(/^\.+/, "", dom)
-							sub(/\.+$/, "", dom)
-							if (dom != "") print ip, dom
-						}
-					}
-				}
-			'
-		fi
-	} | tr -d '\r' | awk '
-		{
-			sub(/#.*$/, "")
-			if (NF < 2) next
-			ip = $1
-			if (!(ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || (index(ip, ":") > 0 && ip ~ /^[0-9a-fA-F:]+$/))) next
-			if (ip == "0.0.0.0" || ip == "::") next
-			out = ""
-			for (i = 2; i <= NF; i++) {
-				h = $i
-				sub(/\.+$/, "", h)
-				if (h == "") continue
-				key = ip " " tolower(h)
-				if (!(key in seen)) {
-					seen[key] = 1
-					out = (out == "" ? h : out " " h)
-				}
-			}
-			if (out != "") print ip, out
-		}
-	' > "${tmpfile}"
-	mv -f "${tmpfile}" "${outfile}" 2>/dev/null || rm -f "${tmpfile}"
-}
-
-dns_stop_daemon_graceful() {
-	local _ds_bin="$1" _ds_port="$2" _ds_i=0
-	if [ "${_ds_bin}" = "chinadns-ng" ] && [ -d "/koolshare/perp/chinadns-ng" ]; then
-		perpctl d chinadns-ng >/dev/null 2>&1 || true
-		rm -rf /koolshare/perp/chinadns-ng >/dev/null 2>&1 || true
+smartdns_append_server_line() {
+	local outfile="$1"
+	local proto="$2"
+	local addr="$3"
+	local port="$4"
+	local host="$5"
+	local host_ip="$6"
+	local flags="$7"
+	local use_proxy="$8"
+	local line=""
+	local extras="${flags}"
+	if [ "${use_proxy}" = "1" ];then
+		extras="${extras} -proxy fancy_proxy"
 	fi
-	fss_stop_proc_graceful "${_ds_bin}" 3500 3000
-	if [ -n "${_ds_port}" ] && type fss_named_listener >/dev/null 2>&1; then
-		_ds_i=0
-		while fss_named_listener udp "${_ds_port}" "${_ds_bin}" >/dev/null 2>&1 && [ "${_ds_i}" -lt 20 ]; do
-			usleep 50000 2>/dev/null || sleep 1
-			_ds_i=$((_ds_i + 1))
-		done
-	fi
-}
-
-dns_launch_daemon() {
-	local _dl_bin="$1" _dl_conf="$2"
-	if [ "${_dl_bin}" = "smartdns" ]; then
-		run_bg smartdns -c "${_dl_conf}"
-		# smartdns daemonizes by default; parent exits after forking the worker.
-		FSS_WAIT_PID=""
-	else
-		env -i PATH=${PATH} chinadns-ng -C "${_dl_conf}" </dev/null >/dev/null 2>&1 &
-		FSS_WAIT_PID=$!
-	fi
-}
-
-dns_wait_daemon_ready() {
-	local _dw_bin="$1" _dw_port="$2" _dw_pid="${FSS_WAIT_PID:-}"
-	FSS_WAIT_PID=""
-	set -- wait --bin "${_dw_bin}" --port "${_dw_port}" --proto udp --timeout-ms 7500
-	[ -n "${_dw_pid}" ] && set -- "$@" --pid "${_dw_pid}"
-	/koolshare/bin/proc-tool "$@" >/dev/null 2>&1
-}
-
-# Same-plan DNS hot-reload for chinadns-ng (plan=1) or smartdns (plan=2).
-# Stages and validates new configuration before stopping the live daemon;
-# on startup failure, automatically restores the previous config and restarts it.
-# Return codes match apply_planned_scopes: 0=ok, 1=failed+restored, 2=rollback-failed.
-reload_dns_runtime() {
-	set_default "ss_basic_dns_plan" "1"
-	set_default "ss_basic_dns_serverx" "0"
-	local _rdns_plan="${ss_basic_dns_plan}"
-	local _rdns_mode="$(get_runtime_proxy_mode)"
-	local _rdns_bin="chinadns-ng" _rdns_conf="/tmp/chinadns_ng.conf" _rdns_port="7913"
-	local _rdns_next="" _rdns_bak="" _rdns_airport="" _rdns_dm_pids=""
-	if [ "${_rdns_plan}" = "2" ]; then
-		_rdns_bin="smartdns"
-		_rdns_conf="/tmp/smartdns_fancyss.conf"
-	fi
-	[ "${ss_basic_dns_serverx}" = "1" ] && _rdns_port="53"
-	_rdns_next="${_rdns_conf}.hotnext.$$"
-	_rdns_bak="${_rdns_conf}.hotbak.$$"
-
-	fss_wan_refresh
-	fss_require_base_dns || return 1
-	fss_airport_dns_override_load >/dev/null 2>&1 || true
-	ensure_runtime_base_rules || return 1
-	if [ -z "${INTERNET6:-}" ]; then
-		INTERNET6="$(dbus get ss_basic_internet6_flag 2>/dev/null)"
-		[ -n "${INTERNET6}" ] || check_internet6_pre >/dev/null 2>&1 || true
-	fi
-	sync_dns_ipv6_policy
-
-	# Keep DNS routing mode aligned with active proxy mode (same rule as start_dns_x).
-	if [ "${_rdns_plan}" = "1" ]; then
-		set_default "ss_basic_chng" "3"
-		if [ "${_rdns_mode}" = "1" ] && [ "${ss_basic_chng}" = "2" ]; then
-			echo_date "⚠️警告：当前代理模式GFW黑名单与当前DNS模式：[国外优先]不匹配！"
-			echo_date "🔁自动将当前DNS模式改为：[国内优先]！"
-			ss_basic_chng="1"
-			dbus set ss_basic_chng="1"
-		elif [ "${_rdns_mode}" = "2" -o "${_rdns_mode}" = "3" ] && [ "${ss_basic_chng}" = "1" ]; then
-			echo_date "⚠️警告：当前代理模式与当前DNS模式：[国内优先]不匹配！"
-			echo_date "🔁自动将当前DNS模式改为：[国外优先]！"
-			ss_basic_chng="2"
-			dbus set ss_basic_chng="2"
-		fi
-	elif [ "${_rdns_plan}" = "2" ]; then
-		set_default "ss_basic_smrt" "3"
-		if [ "${_rdns_mode}" = "1" ] && [ "${ss_basic_smrt}" = "2" ]; then
-			echo_date "⚠️警告：当前代理模式GFW黑名单与当前DNS模式：[国外优先]不匹配！"
-			echo_date "🔁自动将当前DNS模式改为：[国内优先]！"
-			ss_basic_smrt="1"
-			dbus set ss_basic_smrt="1"
-		elif [ "${_rdns_mode}" = "2" -o "${_rdns_mode}" = "3" ] && [ "${ss_basic_smrt}" = "1" ]; then
-			echo_date "⚠️警告：当前代理模式与当前DNS模式：[国内优先]不匹配！"
-			echo_date "🔁自动将当前DNS模式改为：[国外优先]！"
-			ss_basic_smrt="2"
-			dbus set ss_basic_smrt="2"
-		fi
-	else
-		return 1
-	fi
-
-	# Stage new configuration while the existing resolver is still serving.
-	if [ -r "${_rdns_conf}" ]; then
-		cp -f "${_rdns_conf}" "${_rdns_bak}" 2>/dev/null || return 1
-	fi
-	if [ "${_rdns_plan}" = "2" ]; then
-		fss_require_dns_smartdns || return 1
-		if [ "${AIRPORT_DNS_ACTIVE}" = "1" ]; then
-			_rdns_airport="$(smartdns_prepare_airport_servers)" || {
-				rm -f "${_rdns_next}" "${_rdns_bak}"
-				echo_date "⚠️ 专属 DNS 引导失败，已保留原 smartdns 运行。"
-				return 1
-			}
-		fi
-		smartdns_load_cache_cfg "${ss_basic_smrt}"
-		if ! smartdns_generate_runtime_conf "${_rdns_next}" "${ss_basic_smrt}" "${_rdns_airport}" || [ ! -s "${_rdns_next}" ]; then
-			rm -f "${_rdns_next}" "${_rdns_bak}"
-			echo_date "⚠️ 生成 smartdns 配置失败，已保留原 smartdns 运行。"
-			return 1
-		fi
-	else
-		fss_require_dns_chinadns || return 1
-		if ! chinadns_generate_runtime_conf "${_rdns_next}" || [ ! -s "${_rdns_next}" ]; then
-			rm -f "${_rdns_next}" "${_rdns_bak}"
-			echo_date "⚠️ 生成 chinadns-ng 配置失败，已保留原 chinadns-ng 运行。"
-			return 1
-		fi
-	fi
-
-	# Stop old resolver gracefully, swap config, clear stale DNS caches & dynamic gfwlist ipsets.
-	dns_stop_daemon_graceful "${_rdns_bin}" "${_rdns_port}"
-	if ! mv -f "${_rdns_next}" "${_rdns_conf}"; then
-		rm -f "${_rdns_next}"
-		if [ -s "${_rdns_bak}" ]; then
-			mv -f "${_rdns_bak}" "${_rdns_conf}" 2>/dev/null || true
-			dns_launch_daemon "${_rdns_bin}" "${_rdns_conf}"
-			dns_wait_daemon_ready "${_rdns_bin}" "${_rdns_port}" && return 1 || return 2
-		fi
-		return 2
-	fi
-
-	if [ "${_rdns_plan}" = "2" ]; then
-		rm -f /tmp/smartdns_[0-9]*.cache /tmp/smartdns_audit.txt /tmp/smartdns_snapshot.cache /tmp/smartdns_log.txt >/dev/null 2>&1 || true
-	else
-		rm -f /tmp/chinadns_cache.db /tmp/chinadns@cache.db /tmp/chinadns_verdict_cache.db /tmp/chinadns@verdict-cache.db /tmp/chinadns_log.txt >/dev/null 2>&1 || true
-	fi
-	ipset flush gfwlist >/dev/null 2>&1 || true
-	ipset flush gfwlist6 >/dev/null 2>&1 || true
-
-	dns_launch_daemon "${_rdns_bin}" "${_rdns_conf}"
-	if dns_wait_daemon_ready "${_rdns_bin}" "${_rdns_port}"; then
-		rm -f "${_rdns_bak}"
-		if [ "${_rdns_port}" != "53" ]; then
-			_rdns_dm_pids=$(pidof dnsmasq 2>/dev/null || true)
-			[ -z "${_rdns_dm_pids}" ] || kill -HUP ${_rdns_dm_pids} >/dev/null 2>&1 || true
-		fi
-		echo_date "✅ 局部应用：${_rdns_bin} 热重载完成（UDP:${_rdns_port}，代理主进程未重启）。"
+	case "${proto}" in
+	udp)
+		line="server $(smartdns_format_addr "${addr}" "${port}")"
+		;;
+	tcp)
+		line="server-tcp $(smartdns_format_addr "${addr}" "${port}")"
+		;;
+	dot)
+		line="server-tls ${host}"
+		;;
+	*)
 		return 0
-	fi
-
-	# Rollback: restore previous config and restart the original resolver.
-	echo_date "⚠️ 局部应用：新 ${_rdns_bin} 配置启动失败，正在自动回滚至原运行配置..."
-	dns_stop_daemon_graceful "${_rdns_bin}" "${_rdns_port}"
-	if [ -s "${_rdns_bak}" ] && mv -f "${_rdns_bak}" "${_rdns_conf}"; then
-		dns_launch_daemon "${_rdns_bin}" "${_rdns_conf}"
-		if dns_wait_daemon_ready "${_rdns_bin}" "${_rdns_port}"; then
-			echo_date "✅ 已自动回滚并恢复原 ${_rdns_bin} 运行配置。"
-			return 1
+		;;
+	esac
+	[ -n "${extras}" ] && line="${line} ${extras}"
+	if [ "${proto}" = "dot" ];then
+		line="${line} -host-ip ${host_ip}"
+		if [ -n "${port}" ] && [ "${port}" != "853" ];then
+			line="${line} -port ${port}"
 		fi
 	fi
-	rm -f "${_rdns_bak}"
-	echo_date "❌ 自动回滚恢复 ${_rdns_bin} 失败，请重启插件！"
-	return 2
+	echo "${line}" >> "${outfile}"
+}
+
+smartdns_append_group_servers() {
+	local outfile="$1"
+	local mode="$2"
+	local group="$3"
+	local scope="$4"
+	local relay_idx=0
+	local append_count=0
+	local skip_udp_count=0
+	local flags="$(smartdns_server_flags "${mode}" "${scope}")"
+	local use_proxy="0"
+	local sep="$(printf '\037')"
+	[ "${group}" = "gfw" ] && use_proxy="1"
+	while IFS="${sep}" read -r id proto provider description kind slot addr port host host_ip isp net
+	do
+		if [ "${group}" = "gfw" ] && ! proxy_core_supports_udp && [ "${proto}" = "udp" ];then
+			skip_udp_count=$((skip_udp_count + 1))
+			continue
+		fi
+		local target_addr="${addr}"
+		local target_port="${port}"
+		local target_proxy="${use_proxy}"
+		if [ "${group}" = "gfw" ] && [ "${proto}" = "udp" ];then
+			relay_idx=$((relay_idx + 1))
+			target_addr="127.0.0.1"
+			target_port=$((SMARTDNS_RELAY_PORT_BASE + relay_idx - 1))
+			target_proxy="0"
+		fi
+		smartdns_append_server_line "${outfile}" "${proto}" "${target_addr}" "${target_port}" "${host}" "${host_ip}" "${flags}" "${target_proxy}"
+		append_count=$((append_count + 1))
+	done <<-EOF
+$(smartdns_group_items_tsv "${group}")
+EOF
+	if [ "${group}" = "gfw" ] && ! proxy_core_supports_udp;then
+		if [ "${skip_udp_count}" -gt 0 ];then
+			echo_date "⚠️smartdns ${scope}：已跳过 ${skip_udp_count} 个 gfw 组 UDP DNS。"
+		fi
+		if [ "${append_count}" -eq 0 ];then
+			smartdns_append_server_line "${outfile}" "tcp" "8.8.8.8" "53" "" "" "${flags}" "${use_proxy}"
+			echo_date "⚠️smartdns ${scope}：gfw 组没有可用 TCP/DoT DNS，已使用 tcp://8.8.8.8 兜底。"
+		fi
+	fi
+}
+
+smartdns_append_node_direct_servers() {
+	local outfile="$1"
+	local sep="$(printf '\037')"
+	while IFS="${sep}" read -r id proto provider description kind slot addr port host host_ip isp net
+	do
+		smartdns_append_server_line "${outfile}" "${proto}" "${addr}" "${port}" "${host}" "${host_ip}" "-group node_direct -exclude-default-group" "0"
+	done <<-EOF
+$(smartdns_group_items_tsv chn)
+EOF
+}
+
+smartdns_airport_group_name() {
+	local airport_identity="$1"
+	[ -n "${airport_identity}" ] || return 1
+	printf 'airport_%s\n' "${airport_identity}"
+}
+
+smartdns_airport_dns_group_name() {
+	local airport_identity="$1"
+	[ -n "${airport_identity}" ] || return 1
+	printf 'airport_dns_%s\n' "${airport_identity}"
+}
+
+smartdns_append_airport_node_servers_by_identity() {
+	local outfile="$1"
+	local airport_identity="$2"
+	local sep="$(printf '\037')"
+	local proto raw addr port host host_ip
+	local group_name=""
+	[ -n "${airport_identity}" ] || return 0
+	group_name="$(smartdns_airport_group_name "${airport_identity}" 2>/dev/null)" || return 0
+	fss_airport_runtime_iter_dns_items_tsv_by_identity "${airport_identity}" 2>/dev/null | while IFS="${sep}" read -r proto raw addr port host host_ip
+	do
+		[ -n "${proto}" ] || continue
+		case "${proto}" in
+		udp)
+			[ -n "${addr}" ] || continue
+			[ -n "${port}" ] || port="53"
+			echo "server $(smartdns_format_addr "${addr}" "${port}") -group ${group_name} -exclude-default-group" >> "${outfile}"
+			;;
+		tcp)
+			[ -n "${addr}" ] || continue
+			[ -n "${port}" ] || port="53"
+			echo "server-tcp $(smartdns_format_addr "${addr}" "${port}") -group ${group_name} -exclude-default-group" >> "${outfile}"
+			;;
+		tls)
+			[ -n "${raw}" ] || continue
+			echo "server-tls ${raw#tls://} -group ${group_name} -exclude-default-group" >> "${outfile}"
+			;;
+		https)
+			[ -n "${raw}" ] || continue
+			echo "server-https ${raw} -group ${group_name} -exclude-default-group" >> "${outfile}"
+			;;
+		quic)
+			[ -n "${raw}" ] || continue
+			echo "server-quic ${raw} -group ${group_name} -exclude-default-group" >> "${outfile}"
+			;;
+		esac
+	done
+}
+
+smartdns_append_ipv6_policy() {
+	local outfile="$1"
+	local mode="$2"
+	local has_node_direct="0"
+	local airport_identity=""
+	local airport_dns_group=""
+	local airport_dns_file=""
+	[ -s /tmp/ss_node_domains.txt ] && has_node_direct="1"
+	smartdns_append_airport_dns_ipv6_lines() {
+		while IFS="$(printf '\037')" read -r airport_identity _airport_label _airport_plan
+		do
+			[ -n "${airport_identity}" ] || continue
+			airport_dns_group="$(smartdns_airport_dns_group_name "${airport_identity}" 2>/dev/null)" || continue
+			airport_dns_file="$(fss_airport_special_runtime_dns_file "${airport_identity}" 2>/dev/null)" || continue
+			[ -s "${airport_dns_file}" ] && echo "address /domain-set:${airport_dns_group}/-6" >> "${outfile}"
+		done <<-EOF
+$(fss_airport_special_iter_active_tsv 2>/dev/null)
+		EOF
+	}
+	if [ "${ss_basic_proxy_ipv6}" = "1" ];then
+		cat >> "${outfile}" <<-'EOF'
+force-AAAA-SOA no
+EOF
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
+		return
+	fi
+	case "${mode}" in
+	1)
+		cat >> "${outfile}" <<-'EOF'
+force-AAAA-SOA no
+address /domain-set:gfwlist/#6
+address /domain-set:black_list/#6
+address /domain-set:rotlist/#6
+EOF
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
+		;;
+	2|3)
+		cat >> "${outfile}" <<-'EOF'
+force-AAAA-SOA yes
+address /domain-set:chnlist/-6
+address /domain-set:white_list/-6
+EOF
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
+		;;
+	5)
+		cat >> "${outfile}" <<-'EOF'
+force-AAAA-SOA yes
+address /domain-set:white_list/-6
+EOF
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
+		;;
+	*)
+		cat >> "${outfile}" <<-'EOF'
+force-AAAA-SOA no
+EOF
+		if [ "${has_node_direct}" = "1" ];then
+			echo "address /domain-set:node_direct/-6" >> "${outfile}"
+		fi
+		smartdns_append_airport_dns_ipv6_lines
+		;;
+	esac
+}
+
+smartdns_generate_runtime_conf() {
+	local outfile="$1"
+	local mode="$2"
+	local listen_port="7913"
+	local airport_identity=""
+	local airport_label=""
+	local airport_plan=""
+	local airport_group=""
+	local airport_dns_group=""
+	local airport_domain_file=""
+	local airport_dns_file=""
+	[ "${ss_basic_dns_serverx}" = "1" ] && listen_port="53"
+	: > "${outfile}"
+	[ "${mode}" = "3" ] && generate_smartdns_whitelist_file /tmp/whitelist_ip.txt
+	cat > "${outfile}" <<-EOF
+# Auto-generated by fancyss.
+bind [::]:${listen_port}
+
+domain-set -name chnlist -file /tmp/chnlist.txt
+domain-set -name gfwlist -file /tmp/gfwlist.txt
+domain-set -name rotlist -file /koolshare/ss/rules/rotlist.txt
+domain-set -name white_list -file /tmp/white_list.txt
+domain-set -name black_list -file /tmp/black_list.txt
+EOF
+	while IFS="$(printf '\037')" read -r airport_identity airport_label airport_plan
+	do
+		[ -n "${airport_identity}" ] || continue
+		airport_group="$(smartdns_airport_group_name "${airport_identity}" 2>/dev/null)" || continue
+		airport_dns_group="$(smartdns_airport_dns_group_name "${airport_identity}" 2>/dev/null)" || continue
+		airport_domain_file="$(fss_airport_special_runtime_domain_file "${airport_identity}" 2>/dev/null)" || continue
+		airport_dns_file="$(fss_airport_special_runtime_dns_file "${airport_identity}" 2>/dev/null)" || continue
+		[ -s "${airport_dns_file}" ] && echo "domain-set -name ${airport_dns_group} -file ${airport_dns_file}" >> "${outfile}"
+		[ -s "${airport_domain_file}" ] && echo "domain-set -name ${airport_group} -file ${airport_domain_file}" >> "${outfile}"
+	done <<-EOF
+$(fss_airport_special_iter_active_tsv 2>/dev/null)
+	EOF
+	[ -s /tmp/ss_node_domains.txt ] && echo "domain-set -name node_direct -file /tmp/ss_node_domains.txt" >> "${outfile}"
+	[ "${ss_basic_block_resov}" = "1" ] && echo "domain-set -name block_list -file /tmp/block_list.txt" >> "${outfile}"
+
+	local shunt_proxy_file=""
+	if [ "$(get_runtime_proxy_mode)" = "7" ] && type fss_shunt_resolve_proxy_domain_file >/dev/null 2>&1; then
+		fss_shunt_resolve_proxy_domain_file >/dev/null 2>&1 || true
+		shunt_proxy_file="${FSS_SHUNT_PROXY_DOMAIN_FILE_RESULT}"
+	elif [ "$(get_runtime_proxy_mode)" = "7" ] && type fss_shunt_get_proxy_domain_file >/dev/null 2>&1; then
+		shunt_proxy_file="$(fss_shunt_get_proxy_domain_file 2>/dev/null)"
+	fi
+	[ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ] && echo "domain-set -name shunt_proxy -file ${shunt_proxy_file}" >> "${outfile}"
+
+	[ "${mode}" = "3" ] && echo "conf-file /tmp/whitelist_ip.txt" >> "${outfile}"
+	echo "" >> "${outfile}"
+	[ "${ss_basic_block_resov}" = "1" ] && echo "address /domain-set:block_list/#" >> "${outfile}"
+	while IFS="$(printf '\037')" read -r airport_identity airport_label airport_plan
+	do
+		[ -n "${airport_identity}" ] || continue
+		airport_group="$(smartdns_airport_group_name "${airport_identity}" 2>/dev/null)" || continue
+		airport_dns_group="$(smartdns_airport_dns_group_name "${airport_identity}" 2>/dev/null)" || continue
+		airport_domain_file="$(fss_airport_special_runtime_domain_file "${airport_identity}" 2>/dev/null)" || continue
+		airport_dns_file="$(fss_airport_special_runtime_dns_file "${airport_identity}" 2>/dev/null)" || continue
+		[ -s "${airport_dns_file}" ] && echo "domain-rules /domain-set:${airport_dns_group}/ -p #4:chnlist,#6:chnlist6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn" >> "${outfile}"
+		[ -s "${airport_domain_file}" ] && echo "domain-rules /domain-set:${airport_group}/ -c none -n ${airport_group}" >> "${outfile}"
+	done <<-EOF
+$(fss_airport_special_iter_active_tsv 2>/dev/null)
+	EOF
+	[ -s /tmp/ss_node_domains.txt ] && echo "domain-rules /domain-set:node_direct/ -p #4:chnlist,#6:chnlist6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn" >> "${outfile}"
+	cat >> "${outfile}" <<-'EOF'
+
+domain-rules /domain-set:chnlist/ -p #4:chnlist,#6:chnlist6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn
+domain-rules /domain-set:white_list/ -p #4:white_list,#6:white_list6 -c ping,tcp:80,tcp:443 -r first-ping -d yes -n chn
+EOF
+	if [ "$(get_runtime_proxy_mode)" = "7" ] && [ -n "${shunt_proxy_file}" ] && [ -s "${shunt_proxy_file}" ]; then
+		echo "domain-rules /domain-set:shunt_proxy/ -p #4:gfwlist,#6:gfwlist6 -c none -n gfw" >> "${outfile}"
+	fi
+	cat >> "${outfile}" <<-'EOF'
+domain-rules /domain-set:gfwlist/ -p #4:gfwlist,#6:gfwlist6 -c none -n gfw
+domain-rules /domain-set:black_list/ -p #4:black_list,#6:black_list6 -c none -n gfw
+domain-rules /domain-set:rotlist/ -p #4:router,#6:router6 -c none -n gfw
+EOF
+	case "${mode}" in
+	1)
+		cat >> "${outfile}" <<-'EOF'
+speed-check-mode ping,tcp:80,tcp:443
+response-mode first-ping
+dualstack-ip-selection yes
+dualstack-ip-selection-threshold 10
+EOF
+		;;
+	2)
+		cat >> "${outfile}" <<-'EOF'
+speed-check-mode none
+EOF
+		;;
+	3)
+		cat >> "${outfile}" <<-'EOF'
+speed-check-mode ping,tcp:80,tcp:443
+response-mode fastest-ip
+dualstack-ip-selection yes
+dualstack-ip-selection-threshold 10
+EOF
+		;;
+	esac
+	cat >> "${outfile}" <<-EOF
+cache-persist yes
+cache-file /tmp/smartdns_${mode}.cache
+prefetch-domain yes
+EOF
+	if [ "${mode}" = "3" ];then
+		echo "serve-expired no" >> "${outfile}"
+	else
+		echo "serve-expired yes" >> "${outfile}"
+	fi
+	cat >> "${outfile}" <<-'EOF'
+serve-expired-ttl 259200
+serve-expired-reply-ttl 3
+cache-checkpoint-time 86400
+EOF
+	smartdns_append_ipv6_policy "${outfile}" "${mode}"
+	cat >> "${outfile}" <<-'EOF'
+force-qtype-SOA 65
+log-level info
+log-file /tmp/smartdns_log.txt
+log-size 2M
+log-num 1
+audit-enable yes
+audit-file /tmp/smartdns_audit.txt
+audit-size 2M
+audit-num 1
+ca-file /etc/ssl/certs/ca-certificates.crt
+blacklist-ip 10.0.0.0/8
+proxy-server socks5://127.0.0.1:23456 -name fancy_proxy
+EOF
+	while IFS="$(printf '\037')" read -r airport_identity airport_label airport_plan
+	do
+		[ -n "${airport_identity}" ] || continue
+		airport_domain_file="$(fss_airport_special_runtime_domain_file "${airport_identity}" 2>/dev/null)" || continue
+		[ -s "${airport_domain_file}" ] || continue
+		echo "" >> "${outfile}"
+		echo "# airport special upstreams: ${airport_label:-${airport_identity}}" >> "${outfile}"
+		smartdns_append_airport_node_servers_by_identity "${outfile}" "${airport_identity}"
+	done <<-EOF
+$(fss_airport_special_iter_active_tsv 2>/dev/null)
+	EOF
+	echo "" >> "${outfile}"
+	echo "# chn group upstreams" >> "${outfile}"
+	smartdns_append_group_servers "${outfile}" "${mode}" "chn" "chn_group"
+	echo "" >> "${outfile}"
+	echo "# gfw group upstreams" >> "${outfile}"
+	smartdns_append_group_servers "${outfile}" "${mode}" "gfw" "gfw_group"
+	if [ "${mode}" = "3" ];then
+		echo "" >> "${outfile}"
+		echo "# default group upstreams" >> "${outfile}"
+		smartdns_append_group_servers "${outfile}" "${mode}" "chn" "chn_default"
+		smartdns_append_group_servers "${outfile}" "${mode}" "gfw" "gfw_default"
+	fi
+}
+
+start_smartdns(){
+	local idx=$1
+	local smartdns_conf=/tmp/smartdns_fancyss.conf
+
+	rm -rf /tmp/smartdns_log.txt
+	rm -rf /tmp/smartdns_audit.txt
+
+	if [ "${_node_change_status}" == "1" ];then
+		if [ -f "/tmp/smartdns_${last_node_indx}.cache" ];then
+			echo_date "smartdns缓存：检测到上次节点【${last_node_name}】上次使用的缓存，备份以备下次切换回使用。"
+			mv /tmp/smartdns_${last_node_indx}.cache /tmp/smartdns_${last_node_indx}_${last_node_hash}.cache
+		fi
+		if [ -f "/tmp/smartdns_${idx}_${curr_node_hash}.cache" ];then
+			echo_date "smartdns缓存：检测到节点【${ss_basic_name}】上次使用的缓存，加载到/tmp/smartdns_${idx}.cache"
+			mv /tmp/smartdns_${idx}_${curr_node_hash}.cache /tmp/smartdns_${idx}.cache
+		else
+			echo_date "smartdns缓存：没有检测到节点【${ss_basic_name}】上次使用的缓存"
+		fi
+	elif [ "${_node_change_status}" == "0" ];then
+		if [ -f "/tmp/smartdns_${last_node_indx}.cache" ];then
+			echo_date "smartdns缓存：检测到节点未切换，保留smartdns缓存文件"
+		else
+			echo_date "smartdns缓存：检测到节点未切换，新建smartdns缓存文件"
+		fi
+	elif [ "${_node_change_status}" == "2" ];then
+		if [ -f "/tmp/smartdns_${idx}_${curr_node_hash}.cache" ];then
+			echo_date "smartdns缓存：检测到节点【${ss_basic_name}】上次使用的缓存，加载到/tmp/smartdns_${idx}.cache"
+			mv /tmp/smartdns_${idx}_${curr_node_hash}.cache /tmp/smartdns_${idx}.cache
+		else
+			echo_date "smartdns缓存：没有检测到节点【${ss_basic_name}】上次使用的缓存!"
+		fi
+	fi
+
+	echo_date "生成smartdns运行时配置：${smartdns_conf}"
+	smartdns_generate_runtime_conf "${smartdns_conf}" "${idx}"
+
+	echo_date "启动smartdns，使用smartdns配置文件：${smartdns_conf}"
+	run_bg smartdns -c ${smartdns_conf}
+	detect_running_status3 "smartdns" "53|7913" "0"
+
+	local caches=$(head /tmp/smartdns_log.txt 2>/dev/null | grep "load cache file" | awk '{print $(NF-1)}')
+	if [ -n "${caches}" ];then
+		echo_date "smartdns启动成功，成功加载缓存：${caches}条"
+	else
+		echo_date "smartdns启动成功!"
+	fi
+}
+
+start_chinadns_ng(){
+	# 0. set default var
+	local CDNS_LINE=""
+	local FDNS_LINE=""
+	local CHINA_DNS_1=""
+	local CHINA_DNS_2=""
+	local CHINA_DNS_3=""
+	local TRUST_DNS_1=""
+	local TRUST_DNS_2=""
+	local TRUST_DNS_3=""
+	local DNS_REPEATS=""
+	local ISP_DNS1=$(nvram get wan0_dns | sed 's/ /\n/g' | grep -v 0.0.0.0 | grep -v 127.0.0.1 | sed -n 1p | grep -E "([0-9]{1,3}[\.]){3}[0-9]{1,3}|:")
+
+	# 1. set default value incase of ssconfig.sh restart after upgrade form old verison below 3.3.8
+	set_default "ss_basic_chng" "3"
+	set_default "ss_basic_smrt" "3"
+	
+	set_default "ss_basic_chng_china_dns_1_chk" "1"
+	set_default "ss_basic_chng_china_dns_2_chk" "1"
+	set_default "ss_basic_chng_china_dns_3_chk" "1"
+	set_default "ss_basic_chng_china_net_1_typ" "udp"
+	set_default "ss_basic_chng_china_net_2_typ" "tcp"
+	set_default "ss_basic_chng_china_net_3_typ" "dot"
+
+	if [ -n "${ISP_DNS1}" ]; then
+		set_default "ss_basic_chng_china_udp_1_opt" "${ISP_DNS1}"
+	else
+		set_default "ss_basic_chng_china_udp_1_opt" "223.5.5.5"
+	fi
+	set_default "ss_basic_chng_china_udp_1_usr" "114.114.114.114"
+	set_default "ss_basic_chng_china_udp_2_opt" "223.5.5.5"
+	set_default "ss_basic_chng_china_udp_2_usr" "114.114.115.115"
+	set_default "ss_basic_chng_china_udp_3_opt" "223.5.5.5"
+	set_default "ss_basic_chng_china_udp_3_usr" "114.114.115.115"
+	
+	set_default "ss_basic_chng_china_tcp_1_opt" "119.28.28.28"
+	set_default "ss_basic_chng_china_tcp_1_usr" "114.114.114.114"
+	set_default "ss_basic_chng_china_tcp_2_opt" "119.28.28.28"
+	set_default "ss_basic_chng_china_tcp_2_usr" "114.114.115.115"
+	set_default "ss_basic_chng_china_tcp_3_opt" "119.28.28.28"
+	set_default "ss_basic_chng_china_tcp_3_usr" "114.114.115.115"
+
+	set_default "ss_basic_chng_china_dot_1_opt" "dns.alidns.com@223.5.5.5"
+	set_default "ss_basic_chng_china_dot_1_usr" "114.114.114.114"
+	set_default "ss_basic_chng_china_dot_2_opt" "dns.alidns.com@223.5.5.5"
+	set_default "ss_basic_chng_china_dot_2_usr" "114.114.115.115"
+	set_default "ss_basic_chng_china_dot_3_opt" "dns.alidns.com@223.5.5.5"
+	set_default "ss_basic_chng_china_dot_3_usr" "114.114.115.115"
+	
+	set_default "ss_basic_chng_trust_dns_1_chk" "1"
+	set_default "ss_basic_chng_trust_dns_2_chk" "1"
+	set_default "ss_basic_chng_trust_dns_3_chk" "1"
+	set_default "ss_basic_chng_trust_net_1_typ" "udp"
+	set_default "ss_basic_chng_trust_net_2_typ" "tcp"
+	set_default "ss_basic_chng_trust_net_3_typ" "dot"
+
+	set_default "ss_basic_chng_trust_udp_1_opt" "8.8.8.8"
+	set_default "ss_basic_chng_trust_udp_1_usr" "8.8.8.8:53"
+	set_default "ss_basic_chng_trust_udp_2_opt" "1.1.1.1"
+	set_default "ss_basic_chng_trust_udp_2_usr" "8.8.8.8:53"
+	set_default "ss_basic_chng_trust_udp_3_opt" "9.9.9.9"
+	set_default "ss_basic_chng_trust_udp_3_usr" "8.8.8.8:53"
+	
+	set_default "ss_basic_chng_trust_tcp_1_opt" "1.1.1.1"
+	set_default "ss_basic_chng_trust_tcp_1_usr" "8.8.8.8:53"
+	set_default "ss_basic_chng_trust_tcp_2_opt" "8.8.8.8"
+	set_default "ss_basic_chng_trust_tcp_2_usr" "8.8.8.8:53"
+	set_default "ss_basic_chng_trust_tcp_3_opt" "9.9.9.9"
+	set_default "ss_basic_chng_trust_tcp_3_usr" "8.8.8.8:53"
+
+	set_default "ss_basic_chng_trust_dot_1_opt" "dns.google.com@8.8.8.8"
+	set_default "ss_basic_chng_trust_dot_1_usr" "dns.google.com@8.8.8.8"
+	set_default "ss_basic_chng_trust_dot_2_opt" "dns.google.com@8.8.8.8"
+	set_default "ss_basic_chng_trust_dot_2_usr" "dns.google.com@8.8.8.8"
+	set_default "ss_basic_chng_trust_dot_3_opt" "dns.google.com@8.8.8.8"
+	set_default "ss_basic_chng_trust_dot_3_usr" "dns.google.com@8.8.8.8"
+
+	set_default "ss_basic_chng_ipv6_drop_direc" "0"
+	set_default "ss_basic_chng_ipv6_drop_proxy" "1"
+	set_default "ss_basic_chng_dns_query_times" "1"
+
+	echo_date "----------------------- start chinadns-ng -----------------------"
+	echo_date "💾 生成chinadns-ng配置文件，用于国内外DNS分流"
+
+	check_fix_isp(){
+		local dns_para=$1
+		local dns_seq=$2
+		local dns_default=$3
+		local dns_addr dns_port dns_explicit
+
+		if [ "${dns_para}" == "99" ];then
+			return 0
+		fi
+
+		{
+			read -r dns_addr
+			read -r dns_port
+			read -r dns_explicit
+		} <<-EOF
+		$(parse_dns_addr_port "${dns_para}")
+		EOF
+		
+		__valid_ip46 "${dns_addr}"
+		if [ "$?" == "0" ]; then
+			# ipv4
+			ipset test chnroute "${dns_addr}" >/dev/null 2>&1
+			if [ "$?" != "0" ]; then
+				# 不是国内ip
+				ipset test ignlist "${dns_addr}" >/dev/null 2>&1
+				if [ "$?" != "0" ]; then
+					# 不是局域网地址
+					echo_date "⚠️ 检测到中国DNS-${dns_seq}的udp DNS：${dns_para}不是国内ip，切换为${dns_default}！"
+					eval "ss_basic_chng_china_udp_${dns_seq}_opt=\$dns_default"
+					dbus set "ss_basic_chng_china_udp_${dns_seq}_opt=$dns_default"
+				fi
+			fi
+		elif [ "$?" == "1" ]; then
+			# ipv6
+			ipset test chnroute6 "${dns_addr}" >/dev/null 2>&1
+			if [ "$?" != "0" ]; then
+				# 不是国内ip
+				ipset test ignlist6 "${dns_addr}" >/dev/null 2>&1
+				if [ "$?" != "0" ]; then
+					echo_date "⚠️ 检测到中国DNS-${dns_seq}的udp DNS：${dns_para}不是国内ip，切换为${dns_default}！"
+					eval "ss_basic_chng_china_udp_${dns_seq}_opt=\$dns_default"
+					dbus set "ss_basic_chng_china_udp_${dns_seq}_opt=$dns_default"
+				fi
+			fi
+		else
+			# 不是ip，帮忙纠正
+			echo_date "⚠️ 检测到中国DNS-${dns_seq}的udp DNS：${dns_para}不是正确的ip，切换为${dns_default}！"
+			eval "ss_basic_chng_china_udp_${dns_seq}_opt=\$dns_default"
+			dbus set "ss_basic_chng_china_udp_${dns_seq}_opt=$dns_default"
+		fi
+	}
+
+	# 非回国模式下，检测用户的isp dns是否为国外dns（是否在中国dns-1/-2/-3中使用了国外dns）
+	if [ "${ss_basic_mode}" != "6" ]; then
+		if [ "${ss_basic_chng_china_dns_1_chk}" == "1" -a "${ss_basic_chng_china_net_1_typ}" == "udp" ];then
+			check_fix_isp ${ss_basic_chng_china_udp_1_opt} 1 223.5.5.5
+		fi
+		if [ "${ss_basic_chng_china_dns_2_chk}" == "1" -a "${ss_basic_chng_china_net_2_typ}" == "udp" ];then
+			check_fix_isp ${ss_basic_chng_china_udp_2_opt} 2 223.6.6.6
+		fi
+		if [ "${ss_basic_chng_china_dns_3_chk}" == "1" -a "${ss_basic_chng_china_net_3_typ}" == "udp" ];then
+			check_fix_isp ${ss_basic_chng_china_udp_3_opt} 3 119.29.29.29
+		fi
+	fi
+
+	check_user_dns(){
+		local dns_para=$1
+		local dns_seq=$2
+		local dns_default=$3
+		local dns_type=$4
+		local addr port explicit_port
+
+		{
+			read -r addr
+			read -r port
+			read -r explicit_port
+		} <<-EOF
+		$(parse_dns_addr_port "${dns_para}")
+		EOF
+
+		__valid_ip46 "${addr}"
+		if [ "$?" == "0" ]; then
+			# ipv4
+			ipset test chnroute ${addr} >/dev/null 2>&1
+			if [ "$?" != "0" ]; then
+				# 不是国内ip
+				ipset test ignlist ${addr} >/dev/null 2>&1
+				if [ "$?" != "0" ]; then
+					echo_date "⚠️ 检测到中国DNS-${dns_seq}的${dns_type} DNS：${dns_para}不是国内ip，切换为${dns_default}！"
+					eval "ss_basic_chng_china_${dns_type}_${dns_seq}_usr=\$dns_default"
+					dbus set "ss_basic_chng_china_${dns_type}_${dns_seq}_usr=$dns_default"
+				fi
+			fi
+		elif [ "$?" == "1" ]; then
+			# ipv6
+			ipset test chnroute6 ${addr} >/dev/null 2>&1
+			if [ "$?" != "0" ]; then
+				# 不是国内ip
+				ipset test ignlist6 ${addr} >/dev/null 2>&1
+				if [ "$?" != "0" ]; then
+					echo_date "⚠️ 检测到中国DNS-${dns_seq}的${dns_type} DNS：${dns_para}不是国内ip，切换为${dns_default}！"
+					eval "ss_basic_chng_china_${dns_type}_${dns_seq}_usr=\$dns_default"
+					dbus set "ss_basic_chng_china_${dns_type}_${dns_seq}_usr=$dns_default"
+				fi
+			fi
+		else
+			# 不是ip，帮忙纠正
+			echo_date "⚠️ 检测到中国DNS-${dns_seq}的${dns_type} DNS：${dns_para}不是正确的ip，切换为${dns_default}！"
+			eval "ss_basic_chng_china_${dns_type}_${dns_seq}_usr=\$dns_default"
+			dbus set "ss_basic_chng_china_${dns_type}_${dns_seq}_usr=$dns_default"
+		fi
+	}
+	
+	# 检测用户设置的中国udp/tcp DNS-1/-2/-3，自定义dns是否为国外dns
+	if [ "${ss_basic_mode}" != "6" ]; then
+		# udp
+		if [ "${ss_basic_chng_china_dns_1_chk}" == "1" -a "${ss_basic_chng_china_net_1_typ}" == "udp" -a "${ss_basic_chng_china_udp_1_opt}" == "99" ];then
+			check_user_dns ${ss_basic_chng_china_udp_1_usr} 1 223.5.5.5 udp
+		fi
+		if [ "${ss_basic_chng_china_dns_2_chk}" == "1" -a "${ss_basic_chng_china_net_2_typ}" == "udp" -a "${ss_basic_chng_china_udp_2_opt}" == "99" ];then
+			check_user_dns ${ss_basic_chng_china_udp_2_usr} 2 223.6.6.6 udp
+		fi
+		if [ "${ss_basic_chng_china_dns_3_chk}" == "1" -a "${ss_basic_chng_china_net_3_typ}" == "udp" -a "${ss_basic_chng_china_udp_3_opt}" == "99" ];then
+			check_user_dns ${ss_basic_chng_china_udp_3_usr} 3 119.29.29.29 udp
+		fi
+
+		# tcp
+		if [ "${ss_basic_chng_china_dns_1_chk}" == "1" -a "${ss_basic_chng_china_net_1_typ}" == "tcp" -a "${ss_basic_chng_china_tcp_1_opt}" == "99" ];then
+			check_user_dns ${ss_basic_chng_china_tcp_1_usr} 1 223.5.5.5 tcp
+		fi
+		if [ "${ss_basic_chng_china_dns_2_chk}" == "1" -a "${ss_basic_chng_china_net_2_typ}" == "tcp" -a "${ss_basic_chng_china_tcp_2_opt}" == "99" ];then
+			check_user_dns ${ss_basic_chng_china_tcp_2_usr} 2 223.6.6.6 tcp
+		fi
+		if [ "${ss_basic_chng_china_dns_3_chk}" == "1" -a "${ss_basic_chng_china_net_3_typ}" == "tcp" -a "${ss_basic_chng_china_tcp_3_opt}" == "99" ];then
+			check_user_dns ${ss_basic_chng_china_tcp_3_usr} 3 119.28.28.28 tcp
+		fi
+		
+	fi
+
+	# 1. 避免用户乱设置给关掉，强制要求中国DNS不能三个都不选
+	if [ "${ss_basic_chng_china_dns_1_chk}" != "1" -a "${ss_basic_chng_china_dns_2_chk}" != "1" -a "${ss_basic_chng_china_dns_3_chk}" != "1" ];then
+		echo_date "⚠️ 检测到中国DNS-1、中国DNS-2和中国DNS-3均未开启，至少需要指定一个国内上游DNS！"
+		echo_date "⤴️ 自动开启中国DNS-1和中国DNS-2！"
+		ss_basic_chng_china_dns_1_chk=1
+		dbus set ss_basic_chng_china_dns_1_chk=1
+		ss_basic_chng_china_dns_2_chk=1
+		dbus set ss_basic_chng_china_dns_2_chk=1
+	fi
+
+	# 2. 避免用户乱设置给关掉，强制要求可信DNS不能三个都不选
+	if [ "${ss_basic_chng_trust_dns_1_chk}" != "1" -a "${ss_basic_chng_trust_dns_2_chk}" != "1" -a "${ss_basic_chng_trust_dns_3_chk}" != "1" ];then
+		echo_date "⚠️ 检测到可信DNS-1、可信DNS-2和可信DNS-3均未开启，至少需要指定一个可信上游DNS！"
+		echo_date "⤴️ 自动开启可信DNS-1和可信DNS-2！"
+		ss_basic_chng_trust_dns_1_chk="1"
+		dbus set ss_basic_chng_trust_dns_1_chk="1"
+		ss_basic_chng_trust_dns_2_chk="1"
+		dbus set ss_basic_chng_trust_dns_2_chk="1"
+	fi
+	
+	# 3. chinadns-ng的启动参数检查
+	# if [ -n "${ss_basic_chng_dns_query_times}" ];then
+	# 	if [ $(number_test ${ss_basic_chng_dns_query_times}) != "0" ];then
+	# 		echo_date "⚠️ chinadns-ng重复发包次数填写错误，自动更正为1！"
+	# 		ss_basic_chng_dns_query_times="1"
+	# 		dbus set ss_basic_chng_dns_query_times="1"
+	# 	fi
+	# 	if [ ${ss_basic_chng_dns_query_times} -gt "3" ];then
+	# 		echo_date "⚠️ chinadns-ng重复发包次数填为${ss_basic_chng_dns_query_times}！建议此处设置不超过3！继续！"
+	# 	fi
+	# 	local DNS_REPEATS="repeat-times ${ss_basic_chng_dns_query_times}"
+	# fi
+
+	# 4. 生成chinadns-ng的国内DNS
+	# 中国DNS-1 (直连) 🌏
+	if [ "${ss_basic_chng_china_dns_1_chk}" == "1" ];then
+		local CDNS_1=$(get_dns china 1)
+		if [ "${ss_basic_dns_serverx}" == "1" ];then
+			echo_date "🔍️ → chinadns-ng (china) → ${CDNS_1%%\?*}"
+		else
+			echo_date "🔍️ → dnsmasq → chinadns-ng (china) → ${CDNS_1%%\?*}"
+		fi
+	fi
+
+	# 中国DNS-2 (直连) 🌏
+	if [ "${ss_basic_chng_china_dns_2_chk}" == "1" ];then
+		local CDNS_2=$(get_dns china 2)
+		if [ "${ss_basic_dns_serverx}" == "1" ];then
+			echo_date "🔍️ → chinadns-ng (china) → ${CDNS_2%%\?*}"
+		else
+			echo_date "🔍️ → dnsmasq → chinadns-ng (china) → ${CDNS_2%%\?*}"
+		fi
+	fi
+
+	# 中国DNS-3 (直连) 🌏
+	if [ "${ss_basic_chng_china_dns_3_chk}" == "1" ];then
+		local CDNS_3=$(get_dns china 3)
+		if [ "${ss_basic_dns_serverx}" == "1" ];then
+			echo_date "🔍️ → chinadns-ng (china) → ${CDNS_3%%\?*}"
+		else
+			echo_date "🔍️ → dnsmasq → chinadns-ng (china) → ${CDNS_3%%\?*}"
+		fi
+	fi
+
+	if [ "$CDNS_1" == "$CDNS_2" ] && [ "$CDNS_2" == "$CDNS_3" ]; then
+		# 三个变量都相同
+		if [ -n "$CDNS_1" ]; then
+			#三个变量都相同，且都是非空
+			echo_date "⚠️检测到三个中国DNS设置相同！请更改设置，本次仅使用第一个，关闭其余两个！"
+			dbus set ss_basic_chng_china_dns_2_chk=0
+			dbus set ss_basic_chng_china_dns_3_chk=0
+			unset CDNS_2
+			unset CDNS_3
+		fi
+	elif [ "$CDNS_1" == "$CDNS_2" ]; then
+		# 第1和第2变量相同，但与第3不同
+		if [ -n "$CDNS_1" ]; then
+			echo_date "⚠️ 检测到中国DNS-1和中国DNS-2设置相同，自动关闭中国DNS-2！"
+			dbus set ss_basic_chng_china_dns_2_chk=0
+			unset CDNS_2
+		fi
+	elif [ "$CDNS_1" == "$CDNS_3" ]; then
+		# 第1和第3变量相同，但与第2不同
+		if [ -n "$CDNS_1" ]; then
+			echo_date "⚠️ 检测到中国DNS-1和中国DNS-3设置相同，自动关闭中国DNS-3！"
+			dbus set ss_basic_chng_china_dns_3_chk=0
+			unset CDNS_3
+		fi
+	elif [ "$CDNS_2" == "$CDNS_3" ]; then
+		# 第2和第3变量相同，但与第1不同
+		if [ -n "$CDNS_2" ]; then
+			echo_date "⚠️ 检测到中国DNS-2和中国DNS-3设置相同，自动关闭中国DNS-3！"
+			dbus set ss_basic_chng_china_dns_3_chk=0
+			unset CDNS_3
+		fi
+	fi
+
+	# 5. 生成chinadns-ng的可信DNS
+	local FDNS_SKIPPED_UDP_COUNT=0
+	# 可信DNS-1 (代理) 🚀
+	if [ "${ss_basic_chng_trust_dns_1_chk}" == "1" ];then
+		local FDNS_1=$(get_dns trust 1)
+		if [ -n "${FDNS_1}" ];then
+			if [ "${ss_basic_dns_serverx}" == "1" ];then
+				echo_date "🔍️ → chinadns-ng (trust) → $(get_proxy_type "$(get_dns_effective_net trust 1)") → ${FDNS_1%%\?*}"
+			else
+				echo_date "🔍️ → dnsmasq → chinadns-ng (trust) → $(get_proxy_type "$(get_dns_effective_net trust 1)") → ${FDNS_1%%\?*}"
+			fi
+		else
+			FDNS_SKIPPED_UDP_COUNT=$((FDNS_SKIPPED_UDP_COUNT + 1))
+		fi
+	fi
+
+	# 可信DNS-2 (代理) 🚀
+	if [ "${ss_basic_chng_trust_dns_2_chk}" == "1" ];then
+		local FDNS_2=$(get_dns trust 2)
+		if [ -n "${FDNS_2}" ];then
+			if [ "${ss_basic_dns_serverx}" == "1" ];then
+				echo_date "🔍️ → chinadns-ng (trust) → $(get_proxy_type "$(get_dns_effective_net trust 2)") → ${FDNS_2%%\?*}"
+			else
+				echo_date "🔍️ → dnsmasq → chinadns-ng (trust) → $(get_proxy_type "$(get_dns_effective_net trust 2)") → ${FDNS_2%%\?*}"
+			fi
+		else
+			FDNS_SKIPPED_UDP_COUNT=$((FDNS_SKIPPED_UDP_COUNT + 1))
+		fi
+	fi
+
+	# 可信DNS-3 (代理) 🚀
+	if [ "${ss_basic_chng_trust_dns_3_chk}" == "1" ];then
+		local FDNS_3=$(get_dns trust 3)
+		if [ -n "${FDNS_3}" ];then
+			if [ "${ss_basic_dns_serverx}" == "1" ];then
+				echo_date "🔍️ → chinadns-ng (trust) → $(get_proxy_type "$(get_dns_effective_net trust 3)") → ${FDNS_3%%\?*}"
+			else
+				echo_date "🔍️ → dnsmasq → chinadns-ng (trust) → $(get_proxy_type "$(get_dns_effective_net trust 3)") → ${FDNS_3%%\?*}"
+			fi
+		else
+			FDNS_SKIPPED_UDP_COUNT=$((FDNS_SKIPPED_UDP_COUNT + 1))
+		fi
+	fi
+
+	if ! proxy_core_supports_udp && [ "${FDNS_SKIPPED_UDP_COUNT}" -gt 0 ];then
+		echo_date "⚠️chinadns-ng：已跳过 ${FDNS_SKIPPED_UDP_COUNT} 个可信 UDP DNS。"
+	fi
+	if ! proxy_core_supports_udp && [ -z "${FDNS_1}${FDNS_2}${FDNS_3}" ];then
+		FDNS_1="tcp://8.8.8.8"
+		echo_date "⚠️chinadns-ng：可信组没有可用 TCP/DoT DNS，已使用 tcp://8.8.8.8 兜底。"
+	fi
+
+	if [ "$FDNS_1" == "$FDNS_2" ] && [ "$FDNS_2" == "$FDNS_3" ]; then
+		# 三个变量都相同
+		if [ -n "$FDNS_1" ]; then
+			#三个变量都相同，且都是非空
+			echo_date "⚠️ 检测到三个可信DNS设置相同！请更改设置，本次仅使用第一个，关闭其余两个！"
+			dbus set ss_basic_chng_trust_dns_2_chk=0
+			dbus set ss_basic_chng_trust_dns_3_chk=0
+			unset FDNS_2
+			unset FDNS_3
+		fi
+	elif [ "$FDNS_1" == "$FDNS_2" ]; then
+		# 第1和第2变量相同，但与第3不同
+		if [ -n "$FDNS_1" ]; then
+			echo_date "⚠️ 检测到可信DNS-1和可信DNS-2设置相同，自动关闭可信DNS-2！"
+			dbus set ss_basic_chng_trust_dns_2_chk=0
+			unset FDNS_2
+		fi
+	elif [ "$FDNS_1" == "$FDNS_3" ]; then
+		# 第1和第3变量相同，但与第2不同
+		if [ -n "$FDNS_1" ]; then
+			echo_date "⚠️ 检测到可信DNS-1和可信DNS-3设置相同，自动关闭可信DNS-3！"
+			dbus set ss_basic_chng_trust_dns_3_chk=0
+			unset FDNS_3
+		fi
+	elif [ "$FDNS_2" == "$FDNS_3" ]; then
+		# 第2和第3变量相同，但与第1不同
+		if [ -n "$FDNS_2" ]; then
+			echo_date "⚠️ 检测到可信DNS-2和可信DNS-3设置相同，自动关闭可信DNS-3！"
+			dbus set ss_basic_chng_trust_dns_3_chk=0
+			unset FDNS_3
+		fi
+	fi
+
+	# [ -n "$CDNS_1" ] && echo_date "CDNS_1: $CDNS_1"
+	# [ -n "$CDNS_2" ] && echo_date "CDNS_2: $CDNS_2"
+	# [ -n "$CDNS_3" ] && echo_date "CDNS_3: $CDNS_3"
+	# [ -n "$FDNS_1" ] && echo_date "FDNS_1: $FDNS_1"
+	# [ -n "$FDNS_2" ] && echo_date "FDNS_2: $FDNS_2"
+	# [ -n "$FDNS_3" ] && echo_date "FDNS_3: $FDNS_3"
+
+
+	if [ -n "${CDNS_1}" -a -n "${CDNS_2}" -a -n "${CDNS_3}" ]; then
+		local CDNS_LINE=${CDNS_1},${CDNS_2},${CDNS_3}
+	elif [ -n "${CDNS_1}" -a -n "${CDNS_2}" -a -z "${CDNS_3}" ]; then
+		local CDNS_LINE=${CDNS_1},${CDNS_2}
+	elif [ -n "${CDNS_1}" -a -z "${CDNS_2}" -a -n "${CDNS_3}" ]; then
+		local CDNS_LINE=${CDNS_1},${CDNS_3}
+	elif [ -z "${CDNS_1}" -a -n "${CDNS_2}" -a -n "${CDNS_3}" ]; then
+		local CDNS_LINE=${CDNS_2},${CDNS_3}
+	elif [ -n "${CDNS_1}" -a -z "${CDNS_2}" -a -z "${CDNS_3}" ]; then
+		local CDNS_LINE=${CDNS_1}
+	elif [ -z "${CDNS_1}" -a -n "${CDNS_2}" -a -z "${CDNS_3}" ]; then
+		local CDNS_LINE=${CDNS_2}
+	elif [ -z "${CDNS_1}" -a -z "${CDNS_2}" -a -n "$CDN{}S_3" ]; then
+		local CDNS_LINE=${CDNS_3}
+	fi
+	
+	if [ -n "${FDNS_1}" -a -n "${FDNS_2}" -a -n "${FDNS_3}" ]; then
+		local FDNS_LINE=${FDNS_1},${FDNS_2},${FDNS_3}
+	elif [ -n "${FDNS_1}" -a -n "${FDNS_2}" -a -z "${FDNS_3}" ]; then
+		local FDNS_LINE=${FDNS_1},${FDNS_2}
+	elif [ -n "${FDNS_1}" -a -z "${FDNS_2}" -a -n "${FDNS_3}" ]; then
+		local FDNS_LINE=${FDNS_1},${FDNS_3}
+	elif [ -z "${FDNS_1}" -a -n "${FDNS_2}" -a -n "${FDNS_3}" ]; then
+		local FDNS_LINE=${FDNS_2},${FDNS_3}
+	elif [ -n "${FDNS_1}" -a -z "${FDNS_2}" -a -z "${FDNS_3}" ]; then
+		local FDNS_LINE=${FDNS_1}
+	elif [ -z "${FDNS_1}" -a -n "${FDNS_2}" -a -z "${FDNS_3}" ]; then
+		local FDNS_LINE=${FDNS_2}
+	elif [ -z "${FDNS_1}" -a -z "${FDNS_2}" -a -n "${FDNS_3}" ]; then
+		local FDNS_LINE=${FDNS_3}
+	fi
+
+	# 3. 给出警告，可信DNS里至少需要一个tcp/dot服务器（避免因全部使用udp服务器，而服务器不支持udp导致问题）
+	local F_RET=$(echo ${FDNS_LINE} | grep -E "tcp|tls")
+	if [ -z "${F_RET}" ];then
+		echo_date "⚠️ 警告：建议可信DNS里至少启用一个tcp/dot服务器，以避免代理节点不支持udp"
+	fi
+
+	if [ "${ss_basic_dns_serverx}" == "1" ];then
+		local chng_bind_port=53
+	else
+		local chng_bind_port=7913
+	fi
+
+	# gen chinadns-ng conf
+	rm -rf /tmp/chinadns_ng.conf
+	cat >>"/tmp/chinadns_ng.conf" <<-EOF
+		# 监听地址和端口
+		bind-addr ::
+		bind-port ${chng_bind_port}@udp
+
+		proxy-server socks5://127.0.0.1:23456
+		proxy-group gfw,black,router
+		proxy-protocol tcp,tls
+		
+	EOF
+
+	echo "# 国内上游" >>/tmp/chinadns_ng.conf
+	[ -n "$CDNS_1" ] && echo "china-dns $CDNS_1" >>/tmp/chinadns_ng.conf
+	[ -n "$CDNS_2" ] && echo "china-dns $CDNS_2" >>/tmp/chinadns_ng.conf
+	[ -n "$CDNS_3" ] && echo "china-dns $CDNS_3" >>/tmp/chinadns_ng.conf
+	echo "" >>/tmp/chinadns_ng.conf
+	echo "# 可信上游" >>/tmp/chinadns_ng.conf
+	[ -n "$FDNS_1" ] && echo "trust-dns $FDNS_1" >>/tmp/chinadns_ng.conf
+	[ -n "$FDNS_2" ] && echo "trust-dns $FDNS_2" >>/tmp/chinadns_ng.conf
+	[ -n "$FDNS_3" ] && echo "trust-dns $FDNS_3" >>/tmp/chinadns_ng.conf
+		
+	if [ "${ss_basic_chng}" == "1" ];then
+		cat >>"/tmp/chinadns_ng.conf" <<-EOF
+			
+			# 国内优先：gfwlist黑名单模式
+			chnlist-file /koolshare/ss/rules/chnlist.gz
+			gfwlist-file /koolshare/ss/rules/gfwlist.gz
+			default-tag chn
+						
+			# 收集 tag:gfw 域名的 IP，用于走代理
+			add-tagchn-ip chnlist,chnlist6
+			add-taggfw-ip gfwlist,gfwlist6
+			
+		EOF
+	elif [ "${ss_basic_chng}" == "2" ];then
+		cat >>"/tmp/chinadns_ng.conf" <<-EOF
+			
+			# 国外优先：chnlist白名单模式
+			chnlist-file /koolshare/ss/rules/chnlist.gz
+			gfwlist-file /koolshare/ss/rules/gfwlist.gz
+			default-tag gfw
+						
+			# 收集 tag:chn域名的 IP，用于不走代理
+			add-tagchn-ip chnlist,chnlist6
+			add-taggfw-ip gfwlist,gfwlist6
+			
+		EOF
+	elif [ "${ss_basic_chng}" == "3" ];then
+		# 智能判断：chnroute模式
+		# 1. 先匹配chnlist.txt内域名，用国内上游解析，并将解析ip结果存于ipset:chnlist,chnlist6中，此部分流量走直连（即使解析到海外ip）
+		# 2. 再匹配gfwlist.txt内域名，用可信上游解析，并将解析ip结果存于ipset:gfwlist,gfwlist6中，此部分流量走代理（即使解析到大陆ip）
+		# 3. 其余域名请求，即chnlist和gfwlist均为匹配上的，同时用国内和可信上游解析，解析结果如果是大陆ip，则走直连，如果是海外ip则走代理
+		cat >>"/tmp/chinadns_ng.conf" <<-EOF
+			
+			# 智能判断：chnroute模式
+			chnlist-file /koolshare/ss/rules/chnlist.gz
+			gfwlist-file /koolshare/ss/rules/gfwlist.gz
+			chnlist-first
+			
+			# 收集 tag:chn、tag:gfw 域名的 IP
+			add-tagchn-ip chnlist,chnlist6
+			add-taggfw-ip gfwlist,gfwlist6
+			
+		EOF
+	fi
+	
+	# defalut
+	cat >>"/tmp/chinadns_ng.conf" <<-EOF
+		# 当前节点服务器域名直连解析
+	EOF
+	if [ -s /tmp/ss_node_domains.txt ];then
+		cat >>"/tmp/chinadns_ng.conf" <<-EOF
+			group node
+			group-dnl /tmp/ss_node_domains.txt
+			group-upstream ${CDNS_LINE}
+
+		EOF
+	fi
+
+	cat >>"/tmp/chinadns_ng.conf" <<-EOF
+		# 域名白名单
+		group white
+		group-dnl /tmp/white_list.txt
+		group-upstream ${CDNS_LINE}
+		group-ipset white_list,white_list6
+
+		# 域名黑名单
+		group black
+		group-dnl /tmp/black_list.txt
+		group-upstream ${FDNS_LINE}
+		group-ipset black_list,black_list6
+
+		# 控制路由器内部哪些域名需要走代理
+		group router
+		group-dnl /koolshare/ss/rules/rotlist.txt
+		group-upstream ${FDNS_LINE}
+		group-ipset router,router6
+		
+	EOF
+
+	if [ "${ss_basic_block_resov}" == "1" ]; then
+		cat >>"/tmp/chinadns_ng.conf" <<-EOF
+			group null
+			group-dnl /tmp/block_list.txt
+			
+		EOF
+	fi
+
+	# 未匹配域名判决
+	cat >>"/tmp/chinadns_ng.conf" <<-EOF
+		# 测试 tag:none 域名的 IP (针对国内上游)
+		ipset-name4 chnroute
+		ipset-name6 chnroute6
+		
+	EOF
+	
+	if [ "${INTERNET6}" == "0" ];then
+		# 检测到系统未开启ipv6功能，默认关闭所有ipv6解析
+		dbus set ss_basic_internet6_flag=0
+		cat >>"/tmp/chinadns_ng.conf" <<-EOF
+			# ipv6请求行为：全部过滤
+			no-ipv6
+		EOF
+	else
+		dbus set ss_basic_internet6_flag=1
+		local chng_drop_direc="${ss_basic_chng_ipv6_drop_direc}"
+		local chng_drop_proxy="${ss_basic_chng_ipv6_drop_proxy}"
+		if ipv6_proxy_enabled; then
+			chng_drop_proxy="0"
+			echo_date "检测到IPv6透明代理已开启，代理域名的AAAA过滤将自动关闭。"
+		fi
+		if [ "${chng_drop_direc}" == "0" -a "${chng_drop_proxy}" == "1" ];then
+			cat >>"/tmp/chinadns_ng.conf" <<-EOF
+				# ipv6请求行为，过滤代理域名
+				no-ipv6 tag:gfw,tag:router,tag:black,tag:none@ip:non_china
+			EOF
+		elif [ "${chng_drop_direc}" == "1" -a "${chng_drop_proxy}" == "1" ];then
+			cat >>"/tmp/chinadns_ng.conf" <<-EOF
+				# ipv6请求行为：过滤全部业务域名，保留节点服务器域名直连解析
+				no-ipv6 tag:chn,tag:white,tag:gfw,tag:router,tag:black,tag:none@ip:china,tag:none@ip:non_china
+			EOF
+		elif [ "${chng_drop_direc}" == "1" -a "${chng_drop_proxy}" == "0" ];then
+			cat >>"/tmp/chinadns_ng.conf" <<-EOF
+				# ipv6请求行为：全部直连域名
+				no-ipv6 tag:chn,tag:white,tag:none@ip:china
+			EOF
+		fi
+	fi
+
+	# for hosts file
+	cp -rf /tmp/etc/hosts /tmp/etc/chng_hosts
+	sed -i 's/\.[[:space:]]/ /g' /etc/chng_hosts
+	
+	cat >>"/tmp/chinadns_ng.conf" <<-EOF
+	
+		# 过滤dns
+		filter-qtype 64,65
+
+		# hosts
+		hosts /etc/chng_hosts
+		
+		# dns 缓存
+		cache 8192
+		cache-stale 86400
+		cache-refresh 20
+		cache-ignore asuscomm.com
+		#cache-db /tmp/chinadns_cache.db
+		
+		# verdict 缓存 (用于 tag:none 域名)
+		verdict-cache 8192
+		verdict-cache-db /tmp/chinadns_verdict_cache.db
+		
+		# dns重复发包
+		${DNS_REPEATS}
+		
+		# 详细日志
+		#verbose
+	EOF
+	echo_date "🆗 chinadns-ng配置文件生成完毕，位于/tmp/chinadns_ng.conf"
+	echo_date "⚡️ 开启chinadns-ng，用于所有域名的DNS解析"
+	rm -rf /tmp/chinadns@cache.db >/dev/null 2>&1
+	rm -rf /tmp/chinadns@verdict-cache.db >/dev/null 2>&1
+	rm -rf /tmp/chinadns_log.txt >/dev/null 2>&1
+
+	local pkg_arch=$(cat /koolshare/webs/Module_shadowsocks.asp | tr -d '\r' | grep -Eo "PKG_ARCH=.+"|awk -F "=" '{print $2}'|sed 's/"//g')
+	local pkg_type=$(cat /koolshare/webs/Module_shadowsocks.asp | tr -d '\r' | grep -Eo "PKG_TYPE=.+"|awk -F "=" '{print $2}'|sed 's/"//g')
+	local pkg_exta=$(cat /koolshare/webs/Module_shadowsocks.asp | tr -d '\r' | grep -Eo "PKG_EXTA=.+"|awk -F "=" '{print $2}'|sed 's/"//g')
+
+	if [ "${pkg_arch}" == "hnd_v8" -o "${pkg_arch}" == "mtk" -o "${pkg_arch}" == "ipq64" ];then
+		if [ "${pkg_type}" == "full" -a "${pkg_exta}" == "_debug" ];then
+			echo_date "⚡️ 开启chinadns-ng debug模式"
+			local _debug_mode=1
+			#sed -i 's/#verbose/verbose/g' /tmp/chinadns_ng.conf
+			#sed -i 's/#cache-db \/tmp\/chinadns_cache.db/cache-db \/tmp\/chinadns_cache.db/g' /tmp/chinadns_ng.conf
+		fi
+	fi
+	
+	if [ "${_debug_mode}" == "1" ];then
+		ulimit -c unlimited
+		cd /tmp
+		env -i PATH=${PATH} chinadns-ng -C /tmp/chinadns_ng.conf >/tmp/chinadns_log.txt 2>&1 &
+	else
+		env -i PATH=${PATH} chinadns-ng -C /tmp/chinadns_ng.conf >/dev/null 2>&1 &
+	fi
+	
+	detect_running_status chinadns-ng
+	echo_date "---------------------------------------------------------"
 }
 
 parse_dns_addr_port(){
@@ -2016,6 +2844,18 @@ format_dns_endpoint(){
 	esac
 }
 
+detect_domain() {
+	domain1=$(echo $1 | grep -E "^https://|^http://|/")
+	domain2=$(echo $1 | grep -E "\.")
+	if [ -n "${domain1}" -o -z "${domain2}" ]; then
+		# url
+		return 1
+	else
+		# domain
+		return 0
+	fi
+}
+
 is_domain(){
 	[ -n "$1" ] || return 1
 	__valid_ip46 "$1" >/dev/null 2>&1
@@ -2049,6 +2889,237 @@ get_dns_effective_net(){
 	local numb="$2"
 	local net="$(get_dns_selected_net "${type}" "${numb}")"
 	echo "${net}"
+}
+
+get_dns_para(){
+	local type=$1
+	local numb=$2
+	local para=$3
+	local addr="8.8.8.8"
+	local port="53"
+	local explicit_port=""
+
+	# udp, tcp, dot
+	local net="$(get_dns_selected_net "${type}" "${numb}")"
+	
+	local dns_opt=$(eval echo \$ss_basic_chng_${type}_${net}_${numb}_opt)
+	local dns_usr=$(eval echo \$ss_basic_chng_${type}_${net}_${numb}_usr)
+	
+	if [ "${dns_opt}" == "99" ];then
+		{
+			read -r addr
+			read -r port
+			read -r explicit_port
+		} <<-EOF
+		$(parse_dns_addr_port "${dns_usr}")
+		EOF
+		[ -n "${addr}" ] || addr="8.8.8.8"
+	else
+		local addr="${dns_opt}"
+	fi
+
+	if [ "${para}" == "addr" ];then
+		echo ${addr}
+	elif [ "${para}" == "port" ];then
+		echo ${port}
+	fi
+	
+}
+
+iter_dns_udp_relay_targets(){
+	local sep="$(printf '\037')"
+	if [ "${ss_basic_dns_plan}" = "1" ];then
+		local numb=""
+		for numb in 1 2 3
+		do
+			local chk="$(eval echo \$ss_basic_chng_trust_dns_${numb}_chk)"
+			local net="$(get_dns_selected_net trust "${numb}")"
+			if [ "${chk}" = "1" ] && [ "${net}" = "udp" ] && proxy_core_supports_udp;then
+				printf '%s\037%s\037%s\037%s\037%s\n' "$((SMARTDNS_RELAY_PORT_BASE + numb - 1))" "$(get_dns_para trust "${numb}" addr)" "$(get_dns_para trust "${numb}" port)" "chinadns-ng trust DNS ${numb}" ""
+			fi
+		done
+	elif [ "${ss_basic_dns_plan}" = "2" ] && proxy_core_supports_udp;then
+		smartdns_iter_gfw_udp_relays
+	fi
+}
+
+has_dns_udp_relay_targets(){
+	[ -n "$(iter_dns_udp_relay_targets | sed -n '1p')" ]
+}
+
+gen_xray_dns_inbound(){
+	local config_file="$1"
+	local sep="$(printf '\037')"
+	local relay_port addr port provider description
+
+	[ -n "${config_file}" ] || return 1
+	has_dns_udp_relay_targets || return 0
+
+	while IFS="${sep}" read -r relay_port addr port provider description
+	do
+		[ -n "${relay_port}" ] || continue
+		cat >>"${config_file}" <<-EOF
+			{
+				"tag": "dns_udp_${relay_port}",
+				"listen": "127.0.0.1",
+				"port": ${relay_port},
+				"protocol": "dokodemo-door",
+				"settings": {
+					"address": "${addr}",
+					"port": ${port},
+					"network": "udp",
+					"timeout": 0,
+					"followRedirect": false
+				}
+			},
+		EOF
+	done <<-EOF
+$(iter_dns_udp_relay_targets)
+EOF
+	return 0
+}
+
+append_xray_dns_relay_inbounds(){
+	local config_file="$1"
+	local tmp_file="${config_file}.dnsrelay"
+	local add_file="${config_file}.dnsrelay.add"
+	local sep="$(printf '\037')"
+	local relay_port addr port provider description
+	local entry_count=0
+
+	[ -f "${config_file}" ] || return 1
+	has_dns_udp_relay_targets || return 0
+
+	cat > "${add_file}" <<-'EOF'
+[]
+EOF
+	while IFS="${sep}" read -r relay_port addr port provider description
+	do
+		[ -n "${relay_port}" ] || continue
+		if cat "${config_file}" | run jq -e --argjson port "${relay_port}" '.inbounds[]? | select(.protocol == "dokodemo-door" and .port == $port)' >/dev/null 2>&1; then
+			continue
+		fi
+		if [ "${entry_count}" -eq 0 ];then
+			cat > "${add_file}" <<-EOF
+[
+  {
+    "tag": "dns_udp_${relay_port}",
+    "listen": "127.0.0.1",
+    "port": ${relay_port},
+    "protocol": "dokodemo-door",
+    "settings": {
+      "address": "${addr}",
+      "port": ${port},
+      "network": "udp",
+      "timeout": 0,
+      "followRedirect": false
+    }
+  }
+]
+EOF
+		else
+			if ! cat "${add_file}" | run jq '. += [{
+				"tag": "dns_udp_'"${relay_port}"'",
+				"listen": "127.0.0.1",
+				"port": '"${relay_port}"',
+				"protocol": "dokodemo-door",
+				"settings": {
+					"address": "'"${addr}"'",
+					"port": '"${port}"',
+					"network": "udp",
+					"timeout": 0,
+					"followRedirect": false
+				}
+			}]' > "${add_file}.tmp"; then
+				rm -rf "${add_file}" "${add_file}.tmp" >/dev/null 2>&1
+				return 1
+			fi
+			mv -f "${add_file}.tmp" "${add_file}"
+		fi
+		entry_count=$((entry_count + 1))
+	done <<-EOF
+$(iter_dns_udp_relay_targets)
+EOF
+
+	if [ "${entry_count}" -eq 0 ];then
+		rm -rf "${add_file}" >/dev/null 2>&1
+		return 0
+	fi
+	if ! cat "${config_file}" | run jq --slurpfile relays "${add_file}" '.inbounds += $relays[0]' > "${tmp_file}"; then
+		rm -rf "${tmp_file}" "${add_file}" >/dev/null 2>&1
+		return 1
+	fi
+	mv -f "${tmp_file}" "${config_file}"
+	rm -rf "${add_file}" >/dev/null 2>&1
+	return 0
+}
+
+append_xray_ipv6_tproxy_inbound() {
+	local config_file="$1"
+	local tmp_file="${config_file}.ipv6"
+	ipv6_proxy_enabled || return 0
+	[ -f "${config_file}" ] || return 1
+	# Reuse the existing 3333 transparent proxy inbound for both IPv4 and IPv6.
+	if cat "${config_file}" | run jq -e '.inbounds[]? | select(.protocol == "dokodemo-door" and .port == 3333)' >/dev/null 2>&1; then
+		return 0
+	fi
+	if ! cat "${config_file}" | run jq '.inbounds += [{"listen":"0.0.0.0","port":3333,"protocol":"dokodemo-door","settings":{"network":"tcp,udp","followRedirect":true}}]' >"${tmp_file}"; then
+		rm -rf "${tmp_file}" >/dev/null 2>&1
+		return 1
+	fi
+	mv "${tmp_file}" "${config_file}"
+}
+
+get_dns(){
+	local type=$1
+	local numb=$2
+
+	# udp, tcp, dot
+	local net="$(get_dns_selected_net "${type}" "${numb}")"
+	local eff_net="$(get_dns_effective_net "${type}" "${numb}")"
+	
+	local dns_opt=$(eval echo \$ss_basic_chng_${type}_${net}_${numb}_opt)
+	local dns_usr=$(eval echo \$ss_basic_chng_${type}_${net}_${numb}_usr)
+
+	if [ "${type}" = "trust" ] && ! proxy_core_supports_udp && [ "${net}" = "udp" ];then
+		return 0
+	fi
+
+	if [ "${eff_net}" == "dot" ];then
+		eff_net=tls
+	fi
+
+	if [ "${net}_${type}_${numb}" == "udp_trust_1" ];then
+		local _port=1055
+	elif [ "${net}_${type}_${numb}" == "udp_trust_2" ];then
+		local _port=1056
+	elif [ "${net}_${type}_${numb}" == "udp_trust_3" ];then
+		local _port=1057
+	fi
+	
+	if [ "${dns_opt}" == "99" ];then
+		dns_usr=$(format_dns_endpoint "${dns_usr}")
+
+		if [ "${eff_net}" == "udp" ];then
+			if [ "${type}" == "trust" ];then
+				echo "udp://127.0.0.1#${_port}?count=0?life=0"
+			else
+				echo "udp://${dns_usr}?count=0?life=0"
+			fi
+		else
+			echo "${eff_net}://${dns_usr}"
+		fi
+	else
+		if [ "${eff_net}" == "udp" ];then
+			if [ "${type}" == "trust" ];then
+				echo "udp://127.0.0.1#${_port}?count=0?life=0"
+			else
+				echo "udp://${dns_opt}?count=0?life=0"
+			fi
+		else
+			echo "${eff_net}://${dns_opt}"
+		fi
+	fi
 }
 
 add_white_black() {
@@ -2145,55 +3216,61 @@ add_white_black() {
 	rm -rf /tmp/chnroute.txt
 	rm -rf /tmp/chnroute6.txt
 
-	# export base rules from rules_ng2 geodata
-	echo_date "通过geotool导出基础规则：chnlist|gfwlist|rotlist|block_list|chnroute|chnroute6"
-	ensure_runtime_base_rules || { close_in_five flag; return 1; }
-	
-	# Batch all static router/ignlist/black_list/white_list ipset additions into a single ipset -R call.
-	local ip_lan="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 192.18.0.0/15 224.0.0.0/4 240.0.0.0/4 223.5.5.5 223.6.6.6 114.114.114.114 114.114.115.115 1.2.4.8 210.2.4.8 117.50.11.11 117.50.22.22 180.76.76.76 119.29.29.29"
-	local node_white_ips="" node_white_domains=""
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" != "2" ]; then
-		local _ssconf_servers=""
-		_ssconf_servers=$(dbus list ssconf | awk -F '=' '/_server_/ && $NF != "" { if (!seen[$NF]++) print $NF }')
-		node_white_ips=$(printf '%s\n' "${_ssconf_servers}" | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$')
-		node_white_domains=$(printf '%s\n' "${_ssconf_servers}" | grep -Ev '^([0-9]{1,3}\.){3}[0-9]{1,3}$')
+	# copy gfwlist.txt & chnlist.txt to tmp
+	echo_date "创建/tmp/chnlist.txt 和 /tmp/gfwlist.txt！"
+	if [ "${ss_basic_mode}" = "7" ] && type fss_shunt_export_runtime_base_rules >/dev/null 2>&1; then
+		if fss_shunt_export_runtime_base_rules; then
+			echo_date "通过geotool批量导出基础规则：chnlist / gfwlist / chnroute / chnroute6。"
+		else
+			echo_date "geotool批量导出基础规则失败，回退使用内置txt/gz规则。"
+			gzip -d -c /koolshare/ss/rules/chnlist.gz >/tmp/chnlist.txt
+			gzip -d -c /koolshare/ss/rules/gfwlist.gz >/tmp/gfwlist.txt
+		fi
+	else
+		gzip -d -c /koolshare/ss/rules/chnlist.gz >/tmp/chnlist.txt
+		gzip -d -c /koolshare/ss/rules/gfwlist.gz >/tmp/gfwlist.txt
 	fi
-	ss_wan_white_ip=$(printf '%s' "${ss_wan_white_ip}" | base64_decode | sed '/#/d')
+	#cp -rf /koolshare/ss/rules/chnlist.txt /tmp/chnlist.txt
+	#cp -rf /koolshare/ss/rules/gfwlist.txt /tmp/gfwlist.txt
+	
+	# {router} foreign dns ip go proxy inside router
+	ipset -! add router 8.8.8.8 >/dev/null 2>&1
+	ipset -! add router 8.8.4.4 >/dev/null 2>&1
+	ipset -! add router 1.1.1.1 >/dev/null 2>&1
+	ipset -! add router 9.9.9.9 >/dev/null 2>&1
+	ipset -! add router 9.9.9.10 >/dev/null 2>&1
+	ipset -! add router 9.9.9.11 >/dev/null 2>&1
+	ipset -! add router 149.112.112.112 >/dev/null 2>&1
+	ipset -! add router 149.112.112.11 >/dev/null 2>&1
+	ipset -! add router 149.112.112.10 >/dev/null 2>&1
 
-	echo_date "应用ignlist与静态IP/CIDR黑白名单"
-	{
-		for ip in 8.8.8.8 8.8.4.4 1.1.1.1 9.9.9.9 9.9.9.10 9.9.9.11 149.112.112.112 149.112.112.11 149.112.112.10; do
-			printf 'add router %s -exist\n' "${ip}"
+	# {ignlist},ip: reserve ip
+	local ip_lan="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 192.18.0.0/15 224.0.0.0/4 240.0.0.0/4 223.5.5.5 223.6.6.6 114.114.114.114 114.114.115.115 1.2.4.8 210.2.4.8 117.50.11.11 117.50.22.22 180.76.76.76 119.29.29.29"
+	echo_date "应用ignlist"
+	for ip in ${ip_lan}
+	do
+		ipset -! add ignlist $ip >/dev/null 2>&1
+	done
+
+	ipset -! add ignlist6 ::1/128 >/dev/null 2>&1
+	ipset -! add ignlist6 fe80::/10 >/dev/null 2>&1
+	
+	# {black_list}, telegram ip
+	if [ "${ss_basic_mode}" != "6" ]; then
+		ip_tg="149.154.0.0/16 91.108.4.0/22 91.108.56.0/24 109.239.140.0/24 67.198.55.0/24"
+		for ip in ${ip_tg}; do
+			ipset -! add black_list $ip >/dev/null 2>&1
 		done
-		for ip in ${ip_lan}; do
-			printf 'add ignlist %s -exist\n' "${ip}"
+	fi
+
+	# {black_list}, black ip
+	if [ -n "${ss_wan_black_ip}" ]; then
+		ss_wan_black_ip=$(echo ${ss_wan_black_ip} | base64_decode | sed '/\#/d')
+		echo_date "应用IP/CIDR黑名单"
+		for ip in ${ss_wan_black_ip}; do
+			ipset -! add black_list ${ip} >/dev/null 2>&1
 		done
-		printf 'add ignlist6 ::1/128 -exist\n'
-		printf 'add ignlist6 fe80::/10 -exist\n'
-		for ip in $(fss_blacklist_ipv4_entries); do
-			printf 'add black_list %s -exist\n' "${ip}"
-		done
-		for ip in ${ss_wan_white_ip} ${node_white_ips}; do
-			printf 'add white_list %s -exist\n' "${ip}"
-		done
-		echo "COMMIT"
-	} | ipset -R >/dev/null 2>&1 || {
-		# Fallback if any malformed user CIDR rejected batch restore
-		for ip in 8.8.8.8 8.8.4.4 1.1.1.1 9.9.9.9 9.9.9.10 9.9.9.11 149.112.112.112 149.112.112.11 149.112.112.10; do
-			ipset -! add router "${ip}" >/dev/null 2>&1
-		done
-		for ip in ${ip_lan}; do
-			ipset -! add ignlist "${ip}" >/dev/null 2>&1
-		done
-		ipset -! add ignlist6 ::1/128 >/dev/null 2>&1
-		ipset -! add ignlist6 fe80::/10 >/dev/null 2>&1
-		for ip in $(fss_blacklist_ipv4_entries); do
-			ipset -! add black_list "${ip}" >/dev/null 2>&1
-		done
-		for ip in ${ss_wan_white_ip} ${node_white_ips}; do
-			ipset -! add white_list "${ip}" >/dev/null 2>&1
-		done
-	}
+	fi
 
 	# {black_list}, black domain
 	local shunt_proxy_file=""
@@ -2233,25 +3310,34 @@ add_white_black() {
 		' >> /tmp/black_list.txt
 	fi
 
-	# {white_list}, white domain (single awk pass instead of per-domain is_domain fork loop)
+	# {white_list}, white ip
+	[ -n "${ISP_DNS1}" ] && ISP_DNS_a="${ISP_DNS1}" || ISP_DNS_a=""
+	[ -n "${IFIP_DNS2}" ] && ISP_DNS_b="${ISP_DNS2}" || ISP_DNS_b=""
+	local ALL_NODE_DOMAINS=$(dbus list ssconf|grep _server_|awk -F"=" '{print $NF}'|sort -u|grep -E "([0-9]{1,3}[\.]){3}[0-9]{1,3}")
+	ss_wan_white_ip=$(echo ${ss_wan_white_ip} | base64_decode | sed '/\#/d')
+	echo_date "应用IP/CIDR白名单"
+	for ip in ${ss_wan_white_ip} ${ALL_NODE_DOMAINS}
+	do
+		ipset -! add white_list $ip >/dev/null 2>&1
+	done
+
+	# {white_list}, white domain
+	true >/tmp/white_list.txt
 	echo_date "生成域名白名单！"
-	{
-		[ -n "${ss_wan_white_domain}" ] && printf '%s' "${ss_wan_white_domain}" | base64_decode
-		[ -n "${node_white_domains}" ] && printf '\n%s\n' "${node_white_domains}"
-		printf '\napple.com\nmicrosoft.com\ndns.msftncsi.com\nworldtimeapi.org\n'
-	} | awk '
-		{
-			sub(/\015$/, "")
-			sub(/#.*/, "")
-			for (i = 1; i <= NF; i++) {
-				d = $i
-				if (d ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || index(d, ":") > 0) continue
-				if (d ~ /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/ && !seen[tolower(d)]++) {
-					print d
-				}
-			}
-		}
-	' > /tmp/white_list.txt
+	local ALL_NODE_DOMAINS=$(dbus list ssconf|grep _server_|awk -F"=" '{print $NF}'|sort -u|grep -Ev "([0-9]{1,3}[\.]){3}[0-9]{1,3}")
+	local wanwhitedomains=$(echo ${ss_wan_white_domain} | base64_decode | sed '/^#/d' | grep "." | sort -u)
+	local ALL_WHITE_DOMAINS=$(echo ${wanwhitedomains} ${ALL_NODE_DOMAINS})
+	if [ -n "${ALL_WHITE_DOMAINS} " ]; then
+		for wan_white_domain in ${ALL_WHITE_DOMAINS}; do
+			if [ -n "$(is_domain ${wan_white_domain})" ]; then
+				echo ${wan_white_domain} >>/tmp/white_list.txt
+			fi
+		done
+	fi	
+
+	for wan_white_domain2 in "apple.com" "microsoft.com" "dns.msftncsi.com" "worldtimeapi.org"; do
+		echo "${wan_white_domain2}" >>/tmp/white_list.txt
+	done
 
 	# {block_list}
 	cp -rf /koolshare/ss/rules/block_list.txt /tmp
@@ -2290,14 +3376,22 @@ auto_start() {
 	[ ! -L "/koolshare/init.d/N99shadowsocks.sh" ] && ln -sf /koolshare/ss/ssconfig.sh /koolshare/init.d/N99shadowsocks.sh
 }
 
-start_ipt2socks() {
-	echo_date "开启ipt2socks进程..."
-	run_bg ipt2socks -p 23456 -l 3333 -b 0.0.0.0 -B :: -n 10000 -R
-	fss_wait_service --bin ipt2socks --port 3333 --proto tcp --pid "$!" --verbose
-}
-
 start_ssr_redir() {
-	start_ipt2socks
+	echo_date "开启ssr-redir进程，用于透明代理."
+	BIN=rss-redir
+	ARG_OBFS=""
+	if [ "${mangle}" == "1" ]; then
+		# tcp udp go ss
+		echo_date "${BIN}的 tcp 走${BIN}."
+		echo_date "${BIN}的 udp 走${BIN}."
+		fire_redir "rss-redir -c ${CONFIG_FILE} -u"
+	else
+		# tcp only go ss
+		echo_date "${BIN}的 tcp 走${BIN}."
+		echo_date "${BIN}的 udp 未开启."
+		fire_redir "rss-redir -c ${CONFIG_FILE}"
+	fi
+	echo_date "${BIN} 启动完毕！"
 
 	# start socks5，socks5端口默认提供，但目前监听在127.0.0.1，所有协议都需要开socks5端口，以前适用于dns tcp远程解析，未来用户开放给用户
 	mihomo_hook_check
@@ -2322,6 +3416,23 @@ fire_redir() {
 	fi
 }
 
+get_path_empty() {
+	if [ -n "$1" ]; then
+		echo [\"$1\"]
+	else
+		echo [\"/\"]
+	fi
+}
+
+
+get_host_empty() {
+	if [ -n "$1" ]; then
+		echo [\"$1\"]
+	else
+		echo [\"\"]
+	fi
+}
+
 get_function_switch() {
 	case "$1" in
 	1)
@@ -2331,6 +3442,87 @@ get_function_switch() {
 		echo "false"
 		;;
 	esac
+}
+
+get_reverse_switch() {
+	case "$1" in
+	1)
+		echo "false"
+		;;
+	0|*)
+		echo "true"
+		;;
+	esac
+}
+
+get_grpc_multimode(){
+	case "$1" in
+	multi)
+		echo true
+		;;
+	gun|*)
+		echo false
+		;;
+	esac
+}
+
+get_ws_header() {
+	if [ -n "$1" ]; then
+		echo {\"Host\": \"$1\"}
+	else
+		echo null
+	fi
+}
+
+get_xray_ws_settings() {
+	local _path="$1"
+	local _host="$2"
+	if [ -z "${_path}" -a -z "${_host}" ]; then
+		echo "{}"
+	else
+		cat <<-EOF
+			{
+				"path": $(get_value_null "${_path}"),
+				"host": $(get_value_null "${_host}")
+			}
+		EOF
+	fi
+}
+
+get_host() {
+	if [ -n "$1" ]; then
+		echo [\"$1\"]
+	else
+		echo null
+	fi
+}
+
+get_xray_ss_http_obfs_tcp_settings() {
+	local _host="$1"
+	local _host_json="[]"
+
+	[ -n "${_host}" ] && _host_json="[\"${_host}\"]"
+	cat <<-EOF
+		{
+			"header": {
+				"type": "http",
+				"request": {
+					"version": "1.1",
+					"method": "GET",
+					"path": ["/"],
+					"headers": {
+						"Host": ${_host_json},
+						"User-Agent": [
+							"Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/55.0.2883.75 Safari/537.36"
+						],
+						"Accept-Encoding": ["gzip, deflate"],
+						"Connection": ["keep-alive"],
+						"Pragma": ["no-cache"]
+					}
+				}
+			}
+		}
+	EOF
 }
 
 write_ss_obfs_start_script() {
@@ -2380,12 +3572,20 @@ start_ss_obfs_helper() {
 	[ -x "${_script}" ] || return 0
 	echo_date "开启simple-obfs混淆辅助进程"
 	sh "${_script}"
-	fss_wait_service --bin obfs-local --pidfile /var/run/obfs_local.pid --verbose
+	detect_running_status obfs-local /var/run/obfs_local.pid
 }
 
 get_value_null(){
 	if [ -n "$1" ]; then
 		echo \"$1\"
+	else
+		echo null
+	fi
+}
+
+get_value_speed(){
+	if [ -n "$1" ]; then
+		echo \"${1}mbps\"
 	else
 		echo null
 	fi
@@ -2399,108 +3599,1025 @@ get_value_empty(){
 	fi
 }
 
-fss_report_xray_migration_error() {
-	local migration="$1"
-	local cur_id="" cur_name=""
-	cur_id="$(fss_get_current_node_id 2>/dev/null || true)"
-	[ -n "${cur_id}" ] && cur_name="$(fss_get_node_field_plain "${cur_id}" name 2>/dev/null || true)"
-	echo_date "================================================================="
-	echo_date "⚠️ 当前节点配置不被新版 Xray-core 支持（并非 fancyss 插件故障）！"
-	[ -n "${cur_name}" ] && echo_date "问题节点：【${cur_name}】（ID: ${cur_id}）"
-	echo_date "${migration}"
-	echo_date "================================================================="
-	[ -n "${cur_id}" ] && fss_cfg_err_map_record_simple "${cur_id}" "${migration}"
-	close_in_five flag
-	return 1
+get_value_congestion(){
+	if [ -n "${ss_basic_hy2_up}" -a -n "${ss_basic_hy2_dl}" ]; then
+		if [ -z "${ss_basic_hy2_cg}" ];then
+			# 之前的版本没有开放此选项，帮用户设置为brutal
+			echo \"brutal\"
+		else
+			# 上下行都设置了且正确，此时可以使用用户选择的congestion
+			echo \"$1\"
+		fi
+	elif [ -z "${ss_basic_hy2_up}" -a -z "${ss_basic_hy2_dl}" ]; then
+		echo \"bbr\"
+	fi
 }
 
-fss_build_single_xray_config() {
-	local node_id="$1"
-	local out_file="$2"
-	shift 2
-	local node_tool="" build_out="" err_file="/tmp/fss_build_cfg.$$.err"
-	FSS_BUILD_CFG_OUTBOUND_SERVER=""
-	FSS_BUILD_CFG_RELAY_ID=""
-	node_tool="$(fss_pick_node_tool 2>/dev/null)" || {
-		echo_date "❌错误：未找到 node-tool，无法生成Xray配置文件！"
-		close_in_five flag
-		return 1
-	}
-	rm -f "${out_file}" "${err_file}" >/dev/null 2>&1
-	if ! build_out=$("${node_tool}" build-config --id "${node_id}" --output "${out_file}" "$@" 2>"${err_file}"); then
-		local err_msg="$(cat "${err_file}" 2>/dev/null)"
-		rm -f "${err_file}" >/dev/null 2>&1
-		echo_date "❌错误：node-tool 生成节点(${node_id})Xray配置失败！${err_msg}"
-		close_in_five flag
-		return 1
+get_hy2_port(){
+	local _match1=$(echo $1 | grep -Eo ",")
+	local _match2=$(echo $1 | grep -Eo "-")
+	if [ -z "${_match1}" -a -z "${_match2}" ]; then
+		# single port
+		echo "$1"
+	else
+		# multi port or port range
+		echo null
 	fi
-	rm -f "${err_file}" >/dev/null 2>&1
-	FSS_BUILD_CFG_OUTBOUND_SERVER="$(printf '%s\n' "${build_out}" | sed -n 's/^outbound_server: //p' | sed -n '1p')"
-	FSS_BUILD_CFG_RELAY_ID="$(printf '%s\n' "${build_out}" | sed -n 's/^relay_id: //p' | sed -n '1p')"
-	[ -s "${out_file}" ]
+}
+
+get_hy2_udphop_port(){
+	local _match1=$(echo $1 | grep -Eo ",")
+	local _match2=$(echo $1 | grep -Eo "-")
+	if [ -z "${_match1}" -a -z "${_match2}" ]; then
+		# single port
+		echo \"\"
+	else
+		# multi port or port range
+		echo \"$1\"
+	fi
+}
+
+get_hy2_quic_params(){
+	local _port="$1"
+	local _congestion="$(get_value_congestion ${ss_basic_hy2_cg})"
+	local _brutal_up="$(get_value_speed ${ss_basic_hy2_up})"
+	local _brutal_down="$(get_value_speed ${ss_basic_hy2_dl})"
+	local _hop_ports="$(get_hy2_udphop_port "${_port}")"
+	local _need_comma=""
+
+	if [ "${_congestion}" = "null" -a "${_brutal_up}" = "null" -a "${_brutal_down}" = "null" -a "${_hop_ports}" = "\"\"" ]; then
+		echo "null"
+		return 0
+	fi
+
+	echo "{"
+	if [ "${_congestion}" != "null" ]; then
+		echo "						\"congestion\": ${_congestion}"
+		_need_comma=","
+	fi
+	if [ "${_brutal_up}" != "null" ]; then
+		echo "						${_need_comma}\"brutalUp\": ${_brutal_up}"
+		_need_comma=","
+	fi
+	if [ "${_brutal_down}" != "null" ]; then
+		echo "						${_need_comma}\"brutalDown\": ${_brutal_down}"
+		_need_comma=","
+	fi
+	if [ "${_hop_ports}" != "\"\"" ]; then
+		echo "						${_need_comma}\"udpHop\": {"
+		echo "							\"ports\": ${_hop_ports},"
+		echo "							\"interval\": 30"
+		echo "						}"
+	fi
+	echo "					}"
+}
+
+append_hy2_finalmask(){
+	local _target_file="$1"
+	local _quic_params="$(get_hy2_quic_params "${ss_basic_hy2_port}")"
+
+	if [ "${_quic_params}" = "null" -a ! \( "${ss_basic_hy2_obfs}" = "1" -a -n "${ss_basic_hy2_obfs_pass}" \) ]; then
+		return 0
+	fi
+
+	cat >>"${_target_file}" <<-EOF
+					,"finalmask": {
+	EOF
+	if [ "${_quic_params}" != "null" ]; then
+		cat >>"${_target_file}" <<-EOF
+						"quicParams": ${_quic_params}
+		EOF
+	fi
+	if [ "${ss_basic_hy2_obfs}" = "1" -a -n "${ss_basic_hy2_obfs_pass}" ]; then
+		if [ "${_quic_params}" != "null" ]; then
+			cat >>"${_target_file}" <<-EOF
+						,
+			EOF
+		fi
+		cat >>"${_target_file}" <<-EOF
+						"udp": [
+						{
+							"type": "salamander",
+							"settings": {
+								"password": "${ss_basic_hy2_obfs_pass}"
+							}
+						}]
+		EOF
+	fi
+	cat >>"${_target_file}" <<-EOF
+					}
+	EOF
 }
 
 creat_vmess_json() {
-	local migration=""
-	if [ "${ss_basic_v2ray_use_json}" != "1" ] && migration=$(fss_xray_form_transport_issue "${ss_basic_v2ray_network}" "${ss_basic_v2ray_headtype_kcp}" "${ss_basic_v2ray_kcp_seed}" "" "${ss_basic_v2ray_network_security}" "3" "${ss_basic_server}" "" "${ss_basic_v2ray_network_security_ai}"); then
-		fss_report_xray_migration_error "${migration}"
-		return 1
+	if [ -z "{WEB_ACTION}" ]; then
+		if [ -n "${WAN_ACTION}" ]; then
+			echo_date "检测到网络拨号/开机触发启动，不创建vmess配置文件，使用上次的配置文件！"
+			return 0
+		fi
+	else
+		echo_date "创建vmess配置文件到${VMESS_CONFIG_FILE}"
 	fi
-	echo_date "生成Xray的VMess配置文件到${VMESS_CONFIG_FILE}"
-	fss_build_single_xray_config "${ssconf_basic_node}" "${VMESS_CONFIG_FILE}" || return 1
-	if [ "${ss_basic_v2ray_use_json}" = "1" ]; then
-		if [ -n "${FSS_BUILD_CFG_OUTBOUND_SERVER}" ]; then
-			ss_basic_server_orig="${FSS_BUILD_CFG_OUTBOUND_SERVER}"
-			fss_set_current_node_field_plain server "${ss_basic_server_orig}"
-		elif [ -n "${ss_basic_server_orig}" ]; then
+	
+	rm -rf "${VMESS_CONFIG_TEMP}"
+	rm -rf "${VMESS_CONFIG_FILE}"
+	if [ "${ss_basic_v2ray_use_json}" != "1" ]; then
+		echo_date 生成vmess协议配置文件
+		local tcp="null"
+		local kcp="null"
+		local ws="null"
+		local h2="null"
+		local qc="null"
+		local gr="null"
+		local tls="null"
+
+		if [ "$ss_basic_v2ray_mux_enable" == "1" -a -z "$ss_basic_v2ray_mux_concurrency" ];then
+			local ss_basic_v2ray_mux_concurrency=8
+		fi
+
+		if [ "$ss_basic_v2ray_mux_enable" != "1" ];then
+			local ss_basic_v2ray_mux_concurrency="-1"
+		fi
+		
+		if [ -z "$ss_basic_v2ray_network_security" ];then
+			local ss_basic_v2ray_network_security="none"
+		fi
+
+		if [ "$ss_basic_v2ray_network_security" == "none" ];then
+			ss_basic_v2ray_network_security_ai=""
+			ss_basic_v2ray_network_security_alpn_h2=""
+			ss_basic_v2ray_network_security_alpn_http=""
+			ss_basic_v2ray_network_security_sni=""
+		fi
+
+		local alpn_h2=${ss_basic_v2ray_network_security_alpn_h2}
+		local alpn_ht=${ss_basic_v2ray_network_security_alpn_http}
+
+		if [ "${alpn_h2}" == "1" -a "${alpn_ht}" == "1" ];then
+			local apln="[\"h2\",\"http/1.1\"]"
+		elif [ "${alpn_h2}" != "1" -a "${alpn_ht}" == "1" ];then
+			local apln="[\"http/1.1\"]"
+		elif [ "${alpn_h2}" == "1" -a "${alpn_ht}" != "1" ];then
+			local apln="[\"h2\"]"
+		elif [ "${alpn_h2}" != "1" -a "${alpn_ht}" != "1" ];then
+			local apln="null"
+		fi
+
+		# 如果sni空，host不空，用host代替
+		if [ -z "${ss_basic_v2ray_network_security_sni}" ];then
+			if [ -n "${ss_basic_v2ray_network_host}" ];then
+				local ss_basic_v2ray_network_security_sni="${ss_basic_v2ray_network_host}"
+			else
+				local ss_basic_v2ray_network_security_sni=""
+			fi
+		fi
+
+		# 如果sni空，host空，用server domain代替
+		if [ -z "${ss_basic_v2ray_network_security_sni}" -a -z "${ss_basic_v2ray_network_host}" ];then
+			# 判断是否域名，是就填入
+			tmp=$(__valid_ip "${ss_basic_server_orig}")
+			if [ $? == 0 ]; then
+				# server is ip address format
+				local ss_basic_v2ray_network_security_sni=""
+			else
+				# likely to be domain
+				local ss_basic_v2ray_network_security_sni="${ss_basic_server_orig}"
+			fi
+		fi
+
+		if [ "${ss_basic_v2ray_network_security}" == "tls" ];then
+			local tls="{
+					\"alpn\": ${apln}
+					,\"serverName\": $(get_value_null $ss_basic_v2ray_network_security_sni)
+					}"
+		else
+			local tls="null"
+		fi
+
+		local ss_basic_v2ray_network_host_raw="${ss_basic_v2ray_network_host}"
+		local ss_basic_v2ray_network_host_list="${ss_basic_v2ray_network_host_raw}"
+		# incase multi-domain input
+		if [ "$(echo $ss_basic_v2ray_network_host_list | grep ",")" ]; then
+			ss_basic_v2ray_network_host_list=$(echo $ss_basic_v2ray_network_host_list | sed 's/,/", "/g')
+		fi
+
+		case "$ss_basic_v2ray_network" in
+		tcp)
+			if [ "$ss_basic_v2ray_headtype_tcp" == "http" ]; then
+				local tcp="{
+					\"header\": {
+					\"type\": \"http\"
+					,\"request\": {
+					\"version\": \"1.1\"
+					,\"method\": \"GET\"
+					,\"path\": $(get_path_empty $ss_basic_v2ray_network_path)
+					,\"headers\": {
+					\"Host\": $(get_host_empty $ss_basic_v2ray_network_host_list),
+					\"User-Agent\": [
+					\"Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/55.0.2883.75 Safari/537.36\"
+					,\"Mozilla/5.0 (iPhone; CPU iPhone OS 10_0_2 like Mac OS X) AppleWebKit/601.1 (KHTML, like Gecko) CriOS/53.0.2785.109 Mobile/14A456 Safari/601.1.46\"
+					]
+					,\"Accept-Encoding\": [\"gzip, deflate\"]
+					,\"Connection\": [\"keep-alive\"]
+					,\"Pragma\": \"no-cache\"
+					}
+					}
+					}
+					}"
+			else
+				local tcp="null"
+			fi
+			;;
+		kcp)
+			local kcp="{
+				\"mtu\": 1350
+				,\"tti\": 50
+				,\"uplinkCapacity\": 12
+				,\"downlinkCapacity\": 100
+				,\"congestion\": false
+				,\"readBufferSize\": 2
+				,\"writeBufferSize\": 2
+				,\"header\": {
+				\"type\": \"$ss_basic_v2ray_headtype_kcp\"
+				}
+				,\"seed\": $(get_value_null $ss_basic_v2ray_kcp_seed)
+				}"
+			;;
+		ws)
+			local ws="$(get_xray_ws_settings "${ss_basic_v2ray_network_path}" "${ss_basic_v2ray_network_host_raw}")"
+			;;
+		h2)
+
+			local h2="{
+				\"path\": $(get_value_empty $ss_basic_v2ray_network_path)
+				,\"host\": $(get_host $ss_basic_v2ray_network_host_list)
+				}"
+			;;
+		quic)
+			local qc="{
+				\"security\": $(get_value_empty $ss_basic_v2ray_network_host_raw),
+				\"key\": $(get_value_empty $ss_basic_v2ray_network_path),
+				\"header\": {
+				\"type\": \"${ss_basic_v2ray_headtype_quic}\"
+				}
+				}"
+			;;
+		grpc)
+			local gr="{
+				\"serviceName\": $(get_value_empty $ss_basic_v2ray_network_path),
+				\"authority\": $(get_value_empty $ss_basic_v2ray_grpc_authority),
+				\"multiMode\": $(get_grpc_multimode ${ss_basic_v2ray_grpc_mode})
+				}"
+			;;
+		esac
+		# log area
+		cat >"${VMESS_CONFIG_TEMP}" <<-EOF
+			{
+			"log": {
+				"access": "none",
+				"error": "none",
+				"loglevel": "none"
+			},
+		EOF
+		
+		# inbounds area (23456 for socks5)
+		cat >>"$VMESS_CONFIG_TEMP" <<-EOF
+			"inbounds": [
+		EOF
+
+		# when user use udp trust dns in chinadns-ng
+		gen_xray_dns_inbound ${VMESS_CONFIG_TEMP}
+		
+		cat >>"$VMESS_CONFIG_TEMP" <<-EOF
+				{
+					"port": 23456,
+					"listen": "127.0.0.1",
+					"protocol": "socks",
+					"settings": {
+						"auth": "noauth",
+						"udp": true,
+						"ip": "127.0.0.1"
+					}
+				},
+				{
+					"listen": "0.0.0.0",
+					"port": 3333,
+					"protocol": "dokodemo-door",
+					"settings": {
+						"network": "tcp,udp",
+						"followRedirect": true
+					}
+				}
+			],
+		EOF
+		# outbounds area
+		cat >>"$VMESS_CONFIG_TEMP" <<-EOF
+			"outbounds": [
+				{
+					"tag": "proxy",
+					"protocol": "vmess",
+					"settings": {
+						"vnext": [
+							{
+								"address": "${ss_basic_server}",
+								"port": $ss_basic_port,
+								"users": [
+									{
+										"id": "$ss_basic_v2ray_uuid"
+										,"alterId": $ss_basic_v2ray_alterid
+										,"security": "$ss_basic_v2ray_security"
+									}
+								]
+							}
+						]
+					},
+					"streamSettings": {
+						"network": "$ss_basic_v2ray_network"
+						,"security": "$ss_basic_v2ray_network_security"
+						,"tlsSettings": $tls
+						,"tcpSettings": $tcp
+						,"kcpSettings": $kcp
+						,"wsSettings": $ws
+						,"httpSettings": $h2
+						,"quicSettings": $qc
+						,"grpcSettings": $gr
+					},
+					"mux": {
+						"enabled": $(get_function_switch $ss_basic_v2ray_mux_enable),
+						"concurrency": $ss_basic_v2ray_mux_concurrency
+					}
+				}
+			]
+			}
+		EOF
+		echo_date "解析vmess协议配置文件"
+		run jq 'del(.. | nulls)' ${VMESS_CONFIG_TEMP} > /tmp/jq_strip_tmp.txt 2>/dev/null && mv /tmp/jq_strip_tmp.txt ${VMESS_CONFIG_TEMP}
+		run jq --tab . ${VMESS_CONFIG_TEMP} >/tmp/jq_para_tmp.txt 2>&1
+		if [ "$?" != "0" ];then
+			echo_date "json配置解析错误，错误信息如下："
+			echo_date $(cat /tmp/jq_para_tmp.txt) 
+			echo_date "请更正你的错误然后重试！！"
+			rm -rf /tmp/jq_para_tmp.txt
+			close_in_five flag
+		fi
+		run jq --tab . $VMESS_CONFIG_TEMP >"${VMESS_CONFIG_FILE}"
+		echo_date "$vmess协议配置文件写入成功到${VMESS_CONFIG_FILE}"
+		if ! append_xray_ipv6_tproxy_inbound "${VMESS_CONFIG_FILE}"; then
+			echo_date "错误：追加IPv6透明代理入口到${VCORE_NAME}配置文件失败！"
+			close_in_five flag
+		fi
+	else
+		echo_date "使用自定义的${VCORE_NAME} json配置文件"
+		echo "$ss_basic_v2ray_json" | base64_decode >"$VMESS_CONFIG_TEMP"
+		local OB=$(cat "$VMESS_CONFIG_TEMP" | run jq .outbound)
+		local OBS=$(cat "$VMESS_CONFIG_TEMP" | run jq .outbounds)
+
+		# 兼容旧格式：outbound
+		if [ "$OB" != "null" ]; then
+			OUTBOUNDS=$(cat "$VMESS_CONFIG_TEMP" | run jq .outbound)
+		fi
+		
+		# 新格式：outbound[]
+		if [ "$OBS" != "null" ]; then
+			OUTBOUNDS=$(cat "$VMESS_CONFIG_TEMP" | run jq .outbounds[0])
+		fi
+		local TEMPLATE="{
+							\"log\": {
+								\"access\": \"none\",
+								\"error\": \"none\",
+								\"loglevel\": \"none\"
+							},
+							\"inbounds\": [
+								{
+									\"port\": 23456,
+									\"listen\": \"127.0.0.1\",
+									\"protocol\": \"socks\",
+									\"settings\": {
+										\"auth\": \"noauth\",
+										\"udp\": true,
+										\"ip\": \"127.0.0.1\",
+										\"clients\": null
+									},
+									\"streamSettings\": null
+								},
+								{
+									\"listen\": \"0.0.0.0\",
+									\"port\": 3333,
+									\"protocol\": \"dokodemo-door\",
+									\"settings\": {
+										\"network\": \"tcp,udp\",
+										\"followRedirect\": true
+									}
+								}
+							]
+						}"
+		echo_date "解析${VCORE_NAME}配置文件"
+		echo ${TEMPLATE} | run jq --argjson args "$OUTBOUNDS" '. + {outbounds: [$args]}' >"$VMESS_CONFIG_FILE"
+		echo_date "${VCORE_NAME}配置文件写入成功到$VMESS_CONFIG_FILE"
+		if [ -n "${ss_basic_server}" ];then
+			rewrite_xray_like_outbound_server "${VMESS_CONFIG_FILE}" "${ss_basic_server}"
+		fi
+		if ! append_xray_dns_relay_inbounds "${VMESS_CONFIG_FILE}"; then
+			echo_date "错误：追加DNS UDP relay入口到${VCORE_NAME}配置文件失败！"
+			close_in_five flag
+		fi
+		if ! append_xray_ipv6_tproxy_inbound "${VMESS_CONFIG_FILE}"; then
+			echo_date "错误：追加IPv6透明代理入口到${VCORE_NAME}配置文件失败！"
+			close_in_five flag
+		fi
+
+		if [ -n "${ss_basic_server_orig}" ]; then
 			fss_set_current_node_field_plain server "${ss_basic_server_orig}"
 		else
 			echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
-			echo_date "+       没有检测到你的v2ray服务器地址，如果你确定你的配置是正确的        +"
-			echo_date "+   请自行将v2ray服务器的ip地址填入【IP/CIDR】黑名单中，以确保正常使用   +"
+			echo_date "+       没有检测到你的${VCORE_NAME}服务器地址，如果你确定你的配置是正确的        +"
+			echo_date "+   请自行将${VCORE_NAME}服务器的ip地址填入【IP/CIDR】黑名单中，以确保正常使用   +"
 			echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 		fi
 	fi
-	echo_date "Xray配置文件写入成功到${VMESS_CONFIG_FILE}"
+
+	# test v2ray Configuration generated from user json then run by xray
+	echo_date "测试${VCORE_NAME}配置文件"
+	test_xray_conf $VMESS_CONFIG_FILE
+	case $? in
+	0)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "${VCORE_NAME}配置文件通过测试!!!"
+		;;
+	2)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "${VCORE_NAME}配置文件没有通过测试，尝试删除fingerprint配置后重试！"
+		run jq 'del(.. | .fingerprint?)' $VMESS_CONFIG_FILE | run sponge $VMESS_CONFIG_FILE
+		test_xray_conf $VMESS_CONFIG_FILE
+		case $? in
+		0)
+			echo_date "测试结果：${_test_ret}"
+			echo_date "${VCORE_NAME}配置文件通过测试!!!"
+			;;
+		*)
+			echo_date "测试结果：${_test_ret}"
+			echo_date "${VCORE_NAME}配置文件没有通过测试，请检查设置!!!"
+			rm -rf "$VMESS_CONFIG_TEMP"
+			rm -rf "$VMESS_CONFIG_FILE"
+			close_in_five flag
+			;;
+		esac
+		;;
+	*)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "${VCORE_NAME}配置文件没有通过测试，请检查设置!!!"
+		rm -rf "$VMESS_CONFIG_TEMP"
+		rm -rf "$VMESS_CONFIG_FILE"
+		close_in_five flag
+		;;
+	esac
 }
 
 creat_xray_ss_json() {
-	echo_date "创建$(__get_type_abbr_name)节点配置文件到${SS_CONFIG_FILE}"
-	FSS_SINGLE_OBFS_NEED_START="0"
+	if [ -z "${WEB_ACTION}" ]; then
+		# 非web提交
+		if [ -n "${WAN_ACTION}" ]; then
+			echo_date "检测到网络拨号/开机触发启动，不创建$(__get_type_abbr_name)配置文件，使用上次的配置文件！"
+			start_ss_obfs_helper
+			return 0
+		fi
+	else
+		echo_date "创建$(__get_type_abbr_name)节点配置文件到${VLESS_CONFIG_FILE}"
+	fi
+	rm -f /koolshare/ss/start-obfs.sh >/dev/null 2>&1
+
+	# log area
+	cat >"${SS_CONFIG_TEMP}" <<-EOF
+		{
+		"log": {
+			"access": "none",
+			"error": "none",
+			"loglevel": "none"
+		},
+	EOF
+	
+	# inbounds area (23456 for socks5)
+	cat >>"${SS_CONFIG_TEMP}" <<-EOF
+		"inbounds": [
+	EOF
+
+	# when user use udp trust dns in chinadns-ng
+	gen_xray_dns_inbound ${SS_CONFIG_TEMP}
+	
+	cat >>"${SS_CONFIG_TEMP}" <<-EOF
+			{
+				"port": 23456,
+				"listen": "127.0.0.1",
+				"protocol": "socks",
+				"settings": {
+					"auth": "noauth",
+					"udp": true,
+					"ip": "127.0.0.1"
+				}
+			},
+			{
+				"listen": "0.0.0.0",
+				"port": 3333,
+				"protocol": "dokodemo-door",
+				"settings": {
+					"network": "tcp,udp",
+					"followRedirect": true
+				}
+			}
+		],
+	EOF
+	# outbounds area
+	local _xray_ss_server="${ss_basic_server}"
+	local _xray_ss_port="${ss_basic_port}"
+	local _xray_ss_uot="false"
+	local _xray_ss_network="raw"
+	local _xray_ss_tcp_settings=""
+	local _xray_ss_tcp_settings_line=""
+
 	if [ "${ss_basic_ss_obfs}" = "http" ]; then
-		rm -f /koolshare/ss/start-obfs.sh >/dev/null 2>&1
 		echo_date "检测到SS http obfs，使用Xray原生HTTP伪装运行。"
-		fss_build_single_xray_config "${ssconf_basic_node}" "${SS_CONFIG_FILE}" || return 1
+		_xray_ss_network="tcp"
+		_xray_ss_uot="true"
+		_xray_ss_tcp_settings="$(get_xray_ss_http_obfs_tcp_settings "${ss_basic_ss_obfs_host}")"
+		_xray_ss_tcp_settings_line=',"tcpSettings": '"${_xray_ss_tcp_settings}"
 	elif [ "${ss_basic_ss_obfs}" = "tls" ]; then
 		echo_date "检测到SS tls obfs，生成/koolshare/ss/start-obfs.sh辅助启动脚本。"
-		local obfs_port=""
-		if [ "${shunt_hot_restart:-0}" = "1" ] && [ -s "${shunt_prev_xray_json:-}" ] && wan_ss_obfs_ready >/dev/null 2>&1; then
-			obfs_port="$(jq -r 'first(.outbounds[]? | select((.tag=="proxy" or (.tag | test("^proxy[0-9]+$"))) and .protocol=="shadowsocks") | .settings.servers[0] | select(.address=="127.0.0.1") | .port) // empty' "${shunt_prev_xray_json}" 2>/dev/null || true)"
+		if [ "${ss_basic_tfo}" == "1" -a "${LINUX_VER}" != "26" ]; then
+			local OBFS_ARG="--fast-open"
+			echo 3 >/proc/sys/net/ipv4/tcp_fastopen
+		else
+			local OBFS_ARG=""
 		fi
-		case "${obfs_port}" in ''|*[!0-9]*) obfs_port="$(get_rand_port)" ;; esac
-		write_ss_obfs_start_script "/koolshare/ss/start-obfs.sh" "${ss_basic_server}" "${ss_basic_port}" "${obfs_port}" "${ss_basic_ss_obfs}" "${ss_basic_ss_obfs_host}" ""
-		FSS_SINGLE_OBFS_NEED_START="1"
-		fss_build_single_xray_config "${ssconf_basic_node}" "${SS_CONFIG_FILE}" --obfs-port "${obfs_port}" || return 1
-	else
-		rm -f /koolshare/ss/start-obfs.sh >/dev/null 2>&1
-		fss_build_single_xray_config "${ssconf_basic_node}" "${SS_CONFIG_FILE}" || return 1
+		local obfs_port=$(get_rand_port)
+		write_ss_obfs_start_script "/koolshare/ss/start-obfs.sh" "${ss_basic_server}" "${ss_basic_port}" "${obfs_port}" "${ss_basic_ss_obfs}" "${ss_basic_ss_obfs_host}" "${OBFS_ARG}"
+		start_ss_obfs_helper
+		_xray_ss_server="127.0.0.1"
+		_xray_ss_port="${obfs_port}"
+		_xray_ss_uot="true"
 	fi
+
+	if [ "${ss_basic_ss_obfs}" = "http" -o "${ss_basic_ss_obfs}" = "tls" ]; then
+		# gen xray outbound
+		cat >>"${SS_CONFIG_TEMP}" <<-EOF
+			"outbounds": [
+				{
+					"tag": "proxy",
+					"protocol": "shadowsocks",
+					"settings": {
+						"servers": [
+							{
+								"address": "${_xray_ss_server}"
+								,"port": ${_xray_ss_port}
+								,"password": "${ss_basic_password}"
+								,"method": "${ss_basic_method}"
+								,"uot": ${_xray_ss_uot}
+							}
+						]
+					},
+					"streamSettings": {
+						"network": "${_xray_ss_network}"
+						${_xray_ss_tcp_settings_line}
+					},
+					"sockopt": {
+						"tcpFastOpen": $(get_function_switch ${ss_basic_tfo}),
+						"tcpMptcp": false,
+						"tcpcongestion": "bbr"
+					}
+				}
+			]
+			}
+		EOF
+	else
+		# gen xray outbound
+		cat >>"${SS_CONFIG_TEMP}" <<-EOF
+			"outbounds": [
+				{
+					"tag": "proxy",
+					"protocol": "shadowsocks",
+					"settings": {
+						"servers": [
+							{
+								"address": "${ss_basic_server}"
+								,"port": ${ss_basic_port}
+								,"password": "${ss_basic_password}"
+								,"method": "${ss_basic_method}"
+								,"uot": false
+							}
+						]
+					},
+					"streamSettings": {
+						"network": "raw"
+					},
+					"sockopt": {
+						"tcpFastOpen": $(get_function_switch ${ss_basic_tfo}),
+						"tcpMptcp": false,
+						"tcpcongestion": "bbr"
+					}			
+				}
+			]
+			}
+		EOF
+	fi
+	
+	echo_date "解析Xray配置文件"
+	run jq 'del(.. | nulls)' ${SS_CONFIG_TEMP} > /tmp/jq_strip_tmp.txt 2>/dev/null && mv /tmp/jq_strip_tmp.txt ${SS_CONFIG_TEMP}
+	if [ "${LINUX_VER}" == "26" ]; then
+		sed -i '/tcpFastOpen/d' ${SS_CONFIG_TEMP} 2>/dev/null
+	fi
+	run jq --tab . $SS_CONFIG_TEMP >/tmp/jq_para_tmp.txt 2>&1
+	if [ "$?" != "0" ];then
+		echo_date "json配置解析错误，错误信息如下："
+		echo_date $(cat /tmp/jq_para_tmp.txt) 
+		echo_date "请更正你的错误然后重试！！"
+		rm -rf /tmp/jq_para_tmp.txt
+		close_in_five flag
+	fi
+	run jq --tab . ${SS_CONFIG_TEMP} >${SS_CONFIG_FILE}
 	echo_date "Xray配置文件写入成功到${SS_CONFIG_FILE}"
+	if ! append_xray_ipv6_tproxy_inbound "${SS_CONFIG_FILE}"; then
+		echo_date "错误：追加IPv6透明代理入口到Xray配置文件失败！"
+		close_in_five flag
+	fi
 }
 
 creat_vless_json() {
-	local migration=""
-	if [ "${ss_basic_xray_use_json}" != "1" ] && migration=$(fss_xray_form_transport_issue "${ss_basic_xray_network}" "${ss_basic_xray_headtype_kcp}" "${ss_basic_xray_kcp_seed}" "${ss_basic_xray_flow}" "${ss_basic_xray_network_security}" "4" "${ss_basic_server}" "${ss_basic_xray_encryption}" "${ss_basic_xray_network_security_ai}"); then
-		fss_report_xray_migration_error "${migration}"
-		return 1
+	if [ -z "{WEB_ACTION}" ]; then
+		if [ -n "${WAN_ACTION}" ]; then
+			echo_date "检测到网络拨号/开机触发启动，不创建$(__get_type_abbr_name)配置文件，使用上次的配置文件！"
+			return 0
+		fi
+	else
+		echo_date "创建$(__get_type_abbr_name)节点配置文件到${VLESS_CONFIG_FILE}"
 	fi
-	echo_date "生成Xray配置文件到${VLESS_CONFIG_FILE}"
-	fss_build_single_xray_config "${ssconf_basic_node}" "${VLESS_CONFIG_FILE}" || return 1
-	if [ "${ss_basic_xray_use_json}" = "1" ]; then
-		if [ -n "${FSS_BUILD_CFG_OUTBOUND_SERVER}" ]; then
-			ss_basic_server_orig="${FSS_BUILD_CFG_OUTBOUND_SERVER}"
-			fss_set_current_node_field_plain server "${ss_basic_server_orig}"
-		elif [ -n "${ss_basic_server_orig}" ]; then
+
+	local tmp xray_server_ip
+	rm -rf "${VLESS_CONFIG_TEMP}"
+	rm -rf "${VLESS_CONFIG_FILE}"
+	if [ "${ss_basic_xray_use_json}" != "1" ]; then
+		echo_date "生成Xray配置文件"
+		local tcp="null"
+		local kcp="null"
+		local ws="null"
+		local h2="null"
+		local qc="null"
+		local gr="null"
+		local tls="null"
+		local reali="null"
+		local xht="null"
+		local htup="null"
+
+		if [ -z "$ss_basic_xray_network_security" ];then
+			local ss_basic_xray_network_security="none"
+		fi
+		[ -z "${ss_basic_xray_prot}" ] && ss_basic_xray_prot="vless"
+		[ -z "${ss_basic_xray_encryption}" ] && ss_basic_xray_encryption="none"
+
+		if [ "${ss_basic_xray_network_security}" == "none" ];then
+			if [ "${ss_basic_xray_prot}" != "vless" ] || [ "${ss_basic_xray_encryption}" = "none" ];then
+				ss_basic_xray_flow=""
+			fi
+			ss_basic_xray_network_security_ai=""
+			ss_basic_xray_network_security_alpn_h2=""
+			ss_basic_xray_network_security_alpn_http=""
+			ss_basic_xray_network_security_sni=""
+		fi
+
+		#if [ "${ss_basic_xray_network_security}" == "tls" ];then
+		#	ss_basic_xray_flow=""
+		#fi
+
+		local alpn_h2=${ss_basic_xray_network_security_alpn_h2}
+		local alpn_ht=${ss_basic_xray_network_security_alpn_http}
+		if [ "${alpn_h2}" == "1" -a "${alpn_ht}" == "1" ];then
+			local apln="[\"h2\",\"http/1.1\"]"
+		elif [ "${alpn_h2}" != "1" -a "${alpn_ht}" == "1" ];then
+			local apln="[\"http/1.1\"]"
+		elif [ "${alpn_h2}" == "1" -a "${alpn_ht}" != "1" ];then
+			local apln="[\"h2\"]"
+		elif [ "${alpn_h2}" != "1" -a "${alpn_ht}" != "1" ];then
+			local apln="null"
+		fi
+
+		# 如果sni空，host不空，用host代替
+		if [ -z "${ss_basic_xray_network_security_sni}" ];then
+			if [ -n "${ss_basic_xray_network_host}" ];then
+				local ss_basic_xray_network_security_sni="${ss_basic_xray_network_host}"
+			else
+				local ss_basic_xray_network_security_sni=""
+			fi
+		fi
+
+		# 如果sni空，host空，用server domain代替
+		if [ -z "${ss_basic_xray_network_security_sni}" -a -z "${ss_basic_xray_network_host}" ];then
+			# 判断是否域名，是就填入
+			tmp=$(__valid_ip "${ss_basic_server_orig}")
+			if [ $? == 0 ]; then
+				# server is ip address format
+				local ss_basic_xray_network_security_sni=""
+			else
+				# likely to be domain
+				local ss_basic_xray_network_security_sni="${ss_basic_server_orig}"
+			fi
+		fi
+
+		if [ "${ss_basic_xray_network_security}" == "tls" ];then
+			if [ -z "${ss_basic_xray_fingerprint}" ];then
+				echo_date "fingerprint为空，默认使用chrome作为指纹"
+				ss_basic_xray_fingerprint="chrome"
+				fss_set_current_node_field_plain xray_fingerprint "chrome"
+			fi
+			local tls="{
+					\"alpn\": ${apln}
+					,\"serverName\": $(get_value_null ${ss_basic_xray_network_security_sni})
+					,\"fingerprint\": $(get_value_empty ${ss_basic_xray_fingerprint})
+					,\"pinnedPeerCertSha256\": $(get_value_empty ${ss_basic_xray_pcs})
+					,\"verifyPeerCertByName\": $(get_value_empty ${ss_basic_xray_vcn})
+					}"
+		else
+			local tls="null"
+		fi
+
+		if [ "${ss_basic_xray_network_security}" == "reality" ];then
+			local reali="{
+					\"show\": $(get_function_switch $ss_basic_xray_show)
+					,\"fingerprint\": $(get_value_empty $ss_basic_xray_fingerprint)
+					,\"serverName\": $(get_value_null $ss_basic_xray_network_security_sni)
+					,\"publicKey\": $(get_value_null $ss_basic_xray_publickey)
+					,\"shortId\": $(get_value_empty $ss_basic_xray_shortid)
+					,\"spiderX\": $(get_value_empty $ss_basic_xray_spiderx)
+					}"
+		else
+			local reali="null"		
+		fi
+		local ss_basic_xray_network_host_raw="${ss_basic_xray_network_host}"
+		local ss_basic_xray_network_host_list="${ss_basic_xray_network_host_raw}"
+		# incase multi-domain input
+		if [ "$(echo $ss_basic_xray_network_host_list | grep ",")" ]; then
+			ss_basic_xray_network_host_list=$(echo ${ss_basic_xray_network_host_list} | sed 's/,/", "/g')
+		fi
+
+		case "${ss_basic_xray_network}" in
+		tcp)
+			if [ "${ss_basic_xray_headtype_tcp}" == "http" ]; then
+				local tcp="{
+					\"header\": {
+					\"type\": \"http\"
+					,\"request\": {
+					\"version\": \"1.1\"
+					,\"method\": \"GET\"
+					,\"path\": $(get_path_empty $ss_basic_xray_network_path)
+					,\"headers\": {
+					\"Host\": $(get_host_empty $ss_basic_xray_network_host_list),
+					\"User-Agent\": [
+					\"Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/55.0.2883.75 Safari/537.36\"
+					,\"Mozilla/5.0 (iPhone; CPU iPhone OS 10_0_2 like Mac OS X) AppleWebKit/601.1 (KHTML, like Gecko) CriOS/53.0.2785.109 Mobile/14A456 Safari/601.1.46\"
+					]
+					,\"Accept-Encoding\": [\"gzip, deflate\"]
+					,\"Connection\": [\"keep-alive\"]
+					,\"Pragma\": \"no-cache\"
+					}
+					}
+					}
+					}"
+			else
+				local tcp="null"
+			fi
+			;;
+		kcp)
+			local kcp="{
+				\"mtu\": 1350
+				,\"tti\": 50
+				,\"uplinkCapacity\": 12
+				,\"downlinkCapacity\": 100
+				,\"congestion\": false
+				,\"readBufferSize\": 2
+				,\"writeBufferSize\": 2
+				,\"header\": {
+				\"type\": \"$ss_basic_xray_headtype_kcp\"
+				}
+				,\"seed\": $(get_value_null $ss_basic_xray_kcp_seed)
+				}"
+			;;
+		ws)
+			local ws="$(get_xray_ws_settings "${ss_basic_xray_network_path}" "${ss_basic_xray_network_host_raw}")"
+			;;
+		h2)
+			local h2="{
+				\"path\": $(get_value_empty $ss_basic_xray_network_path)
+				,\"host\": $(get_host $ss_basic_xray_network_host_list)
+				}"
+			;;
+		quic)
+			local qc="{
+				\"security\": $(get_value_empty $ss_basic_xray_network_host_raw),
+				\"key\": $(get_value_empty $ss_basic_xray_network_path),
+				\"header\": {
+				\"type\": \"${ss_basic_xray_headtype_quic}\"
+				}
+				}"
+			;;
+		grpc)
+			local gr="{
+				\"serviceName\": $(get_value_empty $ss_basic_xray_network_path),
+				\"authority\": $(get_value_empty $ss_basic_xray_grpc_authority),
+				\"multiMode\": $(get_grpc_multimode ${ss_basic_xray_grpc_mode})
+				}"
+			;;
+		xhttp)
+			local xht="{
+				\"path\": $(get_value_empty $ss_basic_xray_network_path)
+				,\"host\": $(get_value_empty $ss_basic_xray_network_host_raw)
+				,\"mode\": \"${ss_basic_xray_xhttp_mode}\"
+				}"
+			;;
+		httpupgrade)
+			local htup="{
+				\"path\": $(get_value_empty $ss_basic_xray_network_path)
+				,\"host\": $(get_value_empty $ss_basic_xray_network_host_raw)
+				}"
+			;;
+		esac
+		# log area
+		cat >"${VLESS_CONFIG_TEMP}" <<-EOF
+			{
+			"log": {
+				"access": "none",
+				"error": "none",
+				"loglevel": "none"
+			},
+		EOF
+		
+		# inbounds area (23456 for socks5)
+		cat >>"${VLESS_CONFIG_TEMP}" <<-EOF
+			"inbounds": [
+		EOF
+
+		# when user use udp trust dns in chinadns-ng
+		gen_xray_dns_inbound ${VLESS_CONFIG_TEMP}
+
+		# continue
+		cat >>"${VLESS_CONFIG_TEMP}" <<-EOF
+				{
+					"port": 23456,
+					"listen": "127.0.0.1",
+					"protocol": "socks",
+					"settings": {
+						"auth": "noauth",
+						"udp": true,
+						"ip": "127.0.0.1"
+					}
+				},
+				{
+					"listen": "0.0.0.0",
+					"port": 3333,
+					"protocol": "dokodemo-door",
+					"settings": {
+						"network": "tcp,udp",
+						"followRedirect": true
+					}
+				}
+			],
+		EOF
+		
+		# outbounds area
+		local xray_user_json
+		if [ "${ss_basic_xray_prot}" = "vless" ];then
+			xray_user_json=$(cat <<-EOF
+									"id": "$ss_basic_xray_uuid"
+									,"encryption": "$ss_basic_xray_encryption"
+									,"flow": $(get_value_null $ss_basic_xray_flow)
+			EOF
+			)
+		else
+			[ -z "${ss_basic_xray_encryption}" -o "${ss_basic_xray_encryption}" = "none" ] && ss_basic_xray_encryption="auto"
+			xray_user_json=$(cat <<-EOF
+									"id": "$ss_basic_xray_uuid"
+									,"security": "$ss_basic_xray_encryption"
+			EOF
+			)
+		fi
+		cat >>"${VLESS_CONFIG_TEMP}" <<-EOF
+			"outbounds": [
+				{
+					"tag": "proxy",
+					"protocol": "${ss_basic_xray_prot}",
+					"settings": {
+						"vnext": [
+							{
+								"address": "${ss_basic_server}",
+								"port": ${ss_basic_port},
+								"users": [
+									{
+${xray_user_json}
+									}
+								]
+							}
+						]
+					},
+					"streamSettings": {
+						"network": "$ss_basic_xray_network"
+						,"security": "$ss_basic_xray_network_security"
+						,"tlsSettings": $tls
+						,"realitySettings": $reali
+						,"tcpSettings": $tcp
+						,"kcpSettings": $kcp
+						,"wsSettings": $ws
+						,"httpSettings": $h2
+						,"quicSettings": $qc
+						,"grpcSettings": $gr
+						,"httpupgradeSettings": $htup
+						,"xhttpSettings": $xht
+						,"sockopt": {"tcpFastOpen": $(get_function_switch ${ss_basic_tfo})}
+					},
+					"mux": {
+						"enabled": false,
+						"concurrency": -1
+					}
+				}
+			]
+			}
+		EOF
+		echo_date "解析Xray配置文件"
+		run jq 'del(.. | nulls)' ${VLESS_CONFIG_TEMP} > /tmp/jq_strip_tmp.txt 2>/dev/null && mv /tmp/jq_strip_tmp.txt ${VLESS_CONFIG_TEMP}
+		if [ "${LINUX_VER}" == "26" ]; then
+			sed -i '/tcpFastOpen/d' ${VLESS_CONFIG_TEMP} 2>/dev/null
+		fi
+		run jq --tab . $VLESS_CONFIG_TEMP >/tmp/jq_para_tmp.txt 2>&1
+		if [ "$?" != "0" ];then
+			echo_date "json配置解析错误，错误信息如下："
+			echo_date $(cat /tmp/jq_para_tmp.txt) 
+			echo_date "请更正你的错误然后重试！！"
+			rm -rf /tmp/jq_para_tmp.txt
+			close_in_five flag
+		fi
+		run jq --tab . ${VLESS_CONFIG_TEMP} >${VLESS_CONFIG_FILE}
+		echo_date "Xray配置文件写入成功到${VLESS_CONFIG_FILE}"
+		if ! append_xray_ipv6_tproxy_inbound "${VLESS_CONFIG_FILE}"; then
+			echo_date "错误：追加IPv6透明代理入口到Xray配置文件失败！"
+			close_in_five flag
+		fi
+	else
+		echo_date "使用自定义的Xray json配置文件"
+		echo "$ss_basic_xray_json" | base64_decode >"$VLESS_CONFIG_TEMP"
+		local OB=$(cat "$VLESS_CONFIG_TEMP" | run jq .outbound)
+		local OBS=$(cat "$VLESS_CONFIG_TEMP" | run jq .outbounds)
+
+		# 兼容旧格式：outbound
+		if [ "$OB" != "null" ]; then
+			OUTBOUNDS=$(cat "$VLESS_CONFIG_TEMP" | run jq .outbound)
+		fi
+		
+		# 新格式：outbound[]
+		if [ "$OBS" != "null" ]; then
+			OUTBOUNDS=$(cat "$VLESS_CONFIG_TEMP" | run jq .outbounds[0])
+		fi
+		local TEMPLATE="{
+							\"log\": {
+								\"access\": \"none\",
+								\"error\": \"none\",
+								\"loglevel\": \"none\"
+							},
+							\"inbounds\": [
+								{
+									\"port\": 23456,
+									\"listen\": \"127.0.0.1\",
+									\"protocol\": \"socks\",
+									\"settings\": {
+										\"auth\": \"noauth\",
+										\"udp\": true,
+										\"ip\": \"127.0.0.1\",
+										\"clients\": null
+									},
+									\"streamSettings\": null
+								},
+								{
+									\"listen\": \"0.0.0.0\",
+									\"port\": 3333,
+									\"protocol\": \"dokodemo-door\",
+									\"settings\": {
+										\"network\": \"tcp,udp\",
+										\"followRedirect\": true
+									}
+								}
+							]
+						}"
+		
+		echo_date "解析Xray配置文件"
+		echo ${TEMPLATE} | run jq --argjson args "$OUTBOUNDS" '. + {outbounds: [$args]}' >"${VLESS_CONFIG_FILE}"
+		echo_date "Xray配置文件写入成功到${VLESS_CONFIG_FILE}"
+		if [ -n "${ss_basic_server}" ];then
+			rewrite_xray_like_outbound_server "${VLESS_CONFIG_FILE}" "${ss_basic_server}"
+		fi
+		if ! append_xray_dns_relay_inbounds "${VLESS_CONFIG_FILE}"; then
+			echo_date "错误：追加DNS UDP relay入口到Xray配置文件失败！"
+			close_in_five flag
+		fi
+		if ! append_xray_ipv6_tproxy_inbound "${VLESS_CONFIG_FILE}"; then
+			echo_date "错误：追加IPv6透明代理入口到Xray配置文件失败！"
+			close_in_five flag
+		fi
+
+		if [ -n "${ss_basic_server_orig}" ]; then
 			fss_set_current_node_field_plain server "${ss_basic_server_orig}"
 		else
 			echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
@@ -2509,235 +4626,316 @@ creat_vless_json() {
 			echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 		fi
 	fi
-	echo_date "Xray配置文件写入成功到${VLESS_CONFIG_FILE}"
-}
-
-fss_shunt_xray_stamp() {
-	local current_id="${1:-${ssconf_basic_node:-}}"
-	local cfg_ts="" bins=""
-	cfg_ts="$(fss_get_node_config_ts 2>/dev/null || echo 0)"
-	[ -x /koolshare/bin/anytls-zig ] && bins="${bins}a"
-	[ -x /koolshare/bin/tuic-client ] && bins="${bins}t"
-	[ -x /koolshare/bin/rss-local ] && bins="${bins}r"
-	{
-		printf 'id=%s\ncfg_ts=%s\nbins=%s\n' "${current_id}" "${cfg_ts}" "${bins}"
-		printf 'rules=%s\ndef=%s\npresets=%s\ningress=%s\n' \
-			"${ss_basic_shunt_rules:-}" \
-			"${ss_basic_shunt_default_node:-}" \
-			"${ss_basic_shunt_custom_presets:-}" \
-			"${ss_basic_shunt_ingress_mode:-}"
-		ls -l /koolshare/bin/xray /koolshare/ss/rules_ng2/dat/geosite.dat /koolshare/ss/rules_ng2/dat/geoip.dat 2>/dev/null
-	} | md5sum | awk '{print $1}'
+	
+	# test xray Configuration run by xray
+	test_xray_conf $VLESS_CONFIG_FILE
+	case $? in
+	0)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "Xray配置文件通过测试!!!"
+		;;
+	2)
+		#echo_date "测试结果：${_test_ret}"
+		echo_date "Xray配置文件没有通过测试，尝试删除fingerprint配置后重试！"
+		run jq 'del(.. | .fingerprint?)' $VLESS_CONFIG_FILE | run sponge $VLESS_CONFIG_FILE
+		test_xray_conf $VLESS_CONFIG_FILE
+		case $? in
+		0)
+			echo_date "测试结果：${_test_ret}"
+			echo_date "Xray配置文件通过测试!!!"
+			;;
+		*)
+			echo_date "测试结果：${_test_ret}"
+			echo_date "Xray配置文件没有通过测试，请检查设置!!!"
+			rm -rf "$VLESS_CONFIG_TEMP"
+			rm -rf "$VLESS_CONFIG_FILE"
+			close_in_five flag
+			;;
+		esac
+		;;
+	*)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "Xray配置文件没有通过测试，请检查设置!!!"
+		rm -rf "$VLESS_CONFIG_TEMP"
+		rm -rf "$VLESS_CONFIG_FILE"
+		close_in_five flag
+		;;
+	esac
 }
 
 creat_shunt_json() {
 	local current_id=""
 	local shunt_config="/koolshare/ss/xray.json"
-	local stamp_file="/tmp/.fss_shunt_xray.stamp"
-	local cur_stamp="" saved_stamp=""
 
 	current_id="$(fss_shunt_get_default_node_id)"
 	[ -n "${current_id}" ] || current_id="${ssconf_basic_node}"
-	cur_stamp="$(fss_shunt_xray_stamp "${current_id}")"
-	[ -r "${stamp_file}" ] && read -r saved_stamp < "${stamp_file}" 2>/dev/null || true
-
-	if [ "${shunt_hot_restart:-0}" = "1" ] && [ -n "${cur_stamp}" ] && [ "${cur_stamp}" = "${saved_stamp}" ] &&
-		[ -s "${shunt_config}" ] && [ -s "${FSS_SHUNT_RUNTIME_PROXY_FILE:-/tmp/ss_shunt_proxy.txt}" ] &&
-		[ -s "/tmp/fancyss_shunt/runtime.meta" ] &&
-		[ -n "${shunt_prev_xray_json:-}" ] && cmp -s "${shunt_prev_xray_json}" "${shunt_config}"; then
-		echo_date "[hot-reload] 分流规则与节点配置未变化，复用现有${shunt_config}并跳过重复校验。"
-		return 0
-	fi
-
 	echo_date "创建xray分流配置文件到${shunt_config}"
 	rm -f /koolshare/ss/start-obfs.sh >/dev/null 2>&1
 	rm -f "${shunt_config}"
 	fss_shunt_build_xray_config "${shunt_config}" "${current_id}" || {
-		rm -f "${stamp_file}" >/dev/null 2>&1
 		echo_date "错误：xray分流配置生成失败，请检查兜底节点和分流规则设置。"
 		close_in_five flag
 	}
-	[ -n "${cur_stamp}" ] && printf '%s\n' "${cur_stamp}" > "${stamp_file}"
-	if [ "${shunt_hot_restart:-0}" = "1" ] && [ -n "${shunt_prev_xray_json:-}" ] &&
-		shunt_configs_equivalent "${shunt_prev_xray_json}" "${shunt_config}"; then
-		echo_date "[hot-reload] 新生成的xray分流配置与当前运行配置一致，跳过重复启动。"
-		return 0
-	fi
+	test_xray_conf "${shunt_config}"
+	case "$?" in
+	0)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "xray分流配置文件通过测试。"
+		;;
+	2)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "检测到当前Xray-core版本不支持fingerprint，自动移除后重试。"
+		run jq 'del(.. | .fingerprint?)' "${shunt_config}" | run sponge "${shunt_config}"
+		test_xray_conf "${shunt_config}"
+		case "$?" in
+		0)
+			echo_date "测试结果：${_test_ret}"
+			echo_date "xray分流配置文件通过测试。"
+			;;
+		*)
+			echo_date "测试结果：${_test_ret}"
+			echo_date "xray分流配置文件没有通过测试，请检查当前节点和分流规则。"
+			rm -f "${shunt_config}"
+			close_in_five flag
+			;;
+		esac
+		;;
+	*)
+		echo_date "测试结果：${_test_ret}"
+		echo_date "xray分流配置文件没有通过测试，请检查当前节点和分流规则。"
+		rm -f "${shunt_config}"
+		close_in_five flag
+		;;
+	esac
 }
 
-FSS_XRAY_START_LOG="/tmp/fss_xray_start.log"
-FSS_XRAY_LAUNCH_PID=""
-FSS_XRAY_LAUNCH_CONF="/koolshare/ss/xray.json"
-
-start_xray_launch() {
-	local conf="${1:-/koolshare/ss/xray.json}"
-	local msg="${2:-开启Xray主进程...}"
-	local skip_sidecars="${3:-0}"
-	# xray start
-	if [ "${skip_sidecars}" != "1" ] && [ "$(get_runtime_proxy_mode)" = "7" ]; then
-		if type fss_shunt_start_anytls_sidecar >/dev/null 2>&1; then
-			fss_shunt_start_anytls_sidecar || echo_date "⚠️anytls-zig 分流旁路启动失败，AnyTLS 分流节点可能不可用。"
-		fi
-		if type fss_shunt_start_protocol_sidecars >/dev/null 2>&1; then
-			fss_shunt_start_protocol_sidecars || echo_date "⚠️部分 TUIC/SSR 分流旁路启动失败，对应分流节点可能不可用。"
+start_xray() {
+	# tfo start
+	if [ "${LINUX_VER}" != "26" ]; then
+		if [ "$ss_basic_tfo" == "1" ]; then
+			echo_date "开启tcp fast open支持."
+			echo 3 >/proc/sys/net/ipv4/tcp_fastopen
+		else
+			echo 1 >/proc/sys/net/ipv4/tcp_fastopen
 		fi
 	fi
-	echo_date "${msg}"
+	# xray start
+	echo_date "开启Xray主进程"
 	cd /koolshare/bin
 	local xray_asset_dir=""
 	if [ "$(get_runtime_proxy_mode)" = "7" ] && type fss_shunt_xray_asset_dir >/dev/null 2>&1; then
 		xray_asset_dir="$(fss_shunt_xray_asset_dir 2>/dev/null || true)"
 	fi
-	rm -f "${FSS_XRAY_START_LOG}" >/dev/null 2>&1
 	if [ -n "${xray_asset_dir}" ]; then
-		env -i PATH="${PATH}" "xray.location.asset=${xray_asset_dir}" /koolshare/bin/xray run -c "${conf}" </dev/null >"${FSS_XRAY_START_LOG}" 2>&1 8>&- 9>&- &
+		run_bg env "xray.location.asset=${xray_asset_dir}" /koolshare/bin/xray run -c /koolshare/ss/xray.json
 	else
-		env -i PATH="${PATH}" /koolshare/bin/xray run -c "${conf}" </dev/null >"${FSS_XRAY_START_LOG}" 2>&1 8>&- 9>&- &
+		run_bg /koolshare/bin/xray run -c /koolshare/ss/xray.json
 	fi
-	FSS_XRAY_LAUNCH_PID=$!
-	FSS_XRAY_LAUNCH_CONF="${conf}"
-}
-
-wait_xray_ready() {
-	local conf="${1:-${FSS_XRAY_LAUNCH_CONF:-/koolshare/ss/xray.json}}"
-	local rc=0 raw_out="" err_lines="" cpid="" cname=""
-	fss_wait_service --bin xray --port 23456 --proto tcp --pid "${FSS_XRAY_LAUNCH_PID}" --soft
-	rc=$?
-	if [ "${rc}" = "0" ]; then
-		rm -f "${FSS_XRAY_START_LOG}" >/dev/null 2>&1
-		return 0
-	fi
-	if [ "${rc}" = "2" ]; then
-		wait "${FSS_XRAY_LAUNCH_PID}" >/dev/null 2>&1 || true
-	fi
-	raw_out="$(cat "${FSS_XRAY_START_LOG}" 2>/dev/null || true)"
-	# Auto-strip unsupported fingerprint for older Xray cores and retry once.
-	if printf '%s\n' "${raw_out}" | grep -Fq "does not support fingerprint"; then
-		echo_date "检测到当前Xray-core版本不支持fingerprint，自动移除后重试启动..."
-		run jq 'del(.. | .fingerprint?)' "${conf}" | run sponge "${conf}"
-		start_xray_launch "${conf}" "重新开启Xray主进程..." 1
-		fss_wait_service --bin xray --port 23456 --proto tcp --pid "${FSS_XRAY_LAUNCH_PID}" --soft
-		rc=$?
-		if [ "${rc}" = "0" ]; then
-			rm -f "${FSS_XRAY_START_LOG}" >/dev/null 2>&1
-			return 0
-		fi
-		[ "${rc}" = "2" ] && wait "${FSS_XRAY_LAUNCH_PID}" >/dev/null 2>&1 || true
-		raw_out="$(cat "${FSS_XRAY_START_LOG}" 2>/dev/null || true)"
-	fi
-	if [ "${rc}" = "2" ]; then
-		echo_date "❌ Xray 进程启动失败（配置错误或异常退出）！"
-	else
-		echo_date "❌ Xray 未能在规定时间内监听端口 23456，请检查配置及端口占用！"
-		if [ -x /koolshare/bin/proc-tool ]; then
-			local _owners="" _line=""
-			_owners="$(/koolshare/bin/proc-tool owners tcp 23456 2>/dev/null || true)"
-			if [ -n "${_owners}" ]; then
-				echo_date "端口 23456 占用信息：${_owners}"
-			fi
-		fi
-		[ -n "${FSS_XRAY_LAUNCH_PID}" ] && kill "${FSS_XRAY_LAUNCH_PID}" >/dev/null 2>&1 || true
-	fi
-	err_lines="$(printf '%s\n' "${raw_out}" | grep -Ev '^(Xray [0-9]|A unified platform for anti-censorship\.|[0-9]{4}/[0-9]{2}/[0-9]{2} .* \[Info\] infra/conf/serial: Reading config:|$)' | tail -n 8)"
-	if [ -n "${err_lines}" ]; then
-		printf '%s\n' "${err_lines}" | while IFS= read -r _eline; do
-			[ -n "${_eline}" ] && echo_date "Xray 报错：${_eline}"
-		done
-	fi
-	log_xray_conf_test_failure "${raw_out}"
-	rm -f "${FSS_XRAY_START_LOG}" "${conf}" /tmp/.fss_shunt_xray.stamp >/dev/null 2>&1
-	close_in_five flag
-	return 1
-}
-
-start_xray() {
-	start_xray_launch "/koolshare/ss/xray.json" "开启Xray主进程..."
-	wait_xray_ready "/koolshare/ss/xray.json"
-}
-
-FSS_SINGLE_CHAIN_RELAY_ID=""
-
-start_single_chain_relay_sidecar() {
-	local chain_dir="/tmp/fss_chain_single"
-	local relay_id="${FSS_SINGLE_CHAIN_RELAY_ID:-}"
-	local relay_type="" relay_port=""
-	[ -n "${relay_id}" ] || return 0
-	[ -f "${chain_dir}/meta/${relay_id}.meta" ] && grep -qx 'has_start=1' "${chain_dir}/meta/${relay_id}.meta" || return 0
-	relay_type="$(sed -n 's/^node_type=//p' "${chain_dir}/meta/${relay_id}.meta" | sed -n '1p')"
-	relay_port="$(sed -n 's/^start_port=//p' "${chain_dir}/meta/${relay_id}.meta" | sed -n '1p')"
-	if [ "${relay_type}" = "9" ] && [ -s "${chain_dir}/nodes/${relay_id}_anytls_endpoint.json" ]; then
-		fss_require_shunt_lib >/dev/null 2>&1 || true
-		run jq -s '{endpoints: .}' "${chain_dir}/nodes/${relay_id}_anytls_endpoint.json" > /tmp/anytls_shunt.json
-		fss_shunt_start_anytls_sidecar || echo_date "⚠️链式前置 anytls-zig 旁路启动失败（端口 ${relay_port}）。"
-	elif [ "${relay_type}" = "7" ] && [ -s "${chain_dir}/nodes/${relay_id}_tuic.json" ]; then
-		fss_require_shunt_lib >/dev/null 2>&1 || true
-		echo_date "开启链式前置 tuic-client 进程（端口 ${relay_port}）..."
-		fss_shunt_start_one_sidecar tuic "${relay_id}" "${relay_port}" "${chain_dir}/nodes/${relay_id}_tuic.json" || echo_date "⚠️链式前置 TUIC 旁路启动失败。"
-	elif [ "${relay_type}" = "1" ] && [ -s "${chain_dir}/nodes/${relay_id}_ssr.json" ]; then
-		fss_require_shunt_lib >/dev/null 2>&1 || true
-		echo_date "开启链式前置 rss-local 进程（端口 ${relay_port}）..."
-		fss_shunt_start_one_sidecar ssr "${relay_id}" "${relay_port}" "${chain_dir}/nodes/${relay_id}_ssr.json" || echo_date "⚠️链式前置 SSR 旁路启动失败。"
-	elif [ -x "${chain_dir}/nodes/${relay_id}_start.sh" ]; then
-		WT_RUNTIME_ROOT="${chain_dir}" sh "${chain_dir}/nodes/${relay_id}_start.sh" >/dev/null 2>&1 || echo_date "⚠️链式前置辅助进程启动失败。"
-	fi
-}
-
-creat_chain_json() {
-	local chain_id="${ssconf_basic_node}"
-	local chain_dir="/tmp/fss_chain_single"
-	local chain_config="/koolshare/ss/xray.json"
-	local relay_id="" landing_id=""
-
-	FSS_SINGLE_CHAIN_RELAY_ID=""
-	echo_date "创建xray链式代理配置文件到${chain_config}"
-	if ! fss_chain_resolve_pair "${chain_id}" 2>/dev/null; then
-		echo_date "❌错误：链式节点(${chain_id})引用的前置或落地节点不存在！"
-		close_in_five flag
-	fi
-	relay_id="${FSS_CHAIN_RESOLVED_RELAY_ID}"
-	landing_id="${FSS_CHAIN_RESOLVED_LANDING_ID}"
-	if ! fss_chain_validate_pair "${relay_id}" "${landing_id}" 1; then
-		echo_date "❌错误：链式节点校验失败：${FSS_CHAIN_VALIDATE_ERROR}"
-		close_in_five flag
-	fi
-	fss_build_single_xray_config "${chain_id}" "${chain_config}" --chain-dir "${chain_dir}" || return 1
-	FSS_SINGLE_CHAIN_RELAY_ID="${relay_id}"
-	if [ "${shunt_hot_restart:-0}" = "1" ] && [ -n "${shunt_prev_xray_json:-}" ] &&
-		shunt_configs_equivalent "${shunt_prev_xray_json}" "${chain_config}"; then
-		echo_date "[hot-reload] 新生成的xray链式配置与当前运行配置一致，跳过重复启动。"
-		return 0
-	fi
+	detect_running_status3 xray 23456 0 force
 }
 
 creat_trojan_json(){
-	local migration=""
-	if migration=$(fss_xray_form_transport_issue "" "" "" "" "" "5" "${ss_basic_server}" "" "${ss_basic_trojan_ai}"); then
-		fss_report_xray_migration_error "${migration}"
-		return 1
+	# do not create json file on start
+	if [ -z "${WEB_ACTION}" ]; then
+		if [ -n "${WAN_ACTION}" ]; then
+			echo_date "检测到网络拨号/开机触发启动，不创建$(__get_type_abbr_name)配置文件，使用上次的配置文件！"
+			return 0
+		fi
+	else
+		echo_date "创建xray的trojan配置文件到${TROJAN_CONFIG_FILE}"
 	fi
-	echo_date "创建xray的trojan配置文件到${TROJAN_CONFIG_FILE}"
+
+	# trojan协议由xray来运行
+	rm -rf "${TROJAN_CONFIG_TEMP}"
+	rm -rf "${TROJAN_CONFIG_FILE}"
+	# log area
+	cat >"${TROJAN_CONFIG_TEMP}" <<-EOF
+		{
+		"log": {
+			"access": "none",
+			"error": "none",
+			"loglevel": "none"
+		},
+	EOF
+
+	# inbounds area (23456 for socks5)
+	cat >>"$TROJAN_CONFIG_TEMP" <<-EOF
+		"inbounds": [
+	EOF
+
+	# when user use udp trust dns in chinadns-ng
+	gen_xray_dns_inbound ${TROJAN_CONFIG_TEMP}
+	
+	cat >>"$TROJAN_CONFIG_TEMP" <<-EOF
+			{
+				"port": 23456,
+				"listen": "127.0.0.1",
+				"protocol": "socks",
+				"settings": {
+					"auth": "noauth",
+					"udp": true,
+					"ip": "127.0.0.1"
+				}
+			},
+			{
+				"listen": "0.0.0.0",
+				"port": 3333,
+				"protocol": "dokodemo-door",
+				"settings": {
+					"network": "tcp,udp",
+					"followRedirect": true
+				}
+			}
+		],
+	EOF
+	
 	if [ -n "${ss_basic_trojan_plugin}" -a "${ss_basic_trojan_plugin}" == "obfs-local" -a "${ss_basic_trojan_obfs}" == "websocket" ];then
 		echo_date "检测到该trojan节点为obfs-local WebSocket伪装，继续！"
+		local _trojan_network="ws"
+		local _trojan_ws="{
+			\"path\": \"${ss_basic_trojan_obfsuri}\",
+			\"host\": \"${ss_basic_trojan_obfshost}\"
+		}"
+	else
+		local _trojan_network="tcp"
+		local _trojan_ws=null
 	fi
-	fss_build_single_xray_config "${ssconf_basic_node}" "${TROJAN_CONFIG_FILE}" || return 1
+	
+	# outbounds area
+	cat >>"${TROJAN_CONFIG_TEMP}" <<-EOF
+		"outbounds": [
+			{
+				"protocol": "trojan",
+				"settings": {
+					"servers": [{
+					"address": "${ss_basic_server}",
+					"port": ${ss_basic_port},
+					"password": "${ss_basic_trojan_uuid}"
+					}]
+				},
+				"streamSettings": {
+					"network": "${_trojan_network}",
+					"security": "tls",
+					"tlsSettings": {
+						"serverName": $(get_value_null ${ss_basic_trojan_sni}),
+						"pinnedPeerCertSha256": $(get_value_empty ${ss_basic_trojan_pcs}),
+						"verifyPeerCertByName": $(get_value_empty ${ss_basic_trojan_vcn})
+					}
+					,"wsSettings": ${_trojan_ws}
+					,"sockopt": {"tcpFastOpen": $(get_function_switch ${ss_basic_trojan_tfo})}
+				}
+			}
+		]
+		}
+	EOF
+	echo_date "解析xray的trojan配置文件"
+	if [ "${LINUX_VER}" == "26" ]; then
+		sed -i '/tcpFastOpen/d' ${TROJAN_CONFIG_TEMP} 2>/dev/null
+	fi
+	run jq --tab . ${TROJAN_CONFIG_TEMP} >/tmp/trojan_para_tmp.txt 2>&1
+	if [ "$?" != "0" ];then
+		echo_date "json配置解析错误，错误信息如下："
+		echo_date $(cat /tmp/trojan_para_tmp.txt) 
+		echo_date "请更正你的错误然后重试！！"
+		rm -rf /tmp/trojan_para_tmp.txt
+		close_in_five flag
+	fi
+	run jq --tab . ${TROJAN_CONFIG_TEMP} >${TROJAN_CONFIG_FILE}
 	echo_date "解析成功！xray的trojan配置文件成功写入到${TROJAN_CONFIG_FILE}"
+	if ! append_xray_ipv6_tproxy_inbound "${TROJAN_CONFIG_FILE}"; then
+		echo_date "错误：追加IPv6透明代理入口到Xray配置文件失败！"
+		close_in_five flag
+	fi
 }
 
 start_trojan(){
-	fss_set_tfo "${ss_basic_trojan_tfo}" "Trojan协议开启tcp fast open支持."
-	start_xray_launch "${TROJAN_CONFIG_FILE}" "开启Xray主进程，用以运行trojan协议节点..."
-	wait_xray_ready "${TROJAN_CONFIG_FILE}"
+	# tfo
+	if [ "${LINUX_VER}" != "26" ]; then
+		if [ "${ss_basic_trojan_tfo}" == "1" ]; then
+			echo_date Trojan协议开启tcp fast open支持.
+			echo 3 >/proc/sys/net/ipv4/tcp_fastopen
+		else
+			echo 1 >/proc/sys/net/ipv4/tcp_fastopen
+		fi
+	fi
+
+	echo_date "开启Xray主进程，用以运行trojan协议节点"
+	cd /koolshare/bin
+	run_bg /koolshare/bin/xray run -c $TROJAN_CONFIG_FILE
+	detect_running_status3 xray 23456 0 force
 }
 
 creat_hy2_json(){
-	local migration=""
-	if migration=$(fss_xray_form_transport_issue "" "" "" "" "" "8" "${ss_basic_hy2_server}" "" "${ss_basic_hy2_ai}"); then
-		fss_report_xray_migration_error "${migration}"
-		return 1
+	# do not create json file on start
+	if [ -z "${WEB_ACTION}" ]; then
+		if [ -n "${WAN_ACTION}" ]; then
+			echo_date "检测到网络拨号/开机触发启动，不创建$(__get_type_abbr_name)配置文件，使用上次的配置文件！"
+			return 0
+		fi
+	else
+		echo_date "创建xray的hysteria2配置文件到${HY2_CONFIG_FILE}"
 	fi
-	echo_date "创建xray的hysteria2配置文件到${HY2_CONFIG_FILE}"
 
-	if [ -n "${ss_basic_hy2_up}" ] && [ "$(number_test "${ss_basic_hy2_up}")" != "0" ];then
+	# hysteria2协议由xray来运行
+	rm -rf "${HY2_CONFIG_TEMP}"
+	rm -rf "${HY2_CONFIG_FILE}"
+	
+	# log area
+	cat >"${HY2_CONFIG_TEMP}" <<-EOF
+		{
+		"log": {
+			"access": "none",
+			"error": "none",
+			"loglevel": "none"
+		},
+	EOF
+	
+	# inbounds area (23456 for socks5)
+	cat >>"$HY2_CONFIG_TEMP" <<-EOF
+		"inbounds": [
+	EOF
+
+	# when user use udp trust dns in chinadns-ng
+	gen_xray_dns_inbound ${HY2_CONFIG_TEMP}
+	
+	# continue
+	cat >>"$HY2_CONFIG_TEMP" <<-EOF
+			{
+				"port": 23456,
+				"listen": "127.0.0.1",
+				"protocol": "socks",
+				"settings": {
+					"auth": "noauth",
+					"udp": true,
+					"ip": "127.0.0.1"
+				}
+			},
+			{
+				"listen": "0.0.0.0",
+				"port": 3333,
+				"protocol": "dokodemo-door",
+				"settings": {
+					"network": "tcp,udp",
+					"followRedirect": true
+				}
+			}
+		],
+	EOF
+
+	if [ -z "${ss_basic_hy2_sni}" ];then
+		__valid_ip_silent "${ss_basic_hy2_server}"
+		if [ "$?" != "0" ];then
+			# not ip, should be a domain
+			ss_basic_hy2_sni=${ss_basic_hy2_server}
+		else
+			ss_basic_hy2_sni=""
+		fi
+	else
+		ss_basic_hy2_sni="${ss_basic_hy2_sni}"
+	fi
+
+	# 避免用户输入单位，检测下是否是纯数值
+	if [ $(number_test ${ss_basic_hy2_up}) != "0" ];then
 		echo_date "错误！当前hysteria2节点上行速度设置不正确，请输入纯数字！"
 		close_in_five
 	fi
@@ -2745,6 +4943,8 @@ creat_hy2_json(){
 		echo_date "错误！当前hysteria2节点下行速度设置不正确，请输入纯数字！"
 		close_in_five
 	fi
+
+	# 默认情况：有 up/down 时 brutal，无 up/down 时 bbr: hub.glowp.xyz/https://github.com/XTLS/Xray-core/issues/5546
 	if [ -n "${ss_basic_hy2_up}" -a -z "${ss_basic_hy2_dl}" ]; then
 		echo_date "错误！当前hysteria2节点设置了上行速度未设置下行！请更正！"
 		close_in_five
@@ -2752,27 +4952,99 @@ creat_hy2_json(){
 		echo_date "错误！当前hysteria2节点设置了下行速度未设置下行！请更正！"
 		close_in_five
 	elif [ -z "${ss_basic_hy2_up}" -a -z "${ss_basic_hy2_dl}" ]; then
-		if [ -z "${ss_basic_hy2_cg}" -o "${ss_basic_hy2_cg}" = "bbr" ];then
+		# 未设置上下行可以允许，但是congestion必须设置为bbr，设置逻辑在：get_value_congestion
+		if [ -z "${ss_basic_hy2_cg}" ];then
 			echo_date "提醒！hysteria2协议未设置上行和下行速度，拥塞算法将采用：bbr！"
 		else
 			echo_date "提醒！hysteria2协议未设置上行和下行速度，拥塞算法将采用：bbr，而不是你设置的：${ss_basic_hy2_cg}"
 		fi
 	elif [ -n "${ss_basic_hy2_up}" -a -n "${ss_basic_hy2_dl}" ]; then
 		if [ -z "${ss_basic_hy2_cg}" ];then
+			# 之前的版本没有开放此选项，帮用户设置为brutal
 			echo_date "hysteria2协议拥塞算法将采用有上下行情况下的默认设置：brutal"
 		else
+			# 上下行都设置了且正确，此时可以使用用户选择的congestion
 			echo_date "hysteria2协议拥塞算法将采用你设置的：${ss_basic_hy2_cg}"
 		fi
 	fi
-	fss_build_single_xray_config "${ssconf_basic_node}" "${HY2_CONFIG_FILE}" || return 1
+	
+	# outbounds area
+	cat >>"${HY2_CONFIG_TEMP}" <<-EOF
+		"outbounds": [
+			{
+				"protocol": "hysteria",
+				"settings": {
+					"version": 2,
+					"address": "${ss_basic_server}",
+					"port": $(get_hy2_port ${ss_basic_hy2_port})
+				},
+				"streamSettings": {
+					"network": "hysteria",
+					"hysteriaSettings": {
+						"version": 2
+						,"auth": $(get_value_empty ${ss_basic_hy2_pass})
+					}
+					,"security": "tls"
+					,"tlsSettings": {
+						"serverName": "${ss_basic_hy2_sni}"
+	EOF
+
+	cat >>"${HY2_CONFIG_TEMP}" <<-EOF
+						,"pinnedPeerCertSha256": $(get_value_empty ${ss_basic_hy2_pcs})
+						,"verifyPeerCertByName": $(get_value_empty ${ss_basic_hy2_vcn})
+	EOF
+	
+	cat >>"${HY2_CONFIG_TEMP}" <<-EOF
+						,"alpn": ["h3"]
+					}
+					,"sockopt": {"tcpFastOpen": $(get_function_switch ${ss_basic_hy2_tfo})}
+	EOF
+
+	append_hy2_finalmask "${HY2_CONFIG_TEMP}"
+					
+	cat >>"${HY2_CONFIG_TEMP}" <<-EOF
+				}
+			}
+		]
+		}
+	EOF
+	echo_date "解析xray的hysteria2配置文件"
+	if [ "${LINUX_VER}" == "26" ]; then
+		sed -i '/tcpFastOpen/d' ${HY2_CONFIG_TEMP} 2>/dev/null
+	fi
+	run jq --tab . ${HY2_CONFIG_TEMP} >/tmp/hy2_para_tmp.txt 2>&1
+	if [ "$?" != "0" ];then
+		echo_date "json配置解析错误，错误信息如下："
+		echo_date $(cat /tmp/hy2_para_tmp.txt) 
+		echo_date "请更正你的错误然后重试！！"
+		#rm -rf /tmp/hy2_para_tmp.txt
+		close_in_five flag
+	fi
+	run jq --tab . ${HY2_CONFIG_TEMP} >${HY2_CONFIG_FILE}
 	echo_date "解析成功！xray的hysteria2配置文件成功写入到${HY2_CONFIG_FILE}"
+	if ! append_xray_ipv6_tproxy_inbound "${HY2_CONFIG_FILE}"; then
+		echo_date "错误：追加IPv6透明代理入口到Xray配置文件失败！"
+		close_in_five flag
+	fi
 }
 
 start_hy2(){
-	fss_set_tfo "${ss_basic_hy2_tfo}" "hysteria2协议开启tcp fast open支持"
-	start_xray_launch "${HY2_CONFIG_FILE}" "开启Xray主进程，用以运行hysteria2协议节点..."
-	wait_xray_ready "${HY2_CONFIG_FILE}"
+	# tfo
+	if [ "${LINUX_VER}" != "26" ]; then
+		if [ "${ss_basic_hy2_tfo}" == "1" ]; then
+			echo_date "hysteria2协议开启tcp fast open支持"
+			echo 3 >/proc/sys/net/ipv4/tcp_fastopen
+		else
+			echo 1 >/proc/sys/net/ipv4/tcp_fastopen
+		fi
+	fi
+
+	echo_date "开启Xray主进程，用以运行hysteria2协议节点"
+	cd /koolshare/bin
+	run_bg /koolshare/bin/xray run -c $HY2_CONFIG_FILE
+	detect_running_status3 xray 23456 0 force
 }
+
 
 start_naive(){
 	if [ -f "/koolshare/bin/naive" ];then
@@ -2784,7 +5056,7 @@ start_naive(){
 			close_in_five flag
 		fi
 	else
-		local pkg_arch="$(get_pkg_arch)"
+		local pkg_arch=$(cat /koolshare/webs/Module_shadowsocks.asp | tr -d '\r' | grep -Eo "PKG_ARCH=.+"|awk -F "=" '{print $2}'|sed 's/"//g')
 		echo_date ""
 		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 		echo_date ""
@@ -2799,17 +5071,13 @@ start_naive(){
 		close_in_five flag
 	fi
 	
-	local naive_config
-	if ! naive_config=$(fss_naive_client_config "$ss_basic_naive_prot" "$ss_basic_server" "$ss_basic_naive_port" "$ss_basic_naive_user" "$naive_password" "socks://127.0.0.1:23456"); then
-		echo_date "NaïveProxy 配置无效，请检查地址、端口和凭据。HTTP Basic 用户名不能包含冒号。"
-		close_in_five flag
-		return 1
-	fi
-	start_ipt2socks
+	echo_date "开启ipt2socks进程"
+	run_bg ipt2socks -p 23456 -l 3333 -b 0.0.0.0 -B :: -n 10000 -R
+	detect_running_status2 ipt2socks 23456
 	
-	echo_date "开启NaïveProxy主进程..."
-	printf '%s\n' "$naive_config" | env -i PATH="$PATH" naive /proc/self/fd/0 >/dev/null 2>&1 &
-	fss_wait_service --bin naive --port 23456 --proto tcp --pid "$!" --verbose
+	echo_date "开启NaïveProxy主进程"
+	run_bg naive --listen=socks://127.0.0.1:23456 --proxy=${ss_basic_naive_prot}://${ss_basic_naive_user}:${ss_basic_password}@${ss_basic_server}:${ss_basic_naive_port}
+	detect_running_status2 naive 23456
 }
 
 start_tuic(){
@@ -2822,7 +5090,7 @@ start_tuic(){
 			close_in_five flag
 		fi
 	else
-		local pkg_arch="$(get_pkg_arch)"
+		local pkg_arch=$(cat /koolshare/webs/Module_shadowsocks.asp | tr -d '\r' | grep -Eo "PKG_ARCH=.+"|awk -F "=" '{print $2}'|sed 's/"//g')
 		echo_date ""
 		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 		echo_date ""
@@ -2845,11 +5113,7 @@ start_tuic(){
 	echo "{\"local\": {\"server\": \"127.0.0.1:23456\"},\"log_level\": \"warn\"}" | run jq --argjson args "$RELAY" '. + {relay: ($args + {startup_mode: "eager"})}' >/koolshare/ss/tuic.json
 
 	# 检测用户是否配置了ip地址
-	local _tuic_meta="" tuic_server_raw="" tuic_pinned_ip=""
-	_tuic_meta=$(run jq -r '[((.server // .relay.server) // "" | tostring), ((.ip // .relay.ip) // "" | tostring)] | join("|")' "${config_file}" 2>/dev/null || true)
-	IFS='|' read -r tuic_server_raw tuic_pinned_ip <<-EOF
-	${_tuic_meta}
-	EOF
+	local tuic_server_raw=$(cat /koolshare/ss/tuic.json | run jq -r '.relay.server')
 	local tuic_server=""
 	case "${tuic_server_raw}" in
 	\[*\]:*)
@@ -2874,28 +5138,20 @@ start_tuic(){
 
 	local tuic_server_is_domain=""
 	[ -n "$(is_domain "${tuic_server}")" ] && tuic_server_is_domain="1"
-	if [ -n "${tuic_pinned_ip}" ]; then
-		echo_date "TUIC 使用节点指定的 relay.ip 连接服务器。"
-	elif [ -n "${tuic_server_is_domain}" ];then
-		echo_date "TUIC 使用 relay.server 域名动态解析。"
+	cat /koolshare/ss/tuic.json | run jq 'del(.relay.ip)' | run sponge /koolshare/ss/tuic.json
+	if [ -n "${tuic_server_is_domain}" ];then
+		echo_date "检测到tuic节点使用【动态解析】模式，移除 relay.ip，保留 relay.server 域名直连解析。"
 	else
 		echo_date "检测到tuic配置server已直接使用ip地址：${tuic_server}，跳过域名解析。"
 	fi
 	
-	start_ipt2socks
+	echo_date "开启ipt2socks进程"
+	run_bg ipt2socks -p 23456 -l 3333 -b 0.0.0.0 -B :: -n 10000 -R
+	detect_running_status2 ipt2socks 23456
 	
-	echo_date "开启tuic-client主进程..."
-	local ca_file tuic_pid=""
-	set -- tuic-client -c "${config_file}"
-	if ca_file=$(fss_tuic_quiche_ca_file "${config_file}"); then
-		set -- env "SSL_CERT_FILE=${ca_file}" "$@"
-	fi
-	run_bg "$@"
-	tuic_pid=$!
-	fss_wait_service --bin tuic-client --pid "${tuic_pid}" --verbose
-	# tuic-client 2.x eager 模式需先完成 QUIC/TLS 初始化再绑定 23456，
-	# 慢速机型上非致命等待端口就绪（最长 10s），避免紧随其后的出口 IP 自检误报。
-	fss_wait_service --bin tuic-client --port 23456 --proto tcp --pid "${tuic_pid}" --timeout-ms 10000 --soft || true
+	echo_date "开启tuic-client主进程"
+	run_bg tuic-client -c /koolshare/ss/tuic.json
+	detect_running_status tuic-client
 }
 
 anytls_hostport() {
@@ -2923,31 +5179,10 @@ start_anytls(){
 	local ret=""
 	local server_addr=""
 	local pass_file="/tmp/anytls_pass"
-	local verify_arg=""
-
-	if [ -f "/koolshare/bin/anytls-zig" ];then
-		chmod +x /koolshare/bin/anytls-zig
-		ret=$(run /koolshare/bin/anytls-zig --version 2>&1)
-		if [ -z "${ret}" ];then
-			echo_date "检测到/koolshare/bin/目录下存在anytls-zig文件，但是无法运行！"
-			echo_date "请确保你下载了正确的二进制文件！"
-			close_in_five flag
-		fi
-	else
-		local pkg_arch="$(get_pkg_arch)"
-		echo_date ""
-		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
-		echo_date ""
-		echo_date "重要提醒！！"
-		echo_date ""
-		echo_date "检测到你需要使用AnyTLS！但是当前/koolshare/bin目录下缺少anytls-zig二进制文件！"
-		echo_date "请重新安装最新插件，或确认对应平台的anytls-zig已经正确安装。"
-		echo_date "当前平台：${pkg_arch}"
-		echo_date ""
-		echo_date "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
-		echo_date ""
-		close_in_five flag
-	fi
+	local verify_arg="--verify"
+	local anytls_bin="/koolshare/bin/anytls-zig"
+	local fallback_bin="/koolshare/bin/anytls-zig.bak"
+	local anytls_mode="go"
 
 	[ -n "${ss_basic_anytls_server}" ] || {
 		echo_date "错误：AnyTLS 节点未配置服务器地址。"
@@ -2975,7 +5210,11 @@ start_anytls(){
 		close_in_five flag
 	fi
 
-	start_ipt2socks
+	killall anytls-zig anytls-zig.bak ipt2socks 2>/dev/null
+	sleep 1
+	echo_date "开启ipt2socks进程"
+	run_bg ipt2socks -p 23456 -l 3333 -b 0.0.0.0 -B :: -n 10000 -R
+	detect_running_status2 ipt2socks 23456
 
 	if [ "${anytls_mode}" = "go" ]; then
 		echo_date "开启AnyTLS Go客户端"
@@ -3035,7 +5274,6 @@ write_cron_job() {
 	else
 		echo_date "❎️fancyss节点web落地延迟检测任务未启用！"
 	fi
-	fss_wait_service --bin anytls-zig --port 23456 --proto tcp --pid "$!" --verbose
 }
 
 kill_cron_job() {
@@ -3053,6 +5291,784 @@ kill_cron_job() {
 	fi
 }
 #--------------------------------------nat part begin------------------------------------------------
+load_tproxy() {
+	MODULES="xt_TPROXY xt_socket xt_comment"
+	for MODULE in ${MODULES}
+	do
+		lsmod | grep ${MODULE} &>/dev/null
+		if [ "$?" != "0" ]; then
+			echo_date "加载${MODULE}模块"
+			modprobe ${MODULE}.ko
+		else
+			echo_date "${MODULE}模块已加载"
+		fi
+	done
+}
+
+flush_ipset() {
+	# flush ipset
+	local existing_sets=""
+	local set_name=""
+	local restore_file="/tmp/fss_ipset_flush.$$"
+	local restore_ok="0"
+
+	existing_sets="$(ipset list -name 2>/dev/null)"
+	if [ -n "${existing_sets}" ]; then
+		: > "${restore_file}" || true
+		while IFS= read -r set_name
+		do
+			case "${set_name}" in
+			ignlist|ignlist6|white_list|white_list6|black_list|black_list6|chnlist|chnlist6|gfwlist|gfwlist6|router|router6|chnroute|chnroute6)
+				printf 'flush %s\ndestroy %s\n' "${set_name}" "${set_name}" >> "${restore_file}"
+				;;
+			esac
+		done <<EOF
+${existing_sets}
+EOF
+		if [ -s "${restore_file}" ]; then
+			echo_date "清除ipset规则集"
+			if ipset -R < "${restore_file}" >/dev/null 2>&1; then
+				restore_ok="1"
+			fi
+		fi
+		rm -f "${restore_file}" >/dev/null 2>&1
+	fi
+
+	if [ "${restore_ok}" != "1" ]; then
+		echo_date "清除ipset规则集"
+		ipset -F ignlist >/dev/null 2>&1 && ipset -X ignlist >/dev/null 2>&1
+		ipset -F ignlist6 >/dev/null 2>&1 && ipset -X ignlist6 >/dev/null 2>&1
+
+		ipset -F white_list >/dev/null 2>&1 && ipset -X white_list >/dev/null 2>&1
+		ipset -F white_list6 >/dev/null 2>&1 && ipset -X white_list6 >/dev/null 2>&1
+
+		ipset -F black_list >/dev/null 2>&1 && ipset -X black_list >/dev/null 2>&1
+		ipset -F black_list6 >/dev/null 2>&1 && ipset -X black_list6 >/dev/null 2>&1
+
+		ipset -F chnlist >/dev/null 2>&1 && ipset -X chnlist >/dev/null 2>&1
+		ipset -F chnlist6 >/dev/null 2>&1 && ipset -X chnlist6 >/dev/null 2>&1
+
+		ipset -F gfwlist >/dev/null 2>&1 && ipset -X gfwlist >/dev/null 2>&1
+		ipset -F gfwlist6 >/dev/null 2>&1 && ipset -X gfwlist6 >/dev/null 2>&1
+
+		ipset -F router >/dev/null 2>&1 && ipset -X router >/dev/null 2>&1
+		ipset -F router6 >/dev/null 2>&1 && ipset -X router6 >/dev/null 2>&1
+
+		ipset -F chnroute >/dev/null 2>&1 && ipset -X chnroute >/dev/null 2>&1
+		ipset -F chnroute6 >/dev/null 2>&1 && ipset -X chnroute6 >/dev/null 2>&1
+	fi
+	#remove_redundant_rule
+	local ip_rule_exist=$(ip rule show | grep "lookup 310" | grep -c 310)
+	if [ -n "${ip_rule_exist}" ]; then
+		#echo_date 清除重复的ip rule规则.
+		until [ "${ip_rule_exist}" == "0" ]; do
+			IP_ARG=$(ip rule show | grep "lookup 310" | head -n 1 | cut -d " " -f3,4,5,6)
+			ip rule del $IP_ARG
+			ip_rule_exist=$(expr $ip_rule_exist - 1)
+		done
+	fi
+	#remove_route_table
+	#echo_date 删除ip route规则.
+	ip route del local 0.0.0.0/0 dev lo table 310 >/dev/null 2>&1
+}
+
+flush_iptables_restore_append() {
+	local ipt="$1"
+	local table="$2"
+	local match="$3"
+	local label="$4"
+	local restore_file="$5"
+	local rules=""
+	local line=""
+	local chain=""
+
+	[ -n "${ipt}" ] || return 1
+	[ -n "${restore_file}" ] || return 1
+	rules="$("${ipt}" -t "${table}" -S 2>/dev/null | grep -E "${match}")"
+	[ -n "${rules}" ] || return 1
+	echo_date "${label}"
+	{
+		printf '*%s\n' "${table}"
+		while IFS= read -r line
+		do
+			case "${line}" in
+			-A\ *)
+				printf -- '-D %s\n' "${line#-A }"
+				;;
+			esac
+		done <<EOF
+${rules}
+EOF
+		while IFS= read -r line
+		do
+			case "${line}" in
+			-N\ *)
+				chain="${line#-N }"
+				printf -- '-F %s\n-X %s\n' "${chain}" "${chain}"
+				;;
+			esac
+		done <<EOF
+${rules}
+EOF
+		echo COMMIT
+	} >> "${restore_file}"
+	return 0
+}
+
+flush_iptables_legacy_table() {
+	local ipt="$1"
+	local table="$2"
+	local match="$3"
+	local label="$4"
+	local rules=""
+	local line=""
+	local chain=""
+
+	rules="$("${ipt}" -t "${table}" -S 2>/dev/null | grep -E "${match}" | sort)"
+	[ -n "${rules}" ] || return 0
+	echo_date "${label}"
+	while IFS= read -r line
+	do
+		case "${line}" in
+		-A\ *)
+			set -- ${line}
+			shift
+			run_bg "${ipt}" -t "${table}" -D "$@"
+			;;
+		-N\ *)
+			chain="${line#-N }"
+			run_bg "${ipt}" -t "${table}" -F "${chain}"
+			run_bg "${ipt}" -t "${table}" -X "${chain}"
+			;;
+		esac
+	done <<EOF
+${rules}
+EOF
+}
+
+# creat ipset rules
+creat_ipset() {
+	echo_date "创建ipset名单"
+	local chnroute4_file="/koolshare/ss/rules/chnroute.txt"
+	local chnroute6_file="/koolshare/ss/rules/chnroute6.txt"
+	if [ "${ss_basic_mode}" = "7" ] && type fss_shunt_get_runtime_chnroute4_file >/dev/null 2>&1; then
+		local runtime_chnroute4=""
+		local runtime_chnroute6=""
+		runtime_chnroute4="$(fss_shunt_get_runtime_chnroute4_file 2>/dev/null || true)"
+		runtime_chnroute6="$(fss_shunt_get_runtime_chnroute6_file 2>/dev/null || true)"
+		[ -n "${runtime_chnroute4}" ] && chnroute4_file="${runtime_chnroute4}"
+		[ -n "${runtime_chnroute6}" ] && chnroute6_file="${runtime_chnroute6}"
+	fi
+
+	# 使用ipset restore批量创建/清空并导入网段，减少大量 ipset 子进程调用，加快启动速度
+	{
+		echo "create ignlist nethash -exist"
+		echo "flush ignlist"
+		echo "create ignlist6 nethash family inet6 -exist"
+		echo "flush ignlist6"
+
+		echo "create white_list nethash -exist"
+		echo "flush white_list"
+		echo "create white_list6 nethash family inet6 -exist"
+		echo "flush white_list6"
+
+		echo "create black_list nethash -exist"
+		echo "flush black_list"
+		echo "create black_list6 nethash family inet6 -exist"
+		echo "flush black_list6"
+
+		echo "create chnlist nethash -exist"
+		echo "flush chnlist"
+		echo "create chnlist6 nethash family inet6 -exist"
+		echo "flush chnlist6"
+
+		echo "create gfwlist nethash -exist"
+		echo "flush gfwlist"
+		echo "create gfwlist6 nethash family inet6 -exist"
+		echo "flush gfwlist6"
+
+		echo "create router nethash -exist"
+		echo "flush router"
+		echo "create router6 nethash family inet6 -exist"
+		echo "flush router6"
+
+		echo "create chnroute nethash -exist"
+		echo "flush chnroute"
+		sed -e "s/^/add chnroute &/g" "${chnroute4_file}"
+
+		echo "create chnroute6 nethash family inet6 -exist"
+		echo "flush chnroute6"
+		sed -e "s/^/add chnroute6 &/g" "${chnroute6_file}"
+
+		echo "COMMIT"
+	} | ipset -R
+}
+
+get_action_chain() {
+	case "$1" in
+	0)
+		echo "RETURN"
+		;;
+	1)
+		echo "SHADOWSOCKS_GFW"
+		;;
+	2)
+		echo "SHADOWSOCKS_CHN"
+		;;
+	3)
+		echo "SHADOWSOCKS_GAM"
+		;;
+	5)
+		echo "SHADOWSOCKS_GLO"
+		;;
+	6)
+		echo "SHADOWSOCKS_HOM"
+		;;
+	7)
+		if [ "${ss_basic_mode}" = "7" ]; then
+			echo "SHADOWSOCKS_SHU"
+		else
+			get_action_chain "$(get_runtime_proxy_mode)"
+		fi
+		;;
+	esac
+}
+
+get_action_chain6() {
+	case "$1" in
+	0)
+		echo "RETURN"
+		;;
+	1)
+		echo "SHADOWSOCKS6_GFW"
+		;;
+	2)
+		echo "SHADOWSOCKS6_CHN"
+		;;
+	3)
+		echo "SHADOWSOCKS6_GAM"
+		;;
+	5)
+		echo "SHADOWSOCKS6_GLO"
+		;;
+	6)
+		echo "SHADOWSOCKS6_HOM"
+		;;
+	7)
+		if [ "${ss_basic_mode}" = "7" ]; then
+			echo "SHADOWSOCKS6_SHU"
+		else
+			get_action_chain6 "$(get_runtime_proxy_mode)"
+		fi
+		;;
+	esac
+}
+
+get_mode_name() {
+	case "$1" in
+	0)
+		echo "不通过代理"
+		;;
+	1)
+		echo "gfwlist模式"
+		;;
+	2)
+		echo "大陆白名单模式"
+		;;
+	3)
+		echo "游戏模式"
+		;;
+	5)
+		echo "全局模式"
+		;;
+	6)
+		echo "回国模式"
+		;;
+	7)
+		echo "xray分流模式"
+		;;
+	esac
+}
+
+factor() {
+	if [ -z "$1" -o -z "$2" ]; then
+		echo ""
+	else
+		echo "$2 $1"
+	fi
+}
+
+get_jump_mode() {
+	case "$1" in
+	0)
+		echo "j"
+		;;
+	*)
+		echo "g"
+		;;
+	esac
+}
+
+acl_proxy_supports_udp() {
+	proxy_core_supports_udp || return 1
+	return 0
+}
+
+note_acl_udp_unsupported_once() {
+	if [ "${ACL_UDP_UNSUPPORTED_NOTICE}" != "1" ]; then
+		echo_date "⚠️因当前节点协议不支持UDP代理，访问控制中的UDP代理开关将被忽略，并默认屏蔽对应规则的QUIC流量。"
+		ACL_UDP_UNSUPPORTED_NOTICE="1"
+	fi
+}
+
+note_acl_quic_forced_once() {
+	if [ "${ACL_QUIC_FORCED_NOTICE}" != "1" ]; then
+		echo_date "⚠️检测到访问控制存在“UDP代理关闭且未屏蔽QUIC”的组合，已自动按“屏蔽QUIC”处理。"
+		ACL_QUIC_FORCED_NOTICE="1"
+	fi
+}
+
+get_acl_udp_flag() {
+	local acl="$1"
+	local proxy_mode="$2"
+	local udp_flag=""
+	if ! acl_proxy_supports_udp; then
+		if [ "${proxy_mode}" != "0" ]; then
+			note_acl_udp_unsupported_once
+		fi
+		echo "0"
+		return
+	fi
+	if [ "${proxy_mode}" == "3" ];then
+		echo "1"
+		return
+	fi
+	if [ -n "${acl}" ];then
+		eval udp_flag=\$ss_acl_udp_${acl}
+	else
+		udp_flag="$(resolve_acl_default_udp_raw)"
+	fi
+	if [ -z "${udp_flag}" ];then
+		if [ -n "${acl}" ];then
+			if [ "${ss_basic_udpall}" == "1" ];then
+				udp_flag="1"
+			else
+				udp_flag="0"
+			fi
+		else
+			udp_flag="0"
+		fi
+	fi
+	echo "${udp_flag}"
+}
+
+get_acl_quic_flag() {
+	local acl="$1"
+	local proxy_mode="$2"
+	local udp_flag="$3"
+	local quic_flag=""
+	if [ -n "${acl}" ];then
+		eval quic_flag=\$ss_acl_quic_${acl}
+	else
+		quic_flag="${ss_acl_default_quic}"
+	fi
+	if [ -z "${quic_flag}" ];then
+		if [ -n "${acl}" ];then
+			if [ -n "${ss_basic_block_quic}" ];then
+				quic_flag="${ss_basic_block_quic}"
+			else
+				quic_flag="1"
+			fi
+		else
+			quic_flag="1"
+		fi
+	fi
+	if [ "${proxy_mode}" != "0" ]; then
+		if ! acl_proxy_supports_udp; then
+			note_acl_udp_unsupported_once
+			quic_flag="1"
+		elif [ "${udp_flag}" != "1" ] && [ "${quic_flag}" != "1" ]; then
+			note_acl_quic_forced_once
+			quic_flag="1"
+		fi
+	fi
+	echo "${quic_flag}"
+}
+
+get_acl_source_rule4() {
+	local acl="$1"
+	local ipaddr=""
+	local acl_mac=""
+	eval ipaddr=\$ss_acl_ip_${acl}
+	if acl_is_cidr_rule "${ipaddr}"; then
+		echo "$(factor "${ipaddr}" "-s")"
+		return 0
+	fi
+	acl_mac=$(resolve_acl_mac "${acl}")
+	if [ -n "${acl_mac}" ]; then
+		echo "-m mac --mac-source ${acl_mac}"
+	else
+		echo "$(factor "${ipaddr}" "-s")"
+	fi
+}
+
+get_acl_source_rule6() {
+	local acl="$1"
+	local ipaddr=""
+	local acl_mac=""
+	eval ipaddr=\$ss_acl_ip_${acl}
+	acl_is_cidr_rule "${ipaddr}" && return 1
+	acl_mac=$(resolve_acl_mac "${acl}")
+	[ -n "${acl_mac}" ] || return 1
+	echo "-m mac --mac-source ${acl_mac}"
+}
+
+apply_acl_udp_rule() {
+	local acl_desc="$1"
+	local source_rule="$2"
+	local ports="$3"
+	local proxy_mode="$4"
+	local udp_flag="$5"
+	local quic_flag="$6"
+
+	if [ "${proxy_mode}" != "0" -a "${udp_flag}" == "1" ];then
+		echo_date "UDP代理规则：【${acl_desc}】开启UDP代理，模式：$(get_mode_name ${proxy_mode})"
+		if [ "${quic_flag}" == "1" ];then
+			echo_date "UDP 443处理：【${acl_desc}】屏蔽QUIC流量，先直连放行至filter表进一步处理。"
+			iptables -t mangle -A SHADOWSOCKS ${source_rule} -p udp --dport 443 -j RETURN
+		else
+			echo_date "UDP 443处理：【${acl_desc}】不屏蔽QUIC流量。"
+		fi
+		iptables -t mangle -A SHADOWSOCKS ${source_rule} -p udp $(factor ${ports} "-m multiport --dport") -$(get_jump_mode ${proxy_mode}) $(get_action_chain ${proxy_mode})
+	else
+		if [ "${proxy_mode}" == "0" ];then
+			echo_date "UDP代理规则：【${acl_desc}】不通过代理，UDP流量直连。"
+		elif ! acl_proxy_supports_udp; then
+			echo_date "UDP代理规则：【${acl_desc}】当前节点不支持UDP代理，已忽略UDP代理设置。"
+		else
+			echo_date "UDP代理规则：【${acl_desc}】关闭UDP代理。"
+		fi
+		iptables -t mangle -A SHADOWSOCKS ${source_rule} -p udp -j RETURN
+	fi
+}
+
+apply_acl_quic_filter_rule() {
+	local acl_desc="$1"
+	local source_rule="$2"
+	local proxy_mode="$3"
+	local quic_flag="$4"
+
+	if [ "${proxy_mode}" == "0" ];then
+		echo_date "UDP 443过滤规则：【${acl_desc}】不通过代理，UDP 443直连。"
+		append_if_not_exists filter -A SHADOWSOCKS ${source_rule} -p udp --dport 443 -j RETURN
+	elif ! acl_proxy_supports_udp; then
+		echo_date "UDP 443过滤规则：【${acl_desc}】因当前节点不支持UDP代理，默认屏蔽QUIC流量，按$(get_mode_name ${proxy_mode})处理海外UDP 443。"
+		append_if_not_exists filter -A SHADOWSOCKS ${source_rule} -p udp --dport 443 -$(get_jump_mode ${proxy_mode}) $(get_action_chain ${proxy_mode})
+	elif [ "${quic_flag}" == "1" ];then
+		echo_date "UDP 443过滤规则：【${acl_desc}】屏蔽QUIC流量，按$(get_mode_name ${proxy_mode})处理海外UDP 443。"
+		append_if_not_exists filter -A SHADOWSOCKS ${source_rule} -p udp --dport 443 -$(get_jump_mode ${proxy_mode}) $(get_action_chain ${proxy_mode})
+	else
+		echo_date "UDP 443过滤规则：【${acl_desc}】不屏蔽QUIC流量。"
+		append_if_not_exists filter -A SHADOWSOCKS ${source_rule} -p udp --dport 443 -j RETURN
+	fi
+}
+
+append_acl_desc_list() {
+	local current="$1"
+	local value="$2"
+	if [ -z "${value}" ];then
+		echo "${current}"
+	elif [ -n "${current}" ];then
+		echo "${current}、${value}"
+	else
+		echo "${value}"
+	fi
+}
+
+resolve_ipv6_default_acl() {
+	local acl_nu=$(get_acl_rule_indexes)
+	local acl=""
+	local ipaddr=""
+	local source_rule6=""
+
+	IPV6_ACL_RULES=""
+	IPV6_ACL_SKIP_CIDR=""
+	IPV6_ACL_SKIP_NOMAC=""
+	IPV6_ACL_TOTAL_COUNT="0"
+	IPV6_ACL_ACTIVE_COUNT="0"
+
+	if [ -n "${acl_nu}" ]; then
+		IPV6_ACL_HAS_CUSTOM="1"
+		IPV6_ACL_DEFAULT_MODE="$(resolve_acl_default_mode 1)"
+		for acl in ${acl_nu}
+		do
+			ipaddr=$(eval echo \$ss_acl_ip_${acl})
+			IPV6_ACL_TOTAL_COUNT=$((${IPV6_ACL_TOTAL_COUNT} + 1))
+			if acl_is_cidr_rule "${ipaddr}"; then
+				IPV6_ACL_SKIP_CIDR=$(append_acl_desc_list "${IPV6_ACL_SKIP_CIDR}" "${ipaddr}")
+				continue
+			fi
+			source_rule6=$(get_acl_source_rule6 ${acl})
+			if [ -n "${source_rule6}" ];then
+				IPV6_ACL_RULES="${IPV6_ACL_RULES} ${acl}"
+				IPV6_ACL_ACTIVE_COUNT=$((${IPV6_ACL_ACTIVE_COUNT} + 1))
+			else
+				IPV6_ACL_SKIP_NOMAC=$(append_acl_desc_list "${IPV6_ACL_SKIP_NOMAC}" "${ipaddr}")
+			fi
+		done
+		if [ "${IPV6_ACL_ACTIVE_COUNT}" -gt "0" ];then
+			IPV6_ACL_DEFAULT_LABEL="剩余IPv6主机"
+		else
+			IPV6_ACL_DEFAULT_LABEL="全部IPv6主机"
+		fi
+	else
+		IPV6_ACL_DEFAULT_LABEL="全部IPv6主机"
+		IPV6_ACL_HAS_CUSTOM="0"
+		IPV6_ACL_DEFAULT_MODE="$(resolve_acl_default_mode 0)"
+	fi
+	IPV6_ACL_DEFAULT_PORTS="$(resolve_acl_ports "$(resolve_acl_default_ports_raw)" "${IPV6_ACL_DEFAULT_MODE}")"
+}
+
+apply_acl_udp_rule6() {
+	local acl_desc="$1"
+	local source_rule="$2"
+	local ports="$3"
+	local proxy_mode="$4"
+	local udp_flag="$5"
+	local quic_flag="$6"
+
+	if [ "${proxy_mode}" != "0" -a "${udp_flag}" == "1" ];then
+		echo_date "IPv6 UDP代理规则：【${acl_desc}】开启UDP代理，模式：$(get_mode_name ${proxy_mode})"
+		if [ "${quic_flag}" == "1" ];then
+			echo_date "IPv6 UDP 443处理：【${acl_desc}】屏蔽QUIC流量，先直连放行至filter表进一步处理。"
+			append_if_not_exists6 mangle -A SHADOWSOCKS6 ${source_rule} -p udp --dport 443 -j RETURN || return 1
+		else
+			echo_date "IPv6 UDP 443处理：【${acl_desc}】不屏蔽QUIC流量。"
+		fi
+		append_if_not_exists6 mangle -A SHADOWSOCKS6 ${source_rule} -p udp $(factor ${ports} "-m multiport --dport") -$(get_jump_mode ${proxy_mode}) $(get_action_chain6 ${proxy_mode}) || return 1
+	else
+		if [ "${proxy_mode}" == "0" ];then
+			echo_date "IPv6 UDP代理规则：【${acl_desc}】不通过代理，UDP流量直连。"
+		elif ! acl_proxy_supports_udp; then
+			echo_date "IPv6 UDP代理规则：【${acl_desc}】当前节点不支持UDP代理，已忽略UDP代理设置。"
+		else
+			echo_date "IPv6 UDP代理规则：【${acl_desc}】关闭UDP代理。"
+		fi
+		append_if_not_exists6 mangle -A SHADOWSOCKS6 ${source_rule} -p udp -j RETURN || return 1
+	fi
+}
+
+apply_acl_quic_filter_rule6() {
+	local acl_desc="$1"
+	local source_rule="$2"
+	local proxy_mode="$3"
+	local quic_flag="$4"
+
+	if [ "${proxy_mode}" == "0" ];then
+		echo_date "IPv6 UDP 443过滤规则：【${acl_desc}】不通过代理，UDP 443直连。"
+		append_if_not_exists6 filter -A SHADOWSOCKS6 ${source_rule} -p udp --dport 443 -j RETURN || return 1
+	elif ! acl_proxy_supports_udp; then
+		echo_date "IPv6 UDP 443过滤规则：【${acl_desc}】因当前节点不支持UDP代理，默认屏蔽QUIC流量，按$(get_mode_name ${proxy_mode})处理海外UDP 443。"
+		append_if_not_exists6 filter -A SHADOWSOCKS6 ${source_rule} -p udp --dport 443 -$(get_jump_mode ${proxy_mode}) $(get_action_chain6 ${proxy_mode}) || return 1
+	elif [ "${quic_flag}" == "1" ];then
+		echo_date "IPv6 UDP 443过滤规则：【${acl_desc}】屏蔽QUIC流量，按$(get_mode_name ${proxy_mode})处理海外UDP 443。"
+		append_if_not_exists6 filter -A SHADOWSOCKS6 ${source_rule} -p udp --dport 443 -$(get_jump_mode ${proxy_mode}) $(get_action_chain6 ${proxy_mode}) || return 1
+	else
+		echo_date "IPv6 UDP 443过滤规则：【${acl_desc}】不屏蔽QUIC流量。"
+		append_if_not_exists6 filter -A SHADOWSOCKS6 ${source_rule} -p udp --dport 443 -j RETURN || return 1
+	fi
+}
+
+apply_quic_block() {
+	# lan access control
+	local default_mode=""
+	acl_nu=$(get_acl_rule_indexes)
+	if [ -n "$acl_nu" ]; then
+		# 先设定访问控制内的主机
+		for acl in $acl_nu; do
+			ipaddr=$(eval echo \$ss_acl_ip_$acl)
+			proxy_mode=$(eval echo \$ss_acl_mode_$acl)
+			udp_flag=$(get_acl_udp_flag ${acl} ${proxy_mode})
+			quic_flag=$(get_acl_quic_flag ${acl} ${proxy_mode} "${udp_flag}")
+			apply_acl_quic_filter_rule "${ipaddr}" "$(get_acl_source_rule4 ${acl})" "${proxy_mode}" "${quic_flag}"
+		done
+		default_mode="$(resolve_acl_default_mode 1)"
+		udp_flag=$(get_acl_udp_flag "" "${default_mode}")
+		quic_flag=$(get_acl_quic_flag "" "${default_mode}" "${udp_flag}")
+		apply_acl_quic_filter_rule "剩余主机" "" "${default_mode}" "${quic_flag}"
+	else
+		default_mode="$(resolve_acl_default_mode 0)"
+		udp_flag=$(get_acl_udp_flag "" "${default_mode}")
+		quic_flag=$(get_acl_quic_flag "" "${default_mode}" "${udp_flag}")
+		apply_acl_quic_filter_rule "全部主机" "" "${default_mode}" "${quic_flag}"
+	fi
+}
+
+lan_access_control() {
+	# lan access control
+	local default_mode=""
+	local default_ports=""
+	acl_nu=$(get_acl_rule_indexes)
+	if [ -n "$acl_nu" ]; then
+		acl_default_label="剩余主机"
+		for acl in $acl_nu; do
+			ipaddr=$(eval echo \$ss_acl_ip_$acl)
+			ipaddr_hex=$(get_acl_ip_mark "${ipaddr}")
+			source_rule=$(get_acl_source_rule4 ${acl})
+			proxy_mode=$(eval echo \$ss_acl_mode_$acl)
+			ports=$(resolve_acl_ports "$(eval echo \$ss_acl_port_$acl)" "${proxy_mode}")
+			proxy_name=$(eval echo \$ss_acl_name_$acl)
+			udp_flag=$(get_acl_udp_flag ${acl} ${proxy_mode})
+			quic_flag=$(get_acl_quic_flag ${acl} ${proxy_mode} "${udp_flag}")
+			if [ "$ports" == "all" ]; then
+				ports=""
+				echo_date "加载ACL规则：【$ipaddr】【全部端口】模式为：$(get_mode_name $proxy_mode)"
+			else
+				echo_date "加载ACL规则：【$ipaddr】【$ports】模式为：$(get_mode_name $proxy_mode)"
+			fi
+			# 1 acl in SHADOWSOCKS for nat
+			iptables -t nat -A SHADOWSOCKS ${source_rule} -p tcp $(factor $ports "-m multiport --dport") -$(get_jump_mode $proxy_mode) $(get_action_chain $proxy_mode)
+			
+			# 2 acl in OUTPUT（used by koolproxy）
+			iptables -t nat -A SHADOWSOCKS_EXT -p tcp $(factor $ports "-m multiport --dport") -m mark --mark "$ipaddr_hex" -$(get_jump_mode $proxy_mode) $(get_action_chain $proxy_mode)
+			
+			# 3 acl in SHADOWSOCKS for mangle
+			apply_acl_udp_rule "${ipaddr}" "${source_rule}" "${ports}" "${proxy_mode}" "${udp_flag}" "${quic_flag}"
+		done
+
+		default_mode="$(resolve_acl_default_mode 1)"
+		default_ports="$(resolve_acl_ports "$(resolve_acl_default_ports_raw)" "${default_mode}")"
+		if [ "${default_ports}" == "all" ]; then
+			default_ports=""
+			echo_date "加载ACL规则：【${acl_default_label}】【全部端口】模式为：$(get_mode_name ${default_mode})"
+		else
+			echo_date "加载ACL规则：【${acl_default_label}】【${default_ports}】模式为：$(get_mode_name ${default_mode})"
+		fi
+	else
+		acl_default_label="全部主机"
+		default_mode="$(resolve_acl_default_mode 0)"
+		default_ports="$(resolve_acl_ports "$(resolve_acl_default_ports_raw)" "${default_mode}")"
+		if [ "${default_ports}" == "all" ]; then
+			default_ports=""
+			echo_date "加载ACL规则：【${acl_default_label}】【全部端口】模式为：$(get_mode_name ${default_mode})"
+		else
+			echo_date "加载ACL规则：【${acl_default_label}】【${default_ports}】模式为：$(get_mode_name ${default_mode})"
+		fi
+	fi
+	dbus remove ss_acl_ip
+	dbus remove ss_acl_mac
+	dbus remove ss_acl_name
+	dbus remove ss_acl_mode
+	dbus remove ss_acl_port
+	dbus remove ss_acl_udp
+	dbus remove ss_acl_quic
+}
+
+dns_hijack_control() {
+	local type=${1:-4}
+	if [ "${type}" == "4" ];then
+		local iptab=iptables
+		local chain_prefix=SHADOWSOCKS_DNS
+	elif [ "${type}" == "6" ];then
+		local iptab=ip6tables
+		local chain_prefix=SHADOWSOCKS6_DNS
+	fi
+	
+	if [ "$ss_basic_dns_hijack" == "1" ]; then
+		for VLAN_INDEX in ${VLAN_INDEXS}
+		do
+			if [ "${type}" == "4" ];then
+				local dest_ipaddr=$(ifconfig br${VLAN_INDEX} | grep "inet addr" | awk '{print $2}'|awk -F ":" '{print $2}')
+			else
+				local dest_ipaddr=$(ip -6 addr show dev br${VLAN_INDEX} scope global 2>/dev/null | awk '/inet6/ {print $2}' | head -n1 | awk -F "/" '{print $1}')
+				if [ -z "${dest_ipaddr}" ];then
+					echo_date "IPv6 DNS劫持：未获取到br${VLAN_INDEX}的IPv6地址，跳过该接口。"
+					continue
+				fi
+			fi
+			local acl_nu=$(get_acl_rule_indexes)
+			if [ -n "$acl_nu" ]; then
+				for acl in $acl_nu; do
+					ipaddr=$(eval echo \$ss_acl_ip_$acl)
+					proxy_mode=$(eval echo \$ss_acl_mode_$acl)
+					if [ "${proxy_mode}" == "0" ]; then
+						if [ "${type}" == "4" ];then
+							local source_rule=$(get_acl_source_rule4 ${acl})
+							${iptab} -t nat -A ${chain_prefix}_${VLAN_INDEX} ${source_rule} -p udp -j RETURN
+						else
+							local source_rule6=$(get_acl_source_rule6 ${acl})
+							if [ -n "${source_rule6}" ]; then
+								${iptab} -t nat -A ${chain_prefix}_${VLAN_INDEX} ${source_rule6} -p udp -j RETURN
+							elif acl_is_cidr_rule "${ipaddr}"; then
+								echo_date "IPv6 DNS劫持：ACL【${ipaddr}】为CIDR规则，无法按设备豁免DNS劫持，继续按IPv6默认DNS规则处理。"
+							else
+								echo_date "IPv6 DNS劫持：ACL【${ipaddr}】未获取到MAC地址，无法按设备豁免DNS劫持，继续按IPv6默认DNS规则处理。"
+							fi
+						fi
+					fi
+				done
+			fi
+			if [ "${type}" == "4" ];then
+				${iptab} -t nat -A ${chain_prefix}_${VLAN_INDEX} -p udp -j DNAT --to ${dest_ipaddr}:53
+			else
+				${iptab} -t nat -A ${chain_prefix}_${VLAN_INDEX} -p udp -j DNAT --to-destination [${dest_ipaddr}]:53
+			fi
+		done
+	fi
+}
+
+flush_iptables() {
+	# use different xtables libdir
+	local restore_v4="/tmp/fss_iptables_flush.$$"
+	local restore_v6="/tmp/fss_ip6tables_flush.$$"
+	local need_v4="0"
+	local need_v6="0"
+	local restore_v4_ok="0"
+	local restore_v6_ok="0"
+	if [ -d "/tmp/.xt" ];then
+		export XTABLES_LIBDIR=/tmp/.xt
+	fi
+
+	# AnyTLS 与 merlin-box 同时运行时，先移除上一次启动留下的 TCP 旁路规则。
+	remove_anytls_merlinbox_compat
+
+	: > "${restore_v4}" || true
+	: > "${restore_v6}" || true
+	flush_iptables_restore_append iptables nat "SHADOWSOCKS|3333" "清除iptables nat规则" "${restore_v4}" && need_v4="1"
+	flush_iptables_restore_append iptables mangle "SHADOWSOCKS|3333|0x7" "清除iptables mangle规则" "${restore_v4}" && need_v4="1"
+	flush_iptables_restore_append iptables filter "SHADOWSOCKS" "清除iptables filter规则" "${restore_v4}" && need_v4="1"
+	flush_iptables_restore_append ip6tables nat "SHADOWSOCKS6|3333|3334" "清除ip6tables nat规则" "${restore_v6}" && need_v6="1"
+	flush_iptables_restore_append ip6tables mangle "SHADOWSOCKS6|3333|3334|0x7" "清除ip6tables mangle规则" "${restore_v6}" && need_v6="1"
+	flush_iptables_restore_append ip6tables filter "SHADOWSOCKS6" "清除ip6tables filter规则" "${restore_v6}" && need_v6="1"
+	if [ "${need_v4}" = "1" ] && iptables-restore -n < "${restore_v4}" >/dev/null 2>&1; then
+		restore_v4_ok="1"
+	fi
+	if [ "${need_v6}" = "1" ] && ip6tables-restore -n < "${restore_v6}" >/dev/null 2>&1; then
+		restore_v6_ok="1"
+	fi
+	rm -f "${restore_v4}" "${restore_v6}" >/dev/null 2>&1
+	if [ "${need_v4}" = "1" ] && [ "${restore_v4_ok}" != "1" ]; then
+		flush_iptables_legacy_table iptables nat "SHADOWSOCKS|3333" "清除iptables nat规则"
+		flush_iptables_legacy_table iptables mangle "SHADOWSOCKS|3333|0x7" "清除iptables mangle规则"
+		flush_iptables_legacy_table iptables filter "SHADOWSOCKS" "清除iptables filter规则"
+	fi
+	if [ "${need_v6}" = "1" ] && [ "${restore_v6_ok}" != "1" ]; then
+		flush_iptables_legacy_table ip6tables nat "SHADOWSOCKS6|3333|3334" "清除ip6tables nat规则"
+		flush_iptables_legacy_table ip6tables mangle "SHADOWSOCKS6|3333|3334|0x7" "清除ip6tables mangle规则"
+		flush_iptables_legacy_table ip6tables filter "SHADOWSOCKS6" "清除ip6tables filter规则"
+	fi
+
+	local ip6_rule_exist=$(ip -6 rule show 2>/dev/null | grep "lookup 310" | grep -c 310)
+	if [ -n "${ip6_rule_exist}" ]; then
+		until [ "${ip6_rule_exist}" == "0" ]; do
+			IP6_ARG=$(ip -6 rule show 2>/dev/null | grep "lookup 310" | head -n 1 | cut -d " " -f3,4,5,6)
+			ip -6 rule del $IP6_ARG >/dev/null 2>&1
+			ip6_rule_exist=$(expr $ip6_rule_exist - 1)
+		done
+	fi
+	ip -6 route del local ::/0 dev lo table 310 >/dev/null 2>&1
+}
+
 stop_dns_process() {
 	local CHNG_PID=$(pidof chinadns-ng)
 	if [ -n "${CHNG_PID}" ];then
@@ -3073,6 +6089,799 @@ stop_dns_process() {
 
 }
 
+flush_ip6tables() {
+	if [ -d "/tmp/.xt" ];then
+		export XTABLES_LIBDIR=/tmp/.xt
+	fi
+
+	local NAT6_RULES=$(ip6tables -t nat -S 2>/dev/null | grep -E "SHADOWSOCKS6|3333|3334" | sort)
+	if [ -n "${NAT6_RULES}" ];then
+		echo_date "清除ip6tables nat规则"
+		echo "${NAT6_RULES}" | while read line
+		do
+			local TYPE=$(echo "$line" | awk '{print $1}' | sed 's/^-//g')
+			if [ "${TYPE}" == "A" ];then
+				local CMD1=$(echo "$line" | sed 's/^-A/ip6tables -t nat -D/g')
+				run_bg $CMD1
+			elif [ "${TYPE}" == "N" ];then
+				local CMD2=$(echo "$line" | sed 's/^-N/ip6tables -t nat -F/g')
+				run_bg $CMD2
+				local CMD3=$(echo "$line" | sed 's/^-N/ip6tables -t nat -X/g')
+				run_bg $CMD3
+			fi
+		done
+	fi
+
+	local MANGLE6_RULES=$(ip6tables -t mangle -S 2>/dev/null | grep -E "SHADOWSOCKS6|3333|3334|0x7" | sort)
+	if [ -n "${MANGLE6_RULES}" ];then
+		echo_date "清除ip6tables mangle规则"
+		echo "${MANGLE6_RULES}" | while read line
+		do
+			local TYPE=$(echo "$line" | awk '{print $1}' | sed 's/^-//g')
+			if [ "${TYPE}" == "A" ];then
+				local CMD1=$(echo "$line" | sed 's/^-A/ip6tables -t mangle -D/g')
+				run_bg $CMD1
+			elif [ "${TYPE}" == "N" ];then
+				local CMD2=$(echo "$line" | sed 's/^-N/ip6tables -t mangle -F/g')
+				run_bg $CMD2
+				local CMD3=$(echo "$line" | sed 's/^-N/ip6tables -t mangle -X/g')
+				run_bg $CMD3
+			fi
+		done
+	fi
+
+	local FILTER6_RULES=$(ip6tables -t filter -S 2>/dev/null | grep -E "SHADOWSOCKS6" | sort)
+	if [ -n "${FILTER6_RULES}" ];then
+		echo_date "清除ip6tables filter规则"
+		echo "${FILTER6_RULES}" | while read line
+		do
+			local TYPE=$(echo "$line" | awk '{print $1}' | sed 's/^-//g')
+			if [ "${TYPE}" == "A" ];then
+				local CMD1=$(echo "$line" | sed 's/^-A/ip6tables -t filter -D/g')
+				run_bg $CMD1
+			elif [ "${TYPE}" == "N" ];then
+				local CMD2=$(echo "$line" | sed 's/^-N/ip6tables -t filter -F/g')
+				run_bg $CMD2
+				local CMD3=$(echo "$line" | sed 's/^-N/ip6tables -t filter -X/g')
+				run_bg $CMD3
+			fi
+		done
+	fi
+
+	local ip6_rule_exist=$(ip -6 rule show 2>/dev/null | grep "lookup 310" | grep -c 310)
+	if [ -n "${ip6_rule_exist}" ]; then
+		until [ "${ip6_rule_exist}" == "0" ]; do
+			IP6_ARG=$(ip -6 rule show 2>/dev/null | grep "lookup 310" | head -n 1 | cut -d " " -f3,4,5,6)
+			ip -6 rule del $IP6_ARG >/dev/null 2>&1
+			ip6_rule_exist=$(expr $ip6_rule_exist - 1)
+		done
+	fi
+	ip -6 route del local ::/0 dev lo table 310 >/dev/null 2>&1
+}
+
+disable_ipv6_proxy_runtime() {
+	ss_basic_proxy_ipv6="0"
+	ss_basic_chng_ipv6_drop_proxy="1"
+	dbus set ss_basic_proxy_ipv6="0"
+	dbus set ss_basic_chng_ipv6_drop_proxy="1"
+}
+
+fallback_ipv6_proxy_to_ipv4() {
+	echo_date "⚠️检测到IPv6透明代理规则写入失败，开始回退到IPv4代理模式"
+	flush_ip6tables
+	disable_ipv6_proxy_runtime
+	echo_date "↪ 已同步关闭前端的IPv6代理开关，并强制开启代理域名IPv6过滤。"
+	stop_dns_process
+	start_dns_x
+	echo_date "✅ 已回退为IPv4代理模式，IPv4透明代理规则继续生效。"
+}
+
+load_iptables() {
+	#local nat_ready=$(ip6tables -t nat -L PREROUTING -v -n --line-numbers | grep -v PREROUTING | grep -v destination)
+	local nat_ready=$(iptables -t nat -L PREROUTING -v -n --line-numbers | grep -v PREROUTING | grep -v destination)
+	i=300
+	until [ -n "$nat_ready" ]; do
+		i=$(($i - 1))
+		if [ "$i" -lt 1 ]; then
+			echo_date "错误：不能正确加载nat规则!"
+			close_in_five
+		fi
+		usleep 100000
+		local nat_ready=$(iptables -t nat -L PREROUTING -v -n --line-numbers | grep -v PREROUTING | grep -v destination)
+	done
+	# creat_ipset
+	# add_white_black
+	if ! _start_iptables; then
+		echo_date "错误：写入iptables透明代理规则失败，正在回滚"
+		flush_iptables
+		flush_ipset
+		close_in_five flag
+	fi
+}
+
+ensure_chain() {
+	ensure_chain_with_cmd iptables "$@"
+}
+
+ensure_chain6() {
+	ensure_chain_with_cmd ip6tables "$@"
+}
+
+ensure_chain_with_cmd() {
+	local cmd="$1"
+	local table="$2"
+	local chain="$3"
+	if ! ${cmd} -t "$table" -L "$chain" >/dev/null 2>&1; then
+		${cmd} -t "$table" -N "$chain" >/dev/null 2>&1 || return 1
+	fi
+}
+
+append_if_not_exists() {
+	append_if_not_exists_with_cmd iptables "$@"
+}
+
+append_if_not_exists6() {
+	append_if_not_exists_with_cmd ip6tables "$@"
+}
+
+append_if_not_exists_with_cmd() {
+	local cmd="$1"
+	local table="$2"
+	shift 2
+	set -- "$@"
+	if [ "$1" = "-A" ]; then
+		local chain="$2"
+		shift 2
+		if ! ${cmd} -t "$table" -C "$chain" "$@" >/dev/null 2>&1; then
+			${cmd} -t "$table" -A "$chain" "$@" >/dev/null 2>&1 || return 1
+		fi
+	else
+		echo "append_if_not_exists 需要以 -A 开头的参数" >&2
+		return 1
+	fi
+}
+
+remove_anytls_merlinbox_compat_one() {
+	local cmd="$1"
+	local proxy_chain="$2"
+	local bypass_chain="$3"
+
+	while "${cmd}" -t mangle -C "${proxy_chain}" -j "${bypass_chain}" >/dev/null 2>&1; do
+		"${cmd}" -t mangle -D "${proxy_chain}" -j "${bypass_chain}" >/dev/null 2>&1 || break
+	done
+	"${cmd}" -t mangle -F "${bypass_chain}" >/dev/null 2>&1
+	"${cmd}" -t mangle -X "${bypass_chain}" >/dev/null 2>&1
+}
+
+remove_anytls_merlinbox_compat() {
+	remove_anytls_merlinbox_compat_one iptables MERLINKBOX_PROXY FSS_ANYTLS_MB4
+	remove_anytls_merlinbox_compat_one ip6tables MERLINKBOX_PROXY_V6 FSS_ANYTLS_MB6
+}
+
+prepare_anytls_merlinbox_compat() {
+	local detected="0"
+
+	if [ "${ss_basic_type}" != "9" ]; then
+		remove_anytls_merlinbox_compat
+		return 0
+	fi
+
+	# merlin-box 在 mangle PREROUTING 中先于 fancyss 的 nat REDIRECT 执行 TPROXY。
+	# AnyTLS 只接管 TCP；UDP 仍交由 merlin-box 处理。
+	if iptables -t mangle -C PREROUTING -i br+ -j MERLINKBOX_PROXY >/dev/null 2>&1; then
+		ensure_chain_with_cmd iptables mangle FSS_ANYTLS_MB4 || return 1
+		iptables -t mangle -F FSS_ANYTLS_MB4 >/dev/null 2>&1 || return 1
+		iptables -t mangle -A FSS_ANYTLS_MB4 -p tcp -j ACCEPT >/dev/null 2>&1 || return 1
+		if ! iptables -t mangle -C MERLINKBOX_PROXY -j FSS_ANYTLS_MB4 >/dev/null 2>&1; then
+			iptables -t mangle -I MERLINKBOX_PROXY 1 -j FSS_ANYTLS_MB4 >/dev/null 2>&1 || return 1
+		fi
+		detected="1"
+	fi
+
+	if ip6tables -t mangle -C PREROUTING -i br+ -j MERLINKBOX_PROXY_V6 >/dev/null 2>&1; then
+		ensure_chain_with_cmd ip6tables mangle FSS_ANYTLS_MB6 || return 1
+		ip6tables -t mangle -F FSS_ANYTLS_MB6 >/dev/null 2>&1 || return 1
+		ip6tables -t mangle -A FSS_ANYTLS_MB6 -p tcp -j ACCEPT >/dev/null 2>&1 || return 1
+		if ! ip6tables -t mangle -C MERLINKBOX_PROXY_V6 -j FSS_ANYTLS_MB6 >/dev/null 2>&1; then
+			ip6tables -t mangle -I MERLINKBOX_PROXY_V6 1 -j FSS_ANYTLS_MB6 >/dev/null 2>&1 || return 1
+		fi
+		detected="1"
+	fi
+
+	if [ "${detected}" = "1" ]; then
+		echo_date "检测到 merlin-box TPROXY：AnyTLS 的 TCP 流量交由 fancyss 处理，UDP 仍由 merlin-box 处理。"
+	fi
+	return 0
+}
+
+insert_if_not_exists() {
+	table="$1"
+	shift
+	# 剩余参数为完整规则，例如：-A CHAIN ... -j ...
+	# 先构造对应的 -C 检查：把 -A 改为 -C
+	# 注意：iptables -C 格式为：iptables -t table -C chain rule-spec
+	# 因此需要拆出链名和去掉 -A
+	set -- "$@"
+	if [ "$1" = "-I" ]; then
+		chain="$2"
+		# 去掉前两个参数 "-A chain"
+		shift 2
+		if ! iptables -t "$table" -C "$chain" "$@" >/dev/null 2>&1; then
+		  iptables -t "$table" -I "$chain" "$@"
+		fi
+	else
+		echo "append_if_not_exists 需要以 -I 开头的参数" >&2
+		return 1
+	fi
+}
+
+get_shunt_ingress_mode() {
+	local mode="${ss_basic_shunt_ingress_mode:-2}"
+	case "${mode}" in
+	5)
+		echo "5"
+		;;
+	*)
+		echo "2"
+		;;
+	esac
+}
+
+init_shunt_chain_v4() {
+	local ingress_mode="$(get_shunt_ingress_mode)"
+
+	ensure_chain nat SHADOWSOCKS_SHU
+	ensure_chain mangle SHADOWSOCKS_SHU
+	ensure_chain filter SHADOWSOCKS_SHU
+	if [ "${ingress_mode}" = "5" ]; then
+		append_if_not_exists nat -A SHADOWSOCKS_SHU -p tcp -m set --match-set white_list dst -j RETURN
+		append_if_not_exists nat -A SHADOWSOCKS_SHU -p tcp -j REDIRECT --to-ports 3333
+		append_if_not_exists mangle -A SHADOWSOCKS_SHU -p udp -m set --match-set white_list dst -j RETURN
+		append_if_not_exists mangle -A SHADOWSOCKS_SHU -p udp -j TPROXY --on-port 3333 --tproxy-mark 0x07
+		append_if_not_exists filter -A SHADOWSOCKS_SHU -p udp -m set --match-set white_list dst -j RETURN
+		append_if_not_exists filter -A SHADOWSOCKS_SHU -p udp -j REJECT --reject-with icmp-port-unreachable
+	else
+		append_if_not_exists nat -A SHADOWSOCKS_SHU -p tcp -m set --match-set black_list dst -j REDIRECT --to-ports 3333
+		append_if_not_exists nat -A SHADOWSOCKS_SHU -p tcp -m set --match-set chnlist dst -j RETURN
+		append_if_not_exists nat -A SHADOWSOCKS_SHU -p tcp -m set --match-set chnroute dst -j RETURN
+		append_if_not_exists nat -A SHADOWSOCKS_SHU -p tcp -m set --match-set white_list dst -j RETURN
+		append_if_not_exists nat -A SHADOWSOCKS_SHU -p tcp -j REDIRECT --to-ports 3333
+		append_if_not_exists mangle -A SHADOWSOCKS_SHU -p udp -m set --match-set black_list dst -j TPROXY --on-port 3333 --tproxy-mark 0x07
+		append_if_not_exists mangle -A SHADOWSOCKS_SHU -p udp -m set --match-set chnlist dst -j RETURN
+		append_if_not_exists mangle -A SHADOWSOCKS_SHU -p udp -m set --match-set chnroute dst -j RETURN
+		append_if_not_exists mangle -A SHADOWSOCKS_SHU -p udp -m set --match-set white_list dst -j RETURN
+		append_if_not_exists mangle -A SHADOWSOCKS_SHU -p udp -j TPROXY --on-port 3333 --tproxy-mark 0x07
+		append_if_not_exists filter -A SHADOWSOCKS_SHU -p udp -m set --match-set black_list dst -j REJECT --reject-with icmp-port-unreachable
+		append_if_not_exists filter -A SHADOWSOCKS_SHU -p udp -m set --match-set chnlist dst -j RETURN
+		append_if_not_exists filter -A SHADOWSOCKS_SHU -p udp -m set --match-set chnroute dst -j RETURN
+		append_if_not_exists filter -A SHADOWSOCKS_SHU -p udp -m set --match-set white_list dst -j RETURN
+		append_if_not_exists filter -A SHADOWSOCKS_SHU -p udp -j REJECT --reject-with icmp-port-unreachable
+	fi
+}
+
+init_shunt_chain_v6() {
+	local ingress_mode="$(get_shunt_ingress_mode)"
+	local tproxy_port6="$(get_tproxy_port6)"
+
+	ensure_chain6 nat SHADOWSOCKS6_SHU || return 1
+	ensure_chain6 mangle SHADOWSOCKS6_SHU || return 1
+	ensure_chain6 filter SHADOWSOCKS6_SHU || return 1
+	if [ "${ingress_mode}" = "5" ]; then
+		append_if_not_exists6 nat -A SHADOWSOCKS6_SHU -p tcp -m set --match-set white_list6 dst -j RETURN || return 1
+		append_if_not_exists6 nat -A SHADOWSOCKS6_SHU -p tcp -j REDIRECT --to-ports ${tproxy_port6} || return 1
+		append_if_not_exists6 mangle -A SHADOWSOCKS6_SHU -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+		append_if_not_exists6 mangle -A SHADOWSOCKS6_SHU -p udp -j TPROXY --on-port ${tproxy_port6} --tproxy-mark 0x07 || return 1
+		append_if_not_exists6 filter -A SHADOWSOCKS6_SHU -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+		append_if_not_exists6 filter -A SHADOWSOCKS6_SHU -p udp -j REJECT --reject-with icmp6-port-unreachable || return 1
+	else
+		append_if_not_exists6 nat -A SHADOWSOCKS6_SHU -p tcp -m set --match-set black_list6 dst -j REDIRECT --to-ports ${tproxy_port6} || return 1
+		append_if_not_exists6 nat -A SHADOWSOCKS6_SHU -p tcp -m set --match-set chnlist6 dst -j RETURN || return 1
+		append_if_not_exists6 nat -A SHADOWSOCKS6_SHU -p tcp -m set --match-set chnroute6 dst -j RETURN || return 1
+		append_if_not_exists6 nat -A SHADOWSOCKS6_SHU -p tcp -m set --match-set white_list6 dst -j RETURN || return 1
+		append_if_not_exists6 nat -A SHADOWSOCKS6_SHU -p tcp -j REDIRECT --to-ports ${tproxy_port6} || return 1
+		append_if_not_exists6 mangle -A SHADOWSOCKS6_SHU -p udp -m set --match-set black_list6 dst -j TPROXY --on-port ${tproxy_port6} --tproxy-mark 0x07 || return 1
+		append_if_not_exists6 mangle -A SHADOWSOCKS6_SHU -p udp -m set --match-set chnlist6 dst -j RETURN || return 1
+		append_if_not_exists6 mangle -A SHADOWSOCKS6_SHU -p udp -m set --match-set chnroute6 dst -j RETURN || return 1
+		append_if_not_exists6 mangle -A SHADOWSOCKS6_SHU -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+		append_if_not_exists6 mangle -A SHADOWSOCKS6_SHU -p udp -j TPROXY --on-port ${tproxy_port6} --tproxy-mark 0x07 || return 1
+		append_if_not_exists6 filter -A SHADOWSOCKS6_SHU -p udp -m set --match-set black_list6 dst -j REJECT --reject-with icmp6-port-unreachable || return 1
+		append_if_not_exists6 filter -A SHADOWSOCKS6_SHU -p udp -m set --match-set chnlist6 dst -j RETURN || return 1
+		append_if_not_exists6 filter -A SHADOWSOCKS6_SHU -p udp -m set --match-set chnroute6 dst -j RETURN || return 1
+		append_if_not_exists6 filter -A SHADOWSOCKS6_SHU -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+		append_if_not_exists6 filter -A SHADOWSOCKS6_SHU -p udp -j REJECT --reject-with icmp6-port-unreachable || return 1
+	fi
+}
+
+_start_iptables() {
+	if ! prepare_anytls_merlinbox_compat; then
+		echo_date "错误：配置 AnyTLS 与 merlin-box 的透明代理兼容规则失败。"
+		return 1
+	fi
+
+	#----------------------BASIC RULES---------------------
+	echo_date "写入iptables规则到nat表中"
+	local VLAN_INDEXS=$(ifconfig | grep -E "^br" | awk '{print $1}' | sed 's/^br//g')
+
+	# 创建SHADOWSOCKS nat rule
+	ensure_chain nat SHADOWSOCKS 
+
+	if [ "$ss_basic_dns_hijack" == "1" ]; then
+		for VLAN_INDEX in $VLAN_INDEXS
+		do
+			# iptables -t nat -N SHADOWSOCKS_DNS_${VLAN_INDEX}
+			ensure_chain nat SHADOWSOCKS_DNS_${VLAN_INDEX} 
+		done
+	fi
+	
+	# 扩展
+	ensure_chain nat SHADOWSOCKS_EXT 
+	
+	# IP/cidr/白域名 白名单控制（不go proxy）
+	append_if_not_exists nat -A SHADOWSOCKS -p tcp -m set --match-set ignlist dst -j RETURN
+	append_if_not_exists nat -A SHADOWSOCKS_EXT -p tcp -m set --match-set ignlist dst -j RETURN
+	
+	#-----------------------FOR GLOABLE---------------------
+	# 创建全局模式 nat rule
+	ensure_chain nat SHADOWSOCKS_GLO 
+	# {white_list} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_GLO -p tcp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 代理
+	append_if_not_exists nat -A SHADOWSOCKS_GLO -p tcp -j REDIRECT --to-ports 3333
+	
+	#-----------------------FOR GFWLIST---------------------
+	# 创建gfwlist模式 nat rule
+	ensure_chain nat SHADOWSOCKS_GFW 
+	# {white_list} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_GFW -p tcp -m set --match-set white_list dst -j RETURN	
+	# {black_list} 代理
+	append_if_not_exists nat -A SHADOWSOCKS_GFW -p tcp -m set --match-set black_list dst -j REDIRECT --to-ports 3333
+	# {gfwlist} 代理
+	append_if_not_exists nat -A SHADOWSOCKS_GFW -p tcp -m set --match-set gfwlist dst -j REDIRECT --to-ports 3333
+	# {rotlist} 代理
+	append_if_not_exists nat -A SHADOWSOCKS_GFW -p tcp -m set --match-set router dst -j REDIRECT --to-ports 3333
+	
+	#-----------------------FOR CHNMODE---------------------
+	# 创建大陆白名单模式nat rule
+	ensure_chain nat SHADOWSOCKS_CHN 
+	# {black_list} 代理
+	append_if_not_exists nat -A SHADOWSOCKS_CHN -p tcp -m set --match-set black_list dst -j REDIRECT --to-ports 3333
+	# {chnlist} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_CHN -p tcp -m set --match-set chnlist dst -j RETURN
+	# {chnroute} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_CHN -p tcp -m set --match-set chnroute dst -j RETURN
+	# {white_list} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_CHN -p tcp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 代理
+	append_if_not_exists nat -A SHADOWSOCKS_CHN -p tcp -j REDIRECT --to-ports 3333
+	
+	#-----------------------FOR GAMEMODE---------------------
+	# 创建游戏模式nat rule
+	ensure_chain nat SHADOWSOCKS_GAM 
+	# {black_list} 代理
+	append_if_not_exists nat -A SHADOWSOCKS_GAM -p tcp -m set --match-set black_list dst -j REDIRECT --to-ports 3333
+	# {chnlist} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_GAM -p tcp -m set --match-set chnlist dst -j RETURN
+	# {chnroute} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_GAM -p tcp -m set --match-set chnroute dst -j RETURN
+	# {white_list} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_GAM -p tcp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 代理
+	append_if_not_exists nat -A SHADOWSOCKS_GAM -p tcp -j REDIRECT --to-ports 3333
+	
+	#-----------------------FOR HOMEMODE---------------------
+	# 创建回国模式nat rule
+	ensure_chain nat SHADOWSOCKS_HOM 
+	# {black_list} 代理
+	append_if_not_exists nat -A SHADOWSOCKS_HOM -p tcp -m set --match-set black_list dst -j REDIRECT --to-ports 3333
+	# {gfwlist} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_HOM -p tcp -m set --match-set gfwlist dst -j RETURN
+	# {white_list} 直连
+	append_if_not_exists nat -A SHADOWSOCKS_HOM -p tcp -m set --match-set white_list dst -j RETURN
+
+	#-----------------------FOR TPROXY---------------------
+	load_tproxy
+	if [ -z "$(ip rule show table 310 2>/dev/null)" ];then
+		ip rule add fwmark 0x07 table 310
+	fi
+	
+	if [ -z "$(ip route show table 310 2>/dev/null)" ];then
+		ip route add local 0.0.0.0/0 dev lo table 310
+	fi
+
+	# 创建游戏模式udp rule
+	ensure_chain mangle SHADOWSOCKS
+
+	# IP/cidr/白域名 白名单控制（不go proxy）
+	append_if_not_exists mangle -A SHADOWSOCKS -p udp -m set --match-set ignlist dst -j RETURN
+
+	# 创建gfw模式udp rule
+	ensure_chain mangle SHADOWSOCKS_GFW
+	# {white_list} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_GFW -p udp -m set --match-set white_list dst -j RETURN
+	# {black_list} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_GFW -p udp -m set --match-set black_list dst -j TPROXY --on-port 3333 --tproxy-mark 0x07
+	# {gfwlist} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_GFW -p udp -m set --match-set gfwlist dst -j TPROXY --on-port 3333 --tproxy-mark 0x07
+	# {rotlist} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_GFW -p udp -m set --match-set router dst -j TPROXY --on-port 3333 --tproxy-mark 0x07
+
+	# 创建白名单模式udp rule
+	ensure_chain mangle SHADOWSOCKS_CHN
+	# {black_list} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_CHN -p udp -m set --match-set black_list dst -j TPROXY --on-port 3333 --tproxy-mark 0x07
+	# {chnlist} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_CHN -p udp -m set --match-set chnlist dst -j RETURN
+	# {chnroute} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_CHN -p udp -m set --match-set chnroute dst -j RETURN
+	# {white_list} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_CHN -p udp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_CHN -p udp -j TPROXY --on-port 3333 --tproxy-mark 0x07
+
+	# 创建游戏模式udp rule
+	ensure_chain mangle SHADOWSOCKS_GAM
+	# {black_list} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_GAM -p udp -m set --match-set black_list dst -j TPROXY --on-port 3333 --tproxy-mark 0x07
+	# {chnlist} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_GAM -p udp -m set --match-set chnlist dst -j RETURN
+	# {chnroute} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_GAM -p udp -m set --match-set chnroute dst -j RETURN
+	# {white_list} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_GAM -p udp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_GAM -p udp -j TPROXY --on-port 3333 --tproxy-mark 0x07
+
+	# 创建glo模式udp rule
+	ensure_chain mangle SHADOWSOCKS_GLO
+	# {white_list} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_GLO -p udp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_GLO -p udp -j TPROXY --on-port 3333 --tproxy-mark 0x07
+
+	echo_date "创建xray分流模式专用链，入口策略：$( [ "$(get_shunt_ingress_mode)" = "5" ] && echo 全量引流 || echo 大陆白名单引流 )"
+	init_shunt_chain_v4
+
+	# 创建回国模式udp rule
+	ensure_chain mangle SHADOWSOCKS_HOM
+	# {black_list} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_HOM -p udp -m set --match-set black_list dst -j TPROXY --on-port 3333 --tproxy-mark 0x07
+	# {gfwlist} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_HOM -p udp -m set --match-set gfwlist dst -j RETURN
+	# {white_list} 直连
+	append_if_not_exists mangle -A SHADOWSOCKS_HOM -p udp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 代理
+	append_if_not_exists mangle -A SHADOWSOCKS_HOM -p udp -j TPROXY --on-port 3333 --tproxy-mark 0x07
+	
+	#-----------------------FOR FILTER UDP443---------------------
+	# 创建过滤 udp rule
+	ensure_chain filter SHADOWSOCKS
+
+	# {ignlist}不过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS -p udp -m set --match-set ignlist dst -j RETURN
+
+	# 创建gfw模式udp filter rule
+	ensure_chain filter SHADOWSOCKS_GFW
+	# {white_list} 不过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_GFW -p udp -m set --match-set white_list dst -j RETURN
+	# {black_list} 过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_GFW -p udp -m set --match-set black_list dst -j REJECT --reject-with icmp-port-unreachable
+	# {gfwlist} 过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_GFW -p udp -m set --match-set gfwlist dst -j REJECT --reject-with icmp-port-unreachable
+	# {rotlist} 过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_GFW -p udp -m set --match-set router dst -j REJECT --reject-with icmp-port-unreachable
+
+	# 创建白名单模式udp filter rule
+	ensure_chain filter SHADOWSOCKS_CHN
+	# {black_list} 过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_CHN -p udp -m set --match-set black_list dst -j REJECT --reject-with icmp-port-unreachable
+	# {chnlist} 不过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_CHN -p udp -m set --match-set chnlist dst -j RETURN
+	# {chnroute} 不过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_CHN -p udp -m set --match-set chnroute dst -j RETURN
+	# {white_list} 不过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_CHN -p udp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_CHN -p udp -j REJECT --reject-with icmp-port-unreachable
+
+	# 创建游戏模式udp rule
+	ensure_chain filter SHADOWSOCKS_GAM 
+	# 游戏模式默认不过滤，创建一个空的就行
+
+	# 创建glo模式udp rule
+	ensure_chain filter SHADOWSOCKS_GLO
+	# {white_list} 不过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_GLO -p udp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_GLO -p udp -j REJECT --reject-with icmp-port-unreachable
+
+	# 创建回国模式udp filter rule
+	ensure_chain filter SHADOWSOCKS_HOM
+	# {black_list} 过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_HOM -p udp -m set --match-set black_list dst -j REJECT --reject-with icmp-port-unreachable
+	# {gfwlist} 不过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_HOM -p udp -m set --match-set gfwlist dst -j RETURN
+	# {white_list} 不过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_HOM -p udp -m set --match-set white_list dst -j RETURN
+	# {剩余流量} 过滤udp 443
+	append_if_not_exists filter -A SHADOWSOCKS_HOM -p udp -j REJECT --reject-with icmp-port-unreachable
+	
+	#-------------------------------------------------------
+	# 局域网黑名单（不go proxy）/局域网黑名单（go proxy）
+	lan_access_control $1
+
+	# Block QUIC(UDP/443) to non-China destinations (HTTP/3) so clients fallback to TCP.
+	apply_quic_block
+	
+	# DNS 劫持
+	dns_hijack_control 4
+	#-----------------------FOR ROUTER---------------------
+	# router itself
+	if [ "${ss_basic_mode}" != "6" ];then
+		append_if_not_exists nat -A OUTPUT -p tcp -m set --match-set router dst -j REDIRECT --to-ports 3333
+
+		# make sure these match go proxy inside router
+		# append_if_not_exists mangle -A OUTPUT -p udp -m set --match-set router dst -j MARK --set-mark 0x07
+		append_if_not_exists mangle -A OUTPUT -p udp -m set --match-set router dst -m udp --dport 53 -j MARK --set-mark 0x7/0xffffffff
+	fi
+	append_if_not_exists nat -A OUTPUT -p tcp -m mark --mark "$ip_prefix_hex" -j SHADOWSOCKS_EXT
+
+	# 把最后剩余流量重定向到相应模式的nat表中对应的主模式的链
+	local acl_default_mode_runtime="$(resolve_acl_default_mode "$(if [ -n "${acl_nu}" ];then echo 1; else echo 0; fi)")"
+	local acl_default_ports_runtime="$(resolve_acl_ports "$(resolve_acl_default_ports_raw)" "${acl_default_mode_runtime}")"
+	local acl_default_ports_match="${acl_default_ports_runtime}"
+	[ "${acl_default_ports_match}" = "all" ] && acl_default_ports_match=""
+	append_if_not_exists nat -A SHADOWSOCKS -p tcp $(factor ${acl_default_ports_match} "-m multiport --dport") -j $(get_action_chain ${acl_default_mode_runtime})
+	
+	append_if_not_exists nat -A SHADOWSOCKS_EXT -p tcp $(factor ${acl_default_ports_match} "-m multiport --dport") -j $(get_action_chain ${acl_default_mode_runtime})
+
+	local default_udp_flag=$(get_acl_udp_flag "" "${acl_default_mode_runtime}")
+	local default_quic_flag=$(get_acl_quic_flag "" "${acl_default_mode_runtime}" "${default_udp_flag}")
+	apply_acl_udp_rule "${acl_default_label}" "" "${acl_default_ports_match}" "${acl_default_mode_runtime}" "${default_udp_flag}" "${default_quic_flag}"
+	
+	# 重定所有流量到 SHADOWSOCKS
+	KP_NU=$(iptables -nvL PREROUTING -t nat | sed 1,2d | sed -n '/KOOLPROXY/=' | head -n1)
+	[ -z "${KP_NU}" ] && KP_NU=0
+	INSET_NU=$(expr "${KP_NU}" + 1)
+	iptables -t nat -I PREROUTING "${INSET_NU}" -p tcp -j SHADOWSOCKS
+	
+	[ "${mangle}" != "0" ] && append_if_not_exists mangle -A PREROUTING -p udp -j SHADOWSOCKS
+
+	# FOR FILTER
+	insert_if_not_exists filter -I FORWARD 1 -p udp --dport 443 -j SHADOWSOCKS
+
+	if [ "$ss_basic_dns_hijack" == "1" ]; then
+		echo_date "开启DNS劫持，防止DNS污染"
+		#INSET_NU_DNS=$(expr "${INSET_NU}" + 1)
+		local INSET_NU_DNS=$((${INSET_NU} + 1))
+		#append_if_not_exists nat -I PREROUTING "$INSET_NU_DNS" -p udp ! -s ${lan_ipaddr} --dport 53 -j SHADOWSOCKS_DNS
+		for VLAN_INDEX in ${VLAN_INDEXS}
+		do
+			iptables -t nat -I PREROUTING "${INSET_NU_DNS}" -i br${VLAN_INDEX} -p udp -m udp --dport 53 -j SHADOWSOCKS_DNS_${VLAN_INDEX}
+			let INSET_NU_DNS+=1
+		done
+	else
+		echo_date "DNS劫持功能未开启，建议开启！"
+	fi
+
+	# QOS开启的情况下
+	QOSO=$(iptables -t mangle -S | grep -o QOSO | wc -l)
+	RRULE=$(iptables -t mangle -S | grep "A QOSO" | head -n1 | grep RETURN)
+	if [ "$QOSO" -gt "1" -a -z "$RRULE" ]; then
+		iptables -t mangle -I QOSO0 -m mark --mark "$ip_prefix_hex" -j RETURN
+	fi
+
+	if ipv6_proxy_enabled; then
+		if ! _start_ipv6_iptables; then
+			fallback_ipv6_proxy_to_ipv4 || return 1
+		fi
+	fi
+}
+
+_start_ipv6_iptables() {
+	echo_date "写入ip6tables规则到ipv6 nat/mangle/filter表中"
+
+	resolve_ipv6_default_acl
+
+	local ipv6_ports="${IPV6_ACL_DEFAULT_PORTS}"
+	if [ "${ipv6_ports}" == "all" ];then
+		ipv6_ports=""
+		echo_date "加载IPv6默认ACL规则：【${IPV6_ACL_DEFAULT_LABEL}】【全部端口】模式为：$(get_mode_name ${IPV6_ACL_DEFAULT_MODE})"
+	else
+		echo_date "加载IPv6默认ACL规则：【${IPV6_ACL_DEFAULT_LABEL}】【${ipv6_ports}】模式为：$(get_mode_name ${IPV6_ACL_DEFAULT_MODE})"
+	fi
+	if [ -n "${IPV6_ACL_SKIP_CIDR}" ];then
+		echo_date "IPv6 ACL提示：以下CIDR规则继续仅用于IPv4：${IPV6_ACL_SKIP_CIDR}"
+	fi
+	if [ -n "${IPV6_ACL_SKIP_NOMAC}" ];then
+		echo_date "IPv6 ACL提示：以下主机未获取到MAC，继续仅用于IPv4：${IPV6_ACL_SKIP_NOMAC}"
+	fi
+	if [ "${IPV6_ACL_HAS_CUSTOM}" == "1" -a "${IPV6_ACL_ACTIVE_COUNT}" == "0" ];then
+		echo_date "IPv6 ACL提示：当前没有可直接用于IPv6的自定义主机规则，全部IPv6流量将按默认规则处理。"
+	fi
+
+	#-----------------------FOR NAT TCP---------------------
+	ensure_chain6 nat SHADOWSOCKS6 || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6 -p tcp -m set --match-set ignlist6 dst -j RETURN || return 1
+	if [ "$ss_basic_dns_hijack" == "1" ]; then
+		for VLAN_INDEX in ${VLAN_INDEXS}
+		do
+			ensure_chain6 nat SHADOWSOCKS6_DNS_${VLAN_INDEX} || return 1
+		done
+	fi
+
+	ensure_chain6 nat SHADOWSOCKS6_GLO || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GLO -p tcp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GLO -p tcp -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+
+	ensure_chain6 nat SHADOWSOCKS6_GFW || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GFW -p tcp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GFW -p tcp -m set --match-set black_list6 dst -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GFW -p tcp -m set --match-set gfwlist6 dst -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GFW -p tcp -m set --match-set router6 dst -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+
+	ensure_chain6 nat SHADOWSOCKS6_CHN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_CHN -p tcp -m set --match-set black_list6 dst -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_CHN -p tcp -m set --match-set chnlist6 dst -j RETURN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_CHN -p tcp -m set --match-set chnroute6 dst -j RETURN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_CHN -p tcp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_CHN -p tcp -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+
+	ensure_chain6 nat SHADOWSOCKS6_GAM || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GAM -p tcp -m set --match-set black_list6 dst -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GAM -p tcp -m set --match-set chnlist6 dst -j RETURN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GAM -p tcp -m set --match-set chnroute6 dst -j RETURN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GAM -p tcp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_GAM -p tcp -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+
+	ensure_chain6 nat SHADOWSOCKS6_HOM || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_HOM -p tcp -m set --match-set black_list6 dst -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_HOM -p tcp -m set --match-set gfwlist6 dst -j RETURN || return 1
+	append_if_not_exists6 nat -A SHADOWSOCKS6_HOM -p tcp -m set --match-set white_list6 dst -j RETURN || return 1
+
+	#-----------------------FOR TPROXY UDP---------------------
+	load_tproxy
+	if [ -z "$(ip -6 rule show table 310 2>/dev/null | grep "fwmark 0x7")" ];then
+		ip -6 rule add fwmark 0x07 table 310 >/dev/null 2>&1 || return 1
+	fi
+	if [ -z "$(ip -6 route show table 310 2>/dev/null | grep "^local ::/0 dev lo")" ];then
+		ip -6 route add local ::/0 dev lo table 310 >/dev/null 2>&1 || return 1
+	fi
+
+	ensure_chain6 mangle SHADOWSOCKS6 || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6 -p udp -m set --match-set ignlist6 dst -j RETURN || return 1
+
+	ensure_chain6 mangle SHADOWSOCKS6_GFW || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GFW -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GFW -p udp -m set --match-set black_list6 dst -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GFW -p udp -m set --match-set gfwlist6 dst -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GFW -p udp -m set --match-set router6 dst -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+
+	ensure_chain6 mangle SHADOWSOCKS6_CHN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_CHN -p udp -m set --match-set black_list6 dst -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_CHN -p udp -m set --match-set chnlist6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_CHN -p udp -m set --match-set chnroute6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_CHN -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_CHN -p udp -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+
+	ensure_chain6 mangle SHADOWSOCKS6_GAM || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GAM -p udp -m set --match-set black_list6 dst -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GAM -p udp -m set --match-set chnlist6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GAM -p udp -m set --match-set chnroute6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GAM -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GAM -p udp -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+
+	ensure_chain6 mangle SHADOWSOCKS6_GLO || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GLO -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_GLO -p udp -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+
+	ensure_chain6 mangle SHADOWSOCKS6_HOM || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_HOM -p udp -m set --match-set black_list6 dst -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_HOM -p udp -m set --match-set gfwlist6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_HOM -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 mangle -A SHADOWSOCKS6_HOM -p udp -j TPROXY --on-port $(get_tproxy_port6) --tproxy-mark 0x07 || return 1
+
+	#-----------------------FOR FILTER UDP443---------------------
+	ensure_chain6 filter SHADOWSOCKS6 || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6 -p udp -m set --match-set ignlist6 dst -j RETURN || return 1
+
+	ensure_chain6 filter SHADOWSOCKS6_GFW || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_GFW -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_GFW -p udp -m set --match-set black_list6 dst -j REJECT --reject-with icmp6-port-unreachable || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_GFW -p udp -m set --match-set gfwlist6 dst -j REJECT --reject-with icmp6-port-unreachable || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_GFW -p udp -m set --match-set router6 dst -j REJECT --reject-with icmp6-port-unreachable || return 1
+
+	ensure_chain6 filter SHADOWSOCKS6_CHN || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_CHN -p udp -m set --match-set black_list6 dst -j REJECT --reject-with icmp6-port-unreachable || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_CHN -p udp -m set --match-set chnlist6 dst -j RETURN || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_CHN -p udp -m set --match-set chnroute6 dst -j RETURN || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_CHN -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_CHN -p udp -j REJECT --reject-with icmp6-port-unreachable || return 1
+
+	ensure_chain6 filter SHADOWSOCKS6_GAM || return 1
+
+	ensure_chain6 filter SHADOWSOCKS6_GLO || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_GLO -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_GLO -p udp -j REJECT --reject-with icmp6-port-unreachable || return 1
+
+	echo_date "创建IPv6 xray分流模式专用链，入口策略：$( [ "$(get_shunt_ingress_mode)" = "5" ] && echo 全量引流 || echo 大陆白名单引流 )"
+	init_shunt_chain_v6 || return 1
+
+	ensure_chain6 filter SHADOWSOCKS6_HOM || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_HOM -p udp -m set --match-set black_list6 dst -j REJECT --reject-with icmp6-port-unreachable || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_HOM -p udp -m set --match-set gfwlist6 dst -j RETURN || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_HOM -p udp -m set --match-set white_list6 dst -j RETURN || return 1
+	append_if_not_exists6 filter -A SHADOWSOCKS6_HOM -p udp -j REJECT --reject-with icmp6-port-unreachable || return 1
+
+	local acl_nu="${IPV6_ACL_RULES}"
+	if [ -n "${acl_nu}" ];then
+		for acl in ${acl_nu}
+		do
+			ipaddr=$(eval echo \$ss_acl_ip_${acl})
+			source_rule6=$(get_acl_source_rule6 ${acl})
+			if [ -z "${source_rule6}" ];then
+				continue
+			fi
+
+			proxy_mode=$(eval echo \$ss_acl_mode_${acl})
+			ports=$(resolve_acl_ports "$(eval echo \$ss_acl_port_${acl})" "${proxy_mode}")
+			udp_flag=$(get_acl_udp_flag ${acl} ${proxy_mode})
+			quic_flag=$(get_acl_quic_flag ${acl} ${proxy_mode} "${udp_flag}")
+			if [ "${ports}" == "all" ]; then
+				ports=""
+				echo_date "加载IPv6 ACL规则：【${ipaddr}】【全部端口】模式为：$(get_mode_name ${proxy_mode})"
+			else
+				echo_date "加载IPv6 ACL规则：【${ipaddr}】【${ports}】模式为：$(get_mode_name ${proxy_mode})"
+			fi
+
+			append_if_not_exists6 nat -A SHADOWSOCKS6 ${source_rule6} -p tcp $(factor ${ports} "-m multiport --dport") -$(get_jump_mode ${proxy_mode}) $(get_action_chain6 ${proxy_mode}) || return 1
+			apply_acl_udp_rule6 "${ipaddr}" "${source_rule6}" "${ports}" "${proxy_mode}" "${udp_flag}" "${quic_flag}" || return 1
+			apply_acl_quic_filter_rule6 "${ipaddr}" "${source_rule6}" "${proxy_mode}" "${quic_flag}" || return 1
+		done
+	fi
+
+	local default_udp_flag=$(get_acl_udp_flag "" "${IPV6_ACL_DEFAULT_MODE}")
+	local default_quic_flag=$(get_acl_quic_flag "" "${IPV6_ACL_DEFAULT_MODE}" "${default_udp_flag}")
+	append_if_not_exists6 nat -A SHADOWSOCKS6 -p tcp $(factor ${ipv6_ports} "-m multiport --dport") -j $(get_action_chain6 ${IPV6_ACL_DEFAULT_MODE}) || return 1
+	apply_acl_udp_rule6 "${IPV6_ACL_DEFAULT_LABEL}" "" "${ipv6_ports}" "${IPV6_ACL_DEFAULT_MODE}" "${default_udp_flag}" "${default_quic_flag}" || return 1
+	apply_acl_quic_filter_rule6 "${IPV6_ACL_DEFAULT_LABEL}" "" "${IPV6_ACL_DEFAULT_MODE}" "${default_quic_flag}" || return 1
+
+	if ! ip6tables -t nat -C PREROUTING -p tcp -j SHADOWSOCKS6 >/dev/null 2>&1; then
+		ip6tables -t nat -I PREROUTING 1 -p tcp -j SHADOWSOCKS6 >/dev/null 2>&1 || return 1
+	fi
+
+	if [ "$ss_basic_dns_hijack" == "1" ]; then
+		echo_date "开启IPv6 DNS劫持功能，防止IPv6 DNS污染"
+		dns_hijack_control 6 || return 1
+		local INSET_NU_DNS6=1
+		for VLAN_INDEX in ${VLAN_INDEXS}
+		do
+			local br_ipv6=$(ip -6 addr show dev br${VLAN_INDEX} scope global 2>/dev/null | awk '/inet6/ {print $2}' | head -n1)
+			[ -z "${br_ipv6}" ] && continue
+			ip6tables -t nat -I PREROUTING "${INSET_NU_DNS6}" -i br${VLAN_INDEX} -p udp -m udp --dport 53 -j SHADOWSOCKS6_DNS_${VLAN_INDEX} >/dev/null 2>&1 || return 1
+			let INSET_NU_DNS6+=1
+		done
+	else
+		echo_date "IPv6 DNS劫持功能未开启，建议开启！"
+	fi
+
+	if [ "${ss_basic_mode}" != "6" ];then
+		append_if_not_exists6 nat -A OUTPUT -p tcp -m set --match-set router6 dst -j REDIRECT --to-ports $(get_tproxy_port6) || return 1
+		append_if_not_exists6 mangle -A OUTPUT -p udp -m set --match-set router6 dst -m udp --dport 53 -j MARK --set-mark 0x7/0xffffffff || return 1
+	fi
+
+	if [ "${mangle}" != "0" ];then
+		if ! ip6tables -t mangle -C PREROUTING -p udp -j SHADOWSOCKS6 >/dev/null 2>&1; then
+			ip6tables -t mangle -A PREROUTING -p udp -j SHADOWSOCKS6 >/dev/null 2>&1 || return 1
+		fi
+	fi
+
+	if ! ip6tables -t filter -C FORWARD -p udp --dport 443 -j SHADOWSOCKS6 >/dev/null 2>&1; then
+		ip6tables -t filter -I FORWARD 1 -p udp --dport 443 -j SHADOWSOCKS6 >/dev/null 2>&1 || return 1
+	fi
+
+	return 0
+}
+
 restart_dnsmasq() {
 	# 如果是梅林固件，需要将 【Tool - Other Settings  - Advanced Tweaks and Hacks - Wan: Use local caching DNS server as system resolver (default: No)】此处设置为【是】
 	# 这将确保固件自身的DNS解析使用127.0.0.1，而不是上游的DNS。否则插件的状态检测将无法解析谷歌，导致状态检测失败。
@@ -3091,47 +6900,7 @@ restart_dnsmasq() {
 	# Restart dnsmasq
 	echo_date "重启dnsmasq服务"
 	service restart_dnsmasq >/dev/null 2>&1 &
-	fss_wait_service --bin dnsmasq --verbose
-}
-
-fss_dnsmasq_runtime_sig() {
-	local vlan_sdn="0" _br=""
-	for _br in /sys/class/net/br[1-9]*; do
-		[ -e "${_br}" ] && { vlan_sdn="1"; break; }
-	done
-	{
-		printf 'serverx=%s\nvlan=%s\ncustom=%s\n' "${ss_basic_dns_serverx:-0}" "${vlan_sdn}" "${ss_dnsmasq:-}"
-		[ -r /koolshare/ss/rules/dnsmasq.postconf ] && md5sum /koolshare/ss/rules/dnsmasq.postconf 2>/dev/null
-	} | md5sum | awk '{print $1}'
-}
-
-fss_dnsmasq_config_live() {
-	pidof dnsmasq >/dev/null 2>&1 || return 1
-	[ -L /jffs/scripts/dnsmasq.postconf ] || return 1
-	[ -z "${ss_dnsmasq:-}" ] || [ -L /jffs/configs/dnsmasq.d/custom.conf ] || return 1
-	grep -Fq "127.0.0.1" /etc/resolv.conf 2>/dev/null || return 1
-	if [ "${ss_basic_dns_serverx}" = "1" ]; then
-		grep -Eq '^port=0([[:space:]]|$)' /etc/dnsmasq.conf 2>/dev/null || return 1
-	else
-		grep -Fq "server=127.0.0.1#7913" /etc/dnsmasq.conf 2>/dev/null || return 1
-	fi
-	return 0
-}
-
-restart_dnsmasq_if_needed() {
-	local sig_file="/tmp/.fss_dnsmasq_applied.sig"
-	local cur_sig="" saved_sig="" _dpids=""
-	cur_sig="$(fss_dnsmasq_runtime_sig)"
-	[ -r "${sig_file}" ] && read -r saved_sig < "${sig_file}" 2>/dev/null || true
-	if [ -n "${cur_sig}" ] && [ "${cur_sig}" = "${saved_sig}" ] && fss_dnsmasq_config_live; then
-		_dpids="$(pidof dnsmasq 2>/dev/null || true)"
-		[ -n "${_dpids}" ] && kill -HUP ${_dpids} >/dev/null 2>&1 || true
-		echo_date "dnsmasq配置未变化，跳过重启（已发送HUP刷新）..."
-		return 0
-	fi
-	create_dnsmasq_conf
-	restart_dnsmasq
-	[ -n "${cur_sig}" ] && printf '%s\n' "${cur_sig}" > "${sig_file}"
+	detect_running_status dnsmasq
 }
 
 load_module() {
@@ -3335,6 +7104,34 @@ stop_status() {
 	rm -rf /tmp/upload/ss_status.txt
 }
 
+detect_ip(){
+	local SUBJECT=$1
+	local TIMEOUT=$2
+	local METHOD=$3
+	local CURL_IP_FLAG="-4"
+	[ -z "${TIMEOUT}" ] && TIMEOUT="3"
+
+	if [ "${METHOD}" == "1" ] && ipv6_proxy_enabled; then
+		CURL_IP_FLAG=""
+	fi
+
+	if [ "${METHOD}" == "0" ];then
+		# 检测国内ip
+		local IP=$(run curl-fancyss ${CURL_IP_FLAG} -s -m ${TIMEOUT} ${SUBJECT} 2>&1 | grep -Eo "([0-9]{1,3}[\.]){3}[0-9]{1,3}" | grep -v "Terminated")
+	elif [ "${METHOD}" == "1" ];then
+		# 检测代理ip
+		local SOCKS5_OPEN=$(netstat -nlpt 2>/dev/null|grep -w "23456"|grep -Eo "v2ray|xray|naive|tuic|anytls")
+		if [ -n "${SOCKS5_OPEN}" ];then
+			local IP=$(run curl-fancyss ${CURL_IP_FLAG} -s -x socks5h://127.0.0.1:23456 -m ${TIMEOUT} ${SUBJECT} 2>&1 | grep -v "Terminated")
+		else
+			local IP=$(run curl-fancyss ${CURL_IP_FLAG} -s -m  ${TIMEOUT} ${SUBJECT} 2>&1 | grep -v "Terminated")
+		fi
+	fi
+
+	local IP=$(__valid_ip $IP)
+	echo ${IP}
+}
+
 check_frn_public_ip(){
 	echo_date "开始代理出口ip检测"
 
@@ -3361,10 +7158,8 @@ check_frn_public_ip(){
 	fi
 
 	if [ -n "${REMOTE_IP_FRN}" ];then
-		local _frn_rc=2
-		__valid_ip46 "${REMOTE_IP_FRN}"
-		_frn_rc=$?
-		if [ "${_frn_rc}" = "0" ]; then
+		__valid_ip46 ${REMOTE_IP_FRN}
+		if [ "$?" == "0" ]; then
 			# ipv4
 			ipset test chnroute ${REMOTE_IP_FRN} >/dev/null 2>&1
 			if [ "$?" != "0" ]; then
@@ -3374,7 +7169,7 @@ check_frn_public_ip(){
 				# 国内ip
 				echo_date "代理服务器出口地址：${REMOTE_IP_FRN}，属地：大陆，来源：${REMOTE_IP_FRN_SRC}"
 			fi
-		elif [ "${_frn_rc}" = "1" ]; then
+		elif [ "$?" == "1" ]; then
 			# ipv6
 			echo_date "代理服务器出口地址：${REMOTE_IP_FRN}，来源：${REMOTE_IP_FRN_SRC}"
 		fi
@@ -3397,10 +7192,8 @@ check_frn_public_ip(){
 		refresh_current_node_server_ip_runtime >/dev/null 2>&1 || true
 	fi
 	if [ -n "${CURRENT_NODE_SERVER_RESOLVED_IP}" ]; then
-		local _res_rc=2
 		__valid_ip46 "${CURRENT_NODE_SERVER_RESOLVED_IP}"
-		_res_rc=$?
-		if [ "${_res_rc}" = "0" ]; then
+		if [ "$?" == "0" ]; then
 			# ipv4
 			ipset test chnroute ${CURRENT_NODE_SERVER_RESOLVED_IP} >/dev/null 2>&1
 			if [ "$?" != "0" ]; then
@@ -3412,7 +7205,7 @@ check_frn_public_ip(){
 				ss_real_server_ip=""
 				echo_date "节点服务器解析地址：${CURRENT_NODE_SERVER_RESOLVED_IP}，属地：大陆，来源：${ss_basic_server_orig}"
 			fi
-		elif [ "${_res_rc}" = "1" ]; then
+		elif [ "$?" == "1" ]; then
 			# ipv6
 			ipset test chnroute6 ${CURRENT_NODE_SERVER_RESOLVED_IP} >/dev/null 2>&1
 			if [ "$?" != "0" ]; then
@@ -3432,17 +7225,7 @@ finish_start(){
 	# get foreign ip
 	if [ "${ss_basic_nofrnipcheck}" != "1" ];then
 		echo_date "---------------------------------------------------------"
-		echo_date "所有服务和规则加载完毕，运行一些检测..."
-		if [ -n "${async_frn_pid:-}" ]; then
-			wait "${async_frn_pid}" >/dev/null 2>&1 || true
-			async_frn_pid=""
-			if [ -s "${async_frn_log:-}" ]; then
-				cat "${async_frn_log}"
-				rm -f "${async_frn_log}" >/dev/null 2>&1
-				return 0
-			fi
-			rm -f "${async_frn_log}" >/dev/null 2>&1
-		fi
+		echo_date "所有服务和规则加载完毕，运行一些检测"
 		check_frn_public_ip
 	fi
 }
@@ -3468,9 +7251,6 @@ check_status() {
 }
 
 disable_ss() {
-	fss_require_iptables || return 1
-	stop_ipv6_defer_watcher
-	rm -f "$WAN_STATE" "$FSS_APPLY_STATE" "${FSS_IPV6_DEFER_FLAG}"
 	echo_date ======================= 梅林固件 - 【科学上网】 ========================
 	echo_date
 	echo_date ------------------------- 关闭【科学上网】 -----------------------------
@@ -3497,24 +7277,18 @@ disable_ss() {
 }
 
 apply_ss() {
-	echo_date ======================= 梅林固件 - 【科学上网】 ========================
-	echo_date
-	fss_require_iptables || return 1
-	prepare_acl_rules || return 1
-	fss_init_acl_context
-	local startup_signature
-	startup_signature=$(apply_settings_signature) || startup_signature=""
-	rm -f "$FSS_APPLY_STATE"
 	local shunt_hot_restart="0"
 	local shunt_prev_xray_json=""
 
+	echo_date ======================= 梅林固件 - 【科学上网】 ========================
+	echo_date
 	if [ "${ss_basic_status}" == "1" ];then
 		if shunt_hot_restart_eligible; then
 			shunt_prev_xray_json="/tmp/fss_shunt_prev_xray.json.$$"
 			cp -f /koolshare/ss/xray.json "${shunt_prev_xray_json}" >/dev/null 2>&1 || shunt_prev_xray_json=""
 			if [ -s "${shunt_prev_xray_json}" ]; then
 				shunt_hot_restart="1"
-				echo_date "[hot-reload] 检测到当前使用 Xray 客户端，将在新配置生成后判断是否可保留当前 xray 进程。"
+				echo_date "[hot-reload] 检测到 xray 分流热重载已启用，将在新配置生成后判断是否可保留当前 xray 进程。"
 			fi
 		fi
 		echo_date ------------------------- 关闭【科学上网】 -----------------------------
@@ -3525,15 +7299,10 @@ apply_ss() {
 		fi
 		remove_ss_trigger_job
 		remove_ss_reboot_job
-		if [ "${ss_basic_notimecheck}" = "1" ] || { [ "${ss_basic_type}" != "3" ] && [ "${ss_basic_type}:${ss_basic_xray_use_json}" != "4:1" ]; }; then
-			restore_conf 0 1
-		else
-			rm -f /tmp/.fss_dnsmasq_applied.sig
-			restore_conf 0 0
-			restart_dnsmasq
-		fi
+		restore_conf
+		restart_dnsmasq
 		flush_iptables
-		flush_ipset --keep-chnroute
+		flush_ipset
 		kill_cron_job
 	fi
 	# pre-start
@@ -3543,44 +7312,13 @@ apply_ss() {
 	[ "${shunt_hot_restart}" = "1" ] && FSS_SKIP_XRAY_PORT_CLEANUP="1"
 	prepare_system
 	resolv_server_ip
-	local async_airport_pid=""
-	local async_airport_file="/tmp/fss_airport_dns.$$"
-	local async_airport_rc="/tmp/fss_airport_dns.$$.rc"
-	local async_ip_pid=""
-	local async_ip_file="/tmp/fss_node_ip.$$"
-	rm -f "${async_airport_file}" "${async_airport_rc}" "${async_ip_file}" "${async_ip_file}.log" >/dev/null 2>&1
-	if [ "${AIRPORT_DNS_ACTIVE}" = "1" ] && [ "${ss_basic_dns_plan}" = "2" ]; then
-		fss_require_dns_smartdns || true
-		(
-			smartdns_prepare_airport_servers >"${async_airport_file}" 2>/dev/null
-			printf '%s\n' "$?" >"${async_airport_rc}"
-		) 8>&- 9>&- &
-		async_airport_pid=$!
-	fi
-	if [ -n "${ss_basic_server_orig}" ] && [ -n "$(is_domain "${ss_basic_server_orig}")" ]; then
-		(
-			local direct_dns="${ISP_DNS1:-}"
-			[ -n "${direct_dns}" ] || direct_dns="223.5.5.5"
-			local node_dns_family="-46"
-			[ "${ss_basic_node_ipv4_only}" = "1" ] && node_dns_family="-4"
-			local resolved_ip=""
-			resolved_ip=$(run dnsclient ${node_dns_family} -t 1 -i 0 "@${direct_dns}" "${ss_basic_server_orig}" 2>/dev/null | head -n1)
-			__valid_ip46 "${resolved_ip}" >/dev/null 2>&1
-			local _rc=$?
-			if [ "${_rc}" = "0" ] || { [ "${_rc}" = "1" ] && [ "${ss_basic_node_ipv4_only}" != "1" ]; }; then
-				record_current_node_server_ip "${resolved_ip}" >/dev/null 2>&1 || true
-				printf '%s\n' "${resolved_ip}" >"${async_ip_file}"
-				echo_date "节点服务器域名运行时解析成功：${ss_basic_server_orig} -> ${resolved_ip}" >"${async_ip_file}.log"
-			fi
-		) 8>&- 9>&- &
-		async_ip_pid=$!
-	fi
 	load_module
 	creat_ipset
+	create_dnsmasq_conf
+	add_white_black
 	# 生成代理主程序配置
 	if [ "${ss_basic_mode}" = "7" ]; then
 		creat_shunt_json
-		add_white_black
 	else
 		[ "${ss_basic_type}" == "0" ] && creat_xray_ss_json
 		[ "${ss_basic_type}" == "1" ] && creat_ssr_json
@@ -3591,37 +7329,18 @@ apply_ss() {
 	fi
 
 	local bootstrap_dns_first="0"
-	local xray_wait_pending="0"
-	if [ "${ss_basic_mode}" = "7" ] && [ "${shunt_hot_restart}" != "1" ] && ! should_bootstrap_dns_before_proxy; then
-		# Overlap Xray binary unpack/startup with dnsmasq + DNS startup when node is IP-based.
-		start_xray_launch
-		xray_wait_pending="1"
-		restart_dnsmasq_if_needed
-		start_dns_x "${prepped_airport_servers}" || { close_in_five flag; return 1; }
+	if should_bootstrap_dns_before_proxy; then
 		bootstrap_dns_first="1"
-	elif should_bootstrap_dns_before_proxy; then
-		bootstrap_dns_first="1"
-		restart_dnsmasq_if_needed
-		start_dns_x "${prepped_airport_servers}" || { close_in_five flag; return 1; }
-		if [ -n "${async_ip_pid}" ]; then
-			wait "${async_ip_pid}" >/dev/null 2>&1 || true
-			async_ip_pid=""
-		fi
-		if [ ! -s "${async_ip_file}" ] && [ -n "${ss_basic_server_orig}" ] && [ -n "$(is_domain "${ss_basic_server_orig}")" ]; then
-			(
-				if refresh_current_node_server_ip_runtime >"${async_ip_file}.log" 2>&1; then
-					printf '%s\n' "${CURRENT_NODE_SERVER_RESOLVED_IP}" >"${async_ip_file}"
-				fi
-			) 8>&- 9>&- &
-			async_ip_pid=$!
+		restart_dnsmasq
+		start_dns_x
+		if ! refresh_current_node_server_ip_runtime; then
+			echo_date "节点服务器域名运行时解析失败，将继续启动代理主程序，并等待客户端后续自行解析。"
 		fi
 	fi
 
 	# 开启代理主程序
 	if [ "${ss_basic_mode}" = "7" ]; then
-		if [ "${xray_wait_pending}" = "1" ]; then
-			wait_xray_ready "/koolshare/ss/xray.json"
-		elif [ "${shunt_hot_restart}" = "1" ] && shunt_configs_equivalent "${shunt_prev_xray_json}" "/koolshare/ss/xray.json"; then
+		if [ "${shunt_hot_restart}" = "1" ] && shunt_configs_equivalent "${shunt_prev_xray_json}" "/koolshare/ss/xray.json"; then
 			echo_date "[hot-reload] 检测到 xray 配置未变化，保留当前 xray 进程并复用已有运行时统计。"
 		else
 			if [ "${shunt_hot_restart}" = "1" ]; then
@@ -3629,91 +7348,32 @@ apply_ss() {
 				FSS_SKIP_XRAY_PORT_CLEANUP=""
 				kill_process
 			fi
-			start_xray_launch
-			if [ "${bootstrap_dns_first}" != "1" ]; then
-				restart_dnsmasq_if_needed
-				start_dns_x "${prepped_airport_servers}" || { close_in_five flag; return 1; }
-				bootstrap_dns_first="1"
-			fi
-			wait_xray_ready "/koolshare/ss/xray.json"
+			start_xray
 		fi
 	else
-		case "${ss_basic_type}" in
-		0|3|4|5|8|10)
-			if [ "${shunt_hot_restart}" = "1" ] && shunt_configs_equivalent "${shunt_prev_xray_json}" "/koolshare/ss/xray.json"; then
-				echo_date "[hot-reload] 检测到 xray 配置未变化，保留当前 xray 进程。"
-				[ "${ss_basic_type}" = "10" ] && start_single_chain_relay_sidecar
-				if [ "${FSS_SINGLE_OBFS_NEED_START:-0}" = "1" ] && ! wan_ss_obfs_ready >/dev/null 2>&1; then
-					start_ss_obfs_helper
-				fi
-			else
-				if [ "${shunt_hot_restart}" = "1" ]; then
-					echo_date "[hot-reload] 检测到 xray 配置已变化，回退为重启 xray 主进程。"
-					FSS_SKIP_XRAY_PORT_CLEANUP=""
-					kill_process
-					bootstrap_dns_first="0"
-				fi
-				[ "${FSS_SINGLE_OBFS_NEED_START:-0}" = "1" ] && start_ss_obfs_helper
-				[ "${ss_basic_type}" = "10" ] && start_single_chain_relay_sidecar
-				[ "${ss_basic_type}" = "5" ] && start_trojan
-				[ "${ss_basic_type}" = "8" ] && start_hy2
-				case "${ss_basic_type}" in 0|3|4|10) start_xray ;; esac
-			fi
-			;;
-		1|6|7|9)
-			if [ "${shunt_hot_restart}" = "1" ]; then
-				FSS_SKIP_XRAY_PORT_CLEANUP=""
-				kill_process
-				bootstrap_dns_first="0"
-			fi
-			[ "${ss_basic_type}" = "1" ] && start_ssr_redir
-			[ "${ss_basic_type}" = "6" ] && start_naive
-			[ "${ss_basic_type}" = "7" ] && start_tuic
-			[ "${ss_basic_type}" = "9" ] && start_anytls
-			;;
-		esac
+		[ "${ss_basic_type}" == "0" ] && start_xray
+		[ "${ss_basic_type}" == "1" ] && start_ssr_redir
+		[ "${ss_basic_type}" == "3" ] && start_xray
+		[ "${ss_basic_type}" == "4" ] && start_xray
+		[ "${ss_basic_type}" == "5" ] && start_trojan
+		[ "${ss_basic_type}" == "6" ] && start_naive
+		[ "${ss_basic_type}" == "7" ] && start_tuic
+		[ "${ss_basic_type}" == "8" ] && start_hy2
+		[ "${ss_basic_type}" == "9" ] && start_anytls
 	fi
 
 	if [ "${bootstrap_dns_first}" != "1" ]; then
-		restart_dnsmasq_if_needed
-		start_dns_x "${prepped_airport_servers}" || { close_in_five flag; return 1; }
-	fi
-
-	if [ -n "${async_ip_pid}" ] || [ -f "${async_ip_file}" ] || [ -f "${async_ip_file}.log" ]; then
-		[ -z "${async_ip_pid}" ] || wait "${async_ip_pid}" >/dev/null 2>&1 || true
-		[ -s "${async_ip_file}.log" ] && cat "${async_ip_file}.log"
-		if [ -s "${async_ip_file}" ]; then
-			read -r CURRENT_NODE_SERVER_RESOLVED_IP < "${async_ip_file}"
-			CURRENT_NODE_SERVER_RESOLVED_HOST="${ss_basic_server_orig}"
-		elif should_bootstrap_dns_before_proxy; then
-			echo_date "节点服务器域名运行时解析失败，将继续启动代理主程序，并等待客户端后续自行解析。"
-		fi
-		rm -f "${async_ip_file}" "${async_ip_file}.log" >/dev/null 2>&1
+		restart_dnsmasq
+		start_dns_x
 	fi
 
 	get_proxy_server_ip
-	local async_frn_pid=""
-	local async_frn_log="/tmp/fss_frn_ip_log.$$"
-	rm -f "${async_frn_log}" >/dev/null 2>&1
-	if [ "${ss_basic_nofrnipcheck}" != "1" ] && fss_socks_listener >/dev/null; then
-		( check_frn_public_ip ) >"${async_frn_log}" 2>&1 8>&- 9>&- &
-		async_frn_pid=$!
-	fi
 	load_iptables
 	#restart_dnsmasq
-	local post_bg_pid=""
-	local post_bg_log="/tmp/fss_post_bg.$$.log"
-	rm -f "${post_bg_log}" >/dev/null 2>&1
-	(
-		auto_start
-		write_cron_job
-		set_ss_reboot_job
-		write_numbers
-		if fss_runtime_uses_xray_client && [ -x "/koolshare/scripts/ss_shunt_hot_reload.sh" ]; then
-			sh /koolshare/scripts/ss_shunt_hot_reload.sh seed >/dev/null 2>&1 || true
-		fi
-	) >"${post_bg_log}" 2>&1 8>&- 9>&- &
-	post_bg_pid=$!
+	auto_start
+	write_cron_job
+	set_ss_reboot_job
+	write_numbers
 	finish_start
 	ss_post_start
 	check_status
@@ -3722,15 +7382,44 @@ apply_ss() {
 	fi
 	# store current status
 	dbus set ss_basic_status="1"
-	save_apply_signature "$startup_signature" || echo_date "配置基线保存失败，下次将完整应用。"
-	start_ipv6_defer_watcher
 	echo_date ------------------------ 【科学上网】 启动完毕 ------------------------
 	FSS_SKIP_XRAY_PORT_CLEANUP=""
 	rm -f "${shunt_prev_xray_json}" >/dev/null 2>&1
 }
 
+# for debug
+get_status() {
+	echo_date
+	echo_date =========================================================
+	echo_date "PID of this script: $$"
+	echo_date "PPID of this script: $PPID"
+	echo_date ========== 本脚本的PID ==========
+	ps | grep $$ | grep -v grep
+	echo_date ========== 本脚本的PPID ==========
+	ps | grep $PPID | grep -v grep
+	echo_date ========== 所有运行中的shell ==========
+	ps | grep "\.sh" | grep -v grep
+	echo_date ------------------------------------
+
+	WAN_ACTION=$(ps | grep /jffs/scripts/wan-start | grep -v grep)
+	NAT_ACTION=$(ps | grep /jffs/scripts/nat-start | grep -v grep)
+	WEB_ACTION=$(ps | grep "ss_config.sh" | grep -v grep)
+	[ -n "${WAN_ACTION}" ] && echo_date "路由器开机触发fancyss重启！"
+	[ -n "${NAT_ACTION}" ] && echo_date "路由器防火墙触发fancyss重启！"
+	[ -n "${WEB_ACTION}" ] && echo_date "WEB提交操作触发fancyss重启！"
+
+	iptables -nvL PREROUTING -t nat
+	iptables -nvL OUTPUT -t nat
+	iptables -nvL SHADOWSOCKS -t nat
+	iptables -nvL SHADOWSOCKS_EXT -t nat
+	iptables -nvL SHADOWSOCKS_GFW -t nat
+	iptables -nvL SHADOWSOCKS_CHN -t nat
+	iptables -nvL SHADOWSOCKS_GAM -t nat
+	iptables -nvL SHADOWSOCKS_GLO -t nat
+	iptables -nvL SHADOWSOCKS_SHU -t nat 2>/dev/null
+}
+
 apply_ss_by_nat() {
-	fss_require_iptables || return 1
 	# 1. 开机的时候会触发，此时其它组件都没有准备，需要开启
 	# 2. 防火墙重启，重新拨号等会触发，此时其它组件都是ok的，只需要重启iptables
 	echo_date ======================= 梅林固件 - 【科学上网】 ========================
@@ -3828,67 +7517,9 @@ stop_ws(){
 
 # =========================================================================
 
-
-handle_wan_event() {
-	ss_basic_status=$(dbus get ss_basic_status)
-	fss_base_load_current_node_env
-	refresh_runtime_context
-	check_internet6_pre
-	if [ -f "${FSS_IPV6_DEFER_FLAG}" ] && [ "${INTERNET6}" = "1" ]; then
-		echo_date "检测到路由器IPv6已就绪，正在自动启用IPv6透明代理..."
-		apply_ss
-	elif [ -n "$FSS_WAN_IF" ] && [ -d "/sys/class/net/$FSS_WAN_IF" ] && [ -s "$WAN_STATE" ] && [ "$(cat "$WAN_STATE")" = "$(fss_wan_signature)" ] && wan_services_ready; then
-		check_internet || return 1
-		apply_ss_by_nat
-	else
-		echo_date "活动 WAN 或代理/DNS 运行状态已变化，重新应用配置。"
-		apply_ss
-	fi
-}
-
-apply_saved_settings() {
-	case "$scope" in *acl*)
-		fss_init_acl_context
-		case "$ss_basic_type" in
-		1|7|9)
-			if [ "$mangle" = 1 ] && ! fss_named_listener udp 3333 ipt2socks >/dev/null; then scope=full; fi ;;
-		esac ;;
-	esac
-	case "$scope" in
-	full)
-		apply_progress full
-		rm -f "$FSS_FAILOVER_RETRY"
-		start_ws
-		apply_ss
-		return $? ;;
-	esac
-	lan_ipaddr=$(nvram get lan_ipaddr)
-	apply_planned_scopes
-}
-
-case "$SERVICE_ACTION" in
-apply)
-	failover_commit_pending recovery && apply_saved_settings
-	rc=$?
-	unset_lock
-	exit "$rc"
-	;;
-failover)
-	exec 1000>"$LOCK_FILE"
-	flock -n 1000 || exit 0
-	if [ -n "$(dbus get ss_failover_pending)" ]; then
-		# Finish an interrupted verified swap, then align the live core with disk.
-		failover_commit_pending recovery && {
-			if [ "$(dbus get ss_basic_enable)" = 1 ]; then handle_wan_event; fi
-		}
-	else
-		failover_switch "$2" "$3" "$4"
-	fi >>"$LOG_FILE" 2>&1
-	rc=$?
-	unset_lock
-	exit "$rc"
-	;;
-start|start_nat)
+case $ACTION in
+start)
+	# start on wan-start
 	set_lock
 	if [ "$ss_basic_enable" == "1" ]; then
 		logger "[软件中心]: wan-start启动科学上网插件！"
@@ -3923,7 +7554,7 @@ restart)
 	;;
 flush_nat)
 		set_lock
-		fss_require_iptables && flush_iptables
+		flush_iptables
 		unset_lock
 		;;
 start_nat)
@@ -3943,38 +7574,12 @@ start_nat)
 	unset_lock
 	;;
 restart_chinadns_ng)
-	fss_require_dns_chinadns && start_chinadns_ng
+	start_chinadns_ng
 	;;
 refresh_node_direct_dns)
 	set_lock
 	refresh_node_direct_dns
 	unset_lock
-	exit "${refresh_status}"
-	;;
-reload_dns)
-	set_lock
-	if reload_dns_runtime; then
-		acknowledge_dns_settings >/dev/null 2>&1 || true
-		rc=0
-	else
-		rc=$?
-	fi
-	unset_lock
-	exit "$rc"
-	;;
-reload_smartdns_cache)
-	set_lock
-	fss_require_dns_smartdns && reload_smartdns_cache "$2"
-	reload_status=$?
-	unset_lock
-	exit "${reload_status}"
-	;;
-reload_chinadns_cache)
-	set_lock
-	fss_require_dns_chinadns && reload_chinadns_cache "$2" "$3"
-	reload_status=$?
-	unset_lock
-	exit "${reload_status}"
 	;;
 esac
 
