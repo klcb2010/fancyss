@@ -1,5 +1,15 @@
 fancyss Changelog
 
+3.6.9.1（20261217）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	chore(release): build fancyss 3.6.9 packages
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
+   - update	chore(ui): remove ss_basic_dragable switch and keep node sorting always enabled
+   - update	chore(ui): remove ss_basic_qrcode switch and keep QR code sharing always enabled
+   - update	chore(defaults): enable ss_basic_nochnipcheck by default on fresh install and reset
+   - update	fix(web): honor ss_basic_tablet default tab preference in shunt mode
+
 3.6.8.1（20261216）
    - update	sync upstream + auto patch
    - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
