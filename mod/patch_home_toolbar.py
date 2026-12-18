@@ -18,16 +18,25 @@ if toolbar_css not in text:
         raise SystemExit("ERROR: toolbar CSS anchor not found or duplicated")
     text = text.replace(style_anchor, style_anchor + chr(10) + toolbar_css, 1)
 
+# 只在首页工具栏内部查找，避免误删订阅日志等其他模块的 DOM。
+toolbar_start = text.find('<div class="ss-switch-toolbar">')
+if toolbar_start < 0:
+    raise SystemExit("ERROR: home toolbar not found")
+toolbar_end = text.find("</td>", toolbar_start)
+if toolbar_end < 0:
+    raise SystemExit("ERROR: home toolbar boundary not found")
+
 for label in ("更新日志", "插件帮助"):
-    pos = text.find(label)
+    pos = text.find(label, toolbar_start, toolbar_end)
     if pos < 0:
         print("    home toolbar: already absent " + label)
         continue
-    start = text.rfind("<div", 0, pos)
-    end = text.find("</div>", pos)
+    start = text.rfind("<div", toolbar_start, pos)
+    end = text.find("</div>", pos, toolbar_end)
     if start < 0 or end < 0:
-        raise SystemExit("ERROR: cannot locate wrapper for " + label)
+        raise SystemExit("ERROR: cannot locate toolbar wrapper for " + label)
     text = text[:start] + text[end + len("</div>"):]
+    toolbar_end -= end + len("</div>") - start
     print("    home toolbar: removed " + label)
 
 target.write_text(text, encoding="utf-8", errors="surrogateescape")
