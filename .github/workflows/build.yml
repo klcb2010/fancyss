@@ -94,6 +94,8 @@ jobs:
       # =========================
       - name: Determine build requirement
         id: build_decision
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           event="${GITHUB_EVENT_NAME}"
@@ -117,21 +119,28 @@ jobs:
             exit 0
           fi
 
-          # push：以事件的 before SHA 为比较基准，而不是 HEAD^。
-          # Refresh branch tip 会把工作区推进到分支最新提交；若只比较 HEAD^，
-          # 并发排队时就可能只看到后续的缓存/版本提交，从而漏掉真正触发构建的 mod/ 修改。
-          base="${{ github.event.before }}"
-          if [ -z "${base}" ] || [[ "${base}" =~ ^0+$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "无法确定 push 事件的 before 提交，执行构建"
-            echo "needs_build=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if ! git merge-base --is-ancestor "${base}" HEAD; then
-            echo "push before 提交不在当前分支历史中（可能发生强推），执行构建"
+          # 不依赖单次 push 的 before，也不依赖 HEAD^。
+          # concurrency 组只保留一个 pending run：连续提交时中间的 run 可能被替换。
+          # 因此比较最近正式 Release 到当前分支 HEAD，确保未打包的本地提交不会丢。
+          release_tag="$(curl -fsSL --retry 2 --retry-delay 2 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest" \
+            | jq -r '.tag_name // empty' || true)"
+          if [ -z "${release_tag}" ] || ! git rev-parse -q --verify "refs/tags/${release_tag}^{commit}" >/dev/null; then
+            echo "无法确定最新正式 Release 的基准标签，按安全策略执行构建"
             echo "needs_build=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
+          base="$(git rev-parse "refs/tags/${release_tag}^{commit}")"
+          if ! git merge-base --is-ancestor "${base}" HEAD; then
+            echo "最新 Release 标签不在当前分支历史中，按安全策略执行构建"
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "最近正式 Release：${release_tag} (${base})"
           changed="$(git diff --name-only "${base}" HEAD || true)"
           if [ -z "${changed}" ]; then
             echo "needs_build=false" >> "$GITHUB_OUTPUT"
