@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.6.10.10（20261218）
+   - update	在 mod 构建注入流程中应用首页工具栏精简
+   - update	将首页工具栏精简修改迁入 mod 注入脚本
+   - update	恢复上游页面文件，首页布局修改迁入 mod 注入层
+   - update	移除首页更新日志和插件帮助按钮
+   - update	Harden mirror downloader shell argument handling
+   - update	Fix POSIX-compatible GitHub release mirror fallback
+
 3.6.10.9（20261218）
    - update	Harden mirror downloader shell argument handling
    - update	Fix POSIX-compatible GitHub release mirror fallback
