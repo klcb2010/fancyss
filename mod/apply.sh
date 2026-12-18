@@ -42,7 +42,7 @@ if [ -f "${REPO_ROOT}/${WEB_ASP}" ]; then
 import pathlib
 import sys
 
-FORK_URL = "https://github.com/klcb2010/fancyss/releases/latest/download/version.json.js"
+FORK_URL = "https://api.github.com/repos/klcb2010/fancyss/releases/latest"
 UPSTREAM_MARKERS = (
     "https://raw.githubusercontent.com/hq450/fancyss/3.0/packages/version.json.js",
     "https://raw.githubusercontent.com/hq450/fancyss/master/packages/version.json.js",
