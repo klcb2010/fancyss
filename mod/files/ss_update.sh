@@ -12,7 +12,7 @@ run() {
 }
 
 echo_date() {
-    TZ=Asia/Shanghai date "+【%Y%m%d %H:%M:%S】: $*"
+    TZ=UTC-8 date "+【%Y%m%d %H:%M:%S】: $*"
 }
 
 # 注册/取消「插件自动更新」定时任务（开关存 dbus，默认开启）
@@ -35,16 +35,11 @@ setup_auto_update_cron() {
 # 根据 CPU 架构选择包（默认 full，不自动切换 lite）
 choose_package() {
     local cpu=$(uname -m 2>/dev/null || echo "unknown")
-    local pkg="fancyss_hnd_v8_full.tar.gz"  # GT-AX6000 等主流新机默认这个
+    local pkg="fancyss_hnd_v8_full.tar.gz"
 
     case "$cpu" in
-        armv7l|armv6l)
-            pkg="fancyss_arm_full.tar.gz"
-            ;;
-        aarch64)
-            # 新 Broadcom HND v8 平台（4.19+ 内核）统一用 hnd_v8
-            pkg="fancyss_hnd_v8_full.tar.gz"
-            ;;
+        armv7l|armv6l) pkg="fancyss_arm_full.tar.gz" ;;
+        aarch64) pkg="fancyss_hnd_v8_full.tar.gz" ;;
         mips|mipsel)
             if grep -qi "IPQ64" /proc/cpuinfo 2>/dev/null; then
                 pkg="fancyss_ipq64_full.tar.gz"
@@ -52,27 +47,19 @@ choose_package() {
                 pkg="fancyss_ipq32_full.tar.gz"
             fi
             ;;
-        qca*)
-            pkg="fancyss_qca_full.tar.gz"
-            ;;
-        mtk*)
-            pkg="fancyss_mtk_full.tar.gz"
-            ;;
+        qca*) pkg="fancyss_qca_full.tar.gz" ;;
+        mtk*) pkg="fancyss_mtk_full.tar.gz" ;;
         *)
             echo_date "未知架构 ${cpu}，默认使用 fancyss_hnd_v8_full.tar.gz" >&2
             ;;
     esac
 
-    # 调试信息输出到 stderr，避免污染返回值
     echo_date "选中的包: $pkg (架构: $cpu)" >&2
-
-    # 只返回纯包名（不带任何额外输出）
     echo "$pkg"
 }
 
 update_ss() {
     echo_date "fancyss 升级脚本启动（mod 版）"
-    # 读取本地版本（优先 fancyss 路径，兼容旧 ss）
     if [ -f "/jffs/.koolshare/fancyss/version" ]; then
         local_ver=$(cat /jffs/.koolshare/fancyss/version 2>/dev/null)
     elif [ -f "/jffs/.koolshare/ss/version" ]; then
@@ -85,7 +72,6 @@ update_ss() {
     main_url="https://github.com/klcb2010/fancyss"
     version_url="${main_url}/releases/latest"
 
-    # curl 兼容（优先 fancyss 自带 curl，如果没有用系统）
     if [ -x "/koolshare/bin/curl-fancyss" ]; then
         curl_bin="/koolshare/bin/curl-fancyss"
     else
@@ -93,7 +79,6 @@ update_ss() {
     fi
     ln -sf "$curl_bin" /tmp/curl-update 2>/dev/null
 
-    # 检测本地 socks5 代理是否可用（端口 23456 常见）
     socks_proxy=""
     if netstat -nl 2>/dev/null | grep -q ":23456.*LISTEN"; then
         socks_proxy="-x socks5h://127.0.0.1:23456"
@@ -103,7 +88,6 @@ update_ss() {
     latest_tag=$(run /tmp/curl-update -4sk -L -I $socks_proxy "${version_url}" \
         | grep -i '^location:' | awk -F '/' '{print $NF}' | tr -d '\r\n\t ')
 
-    # fallback wget 或直接解析
     if [ -z "$latest_tag" ]; then
         latest_tag=$(wget -qO- --tries=2 "${version_url}" 2>/dev/null \
             | grep -o 'releases/tag/[^"]*' | head -n1 | cut -d'/' -f3 | tr -d '\r\n\t ')
@@ -114,13 +98,10 @@ update_ss() {
         exit 1
     fi
 
-    # 彻底清理 latest_tag 中的所有空白/换行/回车
     latest_tag=$(echo "$latest_tag" | tr -d '\r\n\t ')
     latest_clean=$(echo "$latest_tag" | sed 's/^v//')
-
     echo_date "在线版本 : ${latest_clean}"
 
-    # 对比版本
     if [ -n "$local_ver" ] && [ "$local_ver" = "$latest_clean" ]; then
         echo_date "本地已是最新版本 ${local_ver}，无需更新"
         exit 0
@@ -129,20 +110,15 @@ update_ss() {
     echo_date "检测到新版本 ${latest_clean}，开始更新"
 
     cd /tmp || exit 1
-    # 清理旧包与上次解压残留（必须在下载之前，避免误删本次下载的安装包）
     rm -f fancyss_*.tar.gz 2>/dev/null
     rm -rf /tmp/shadowsocks /tmp/install.sh 2>/dev/null
 
     package_file=$(choose_package)
     download_url="${main_url}/releases/download/${latest_tag}/${package_file}"
-
-    # 调试：显示实际拼接的 URL（上线后可注释）
     echo_date "拼接的下载 URL: ${download_url}"
-
     echo_date "下载包: ${package_file}"
     rm -f "${package_file}" 2>/dev/null
 
-    # -f：HTTP 出错（404 等）时不要写入错误页面，否则会被当成安装包
     run /tmp/curl-update -4k -f -sS -L --connect-timeout 8 --max-time 300 \
         --retry 3 --retry-delay 2 $socks_proxy "${download_url}" -o "${package_file}"
     curl_rc=$?
@@ -159,7 +135,6 @@ update_ss() {
         exit 1
     fi
 
-    # 完整性校验：tar 能读且确实包含 install.sh，避免残缺包继续往下走
     if ! tar -tzf "${package_file}" >/tmp/fss_pkg.list 2>/tmp/fss_pkg.err; then
         echo_date "安装包损坏（tar 校验失败）：$(tail -n1 /tmp/fss_pkg.err 2>/dev/null)"
         echo_date "已删除损坏文件，请重新点击升级"
@@ -197,8 +172,6 @@ update_ss() {
     new_ver=$(dbus get ss_basic_version_local 2>/dev/null)
     if [ "${new_ver}" = "${latest_clean}" ]; then
         echo_date "升级完成，当前版本：${new_ver}"
-        # 安装过程会清空测速缓存，这里补跑一次批量延迟测速，
-        # 否则要等下一轮 15 分钟定时任务页面才有数字。
         if [ -x /koolshare/scripts/ss_webtest.sh ]; then
             ( sleep 20; /bin/sh /koolshare/scripts/ss_webtest.sh 2 >/dev/null 2>&1 ) >/dev/null 2>&1 &
             echo_date "已排队一次延迟测速，约半分钟后节点列表会显示延迟"
@@ -208,20 +181,12 @@ update_ss() {
         exit 1
     fi
 
-    # 清理临时文件
     rm -rf /tmp/shadowsocks /tmp/install.sh "${package_file}" 2>/dev/null
-
     echo_date "更新完成"
 }
 
 case "$1" in
-    update)
-        update_ss
-        ;;
-    cron|save)
-        setup_auto_update_cron
-        ;;
-    *)
-        echo "用法: sh $0 update | cron"
-        ;;
+    update) update_ss ;;
+    cron|save) setup_auto_update_cron ;;
+    *) echo "用法: sh $0 update | cron" ;;
 esac
