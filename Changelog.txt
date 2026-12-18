@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.11.4（20261218）
+   - update	Update action-failure-notify.yml
+   - update	修复 PushPlus 失败通知脚本
+   - update	压缩提交历史：security/xray-mptcp-2026
+
 3.6.11.3（20261218）
    - update	mod: enable NaiveProxy archive cache injection
    - update	mod: add persistent NaiveProxy archive cache patch
