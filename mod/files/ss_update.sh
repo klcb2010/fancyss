@@ -164,12 +164,13 @@ https://ghproxy.net/${download_url}
                 "${candidate_url}" -O "${package_file}" 2>/dev/null
         fi
 
-        if [ -s "${package_file}" ]; then
+        if [ -s "${package_file}" ] && tar -tzf "${package_file}" >/dev/null 2>&1; then
             download_ok=1
-            echo_date "下载源成功: ${candidate_url}"
+            echo_date "下载源成功且压缩包校验通过: ${candidate_url}"
             break
         fi
-        echo_date "当前下载源失败，切换下一个镜像"
+        rm -f "${package_file}" 2>/dev/null
+        echo_date "当前下载源失败或文件不是有效 tar.gz，切换下一个镜像"
     done
 
     if [ "$download_ok" != "1" ] || [ ! -s "${package_file}" ]; then
