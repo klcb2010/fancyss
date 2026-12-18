@@ -35,7 +35,7 @@ else:
         r'onclick="pop_help\\(\\)">插件帮助</a>\s*</div>',
         re.S,
     )
-    updated, count = pattern.subn(r"\\g<version>", text, count=1)
+    updated, count = pattern.subn(r"\g<version>", text, count=1)
     if count != 1:
         raise SystemExit("ERROR: expected exactly one home toolbar block; refusing unsafe patch")
     text = updated
