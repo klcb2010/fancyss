@@ -27,8 +27,8 @@ current = matches[0].group(0)
 # Newer upstream already preserves both positional arguments before rebuilding "$@".
 # Accept that implementation as fixed instead of failing on an obsolete exact anchor.
 already_fixed = (
-    re.search(r'local\s+bin\s*=\s*["\']?\$1', current) is not None
-    and re.search(r'local\s+pidfile\s*=\s*["\']?\$\{?2', current) is not None
+    re.search(r'local\s+[^\n]*\bbin\s*=\s*["\']?\$1', current) is not None
+    and re.search(r'local\s+[^\n]*\bpidfile\s*=\s*["\']?\$\{?2', current) is not None
     and 'set -- --bin "${bin}" --verbose' in current
     and 'fss_wait_service "$@"' in current
 )
