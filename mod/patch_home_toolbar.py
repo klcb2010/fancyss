@@ -24,21 +24,16 @@ if toolbar_css not in text:
         raise SystemExit("ERROR: toolbar CSS anchor not found or duplicated")
     text = text.replace(style_anchor, style_anchor + "\n" + toolbar_css, 1)
 
-if 'onclick="pop_help()">插件帮助</a>' not in text and ">更新日志</a>" not in text:
-    print("    home toolbar: buttons already absent")
-else:
-    pattern = re.compile(
-        r'(?P<version><div id="ss_version_show">.*?</div>)'
-        r'\s*<div>\s*<a type="button" class="ss_btn" target="_blank" '
-        r'href="https://github\\.com/hq450/fancyss/blob/3\\.0/Changelog\\.txt">更新日志</a>\s*</div>'
-        r'\s*<div>\s*<a type="button" class="ss_btn" href="javascript:void\\(0\\);" '
-        r'onclick="pop_help\\(\\)">插件帮助</a>\s*</div>',
-        re.S,
-    )
-    updated, count = pattern.subn(r"\g<version>", text, count=1)
-    if count != 1:
-        raise SystemExit("ERROR: expected exactly one home toolbar block; refusing unsafe patch")
-    text = updated
+# 分别按按钮文字定位，兼容上游调整链接属性/换行格式。
+for label, pattern in (
+    ("更新日志", r'<div\\b[^>]*>\\s*<a\\b[^>]*>\\s*更新日志\\s*</a>\\s*</div>'),
+    ("插件帮助", r'<div\\b[^>]*>\\s*<a\\b[^>]*>\\s*插件帮助\\s*</a>\\s*</div>'),
+):
+    text, count = re.subn(pattern, "", text, count=1, flags=re.S)
+    if count == 0:
+        print(f"    home toolbar: {label} button already absent")
+    else:
+        print(f"    home toolbar: removed {label} button")
 
 target.write_text(text, encoding="utf-8", errors="surrogateescape")
 print("    home toolbar: update button sizing injected")
