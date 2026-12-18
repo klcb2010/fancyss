@@ -22,22 +22,23 @@ if toolbar_css not in text:
     style_anchor = ".ss-switch-toolbar #ss_version_show{white-space:nowrap;}"
     if text.count(style_anchor) != 1:
         raise SystemExit("ERROR: toolbar CSS anchor not found or duplicated")
-    text = text.replace(style_anchor, style_anchor + "\\n" + toolbar_css, 1)
+    text = text.replace(style_anchor, style_anchor + "\n" + toolbar_css, 1)
 
 if 'onclick="pop_help()">插件帮助</a>' not in text and ">更新日志</a>" not in text:
-    print("    home toolbar: already patched")
-    raise SystemExit(0)
+    print("    home toolbar: buttons already absent")
+else:
+    pattern = re.compile(
+        r'(?P<version><div id="ss_version_show">.*?</div>)'
+        r'\s*<div>\s*<a type="button" class="ss_btn" target="_blank" '
+        r'href="https://github\\.com/hq450/fancyss/blob/3\\.0/Changelog\\.txt">更新日志</a>\s*</div>'
+        r'\s*<div>\s*<a type="button" class="ss_btn" href="javascript:void\\(0\\);" '
+        r'onclick="pop_help\\(\\)">插件帮助</a>\s*</div>',
+        re.S,
+    )
+    updated, count = pattern.subn(r"\\g<version>", text, count=1)
+    if count != 1:
+        raise SystemExit("ERROR: expected exactly one home toolbar block; refusing unsafe patch")
+    text = updated
 
-pattern = re.compile(
-    r'(?P<version><div id="ss_version_show">.*?</div>)'
-    r'\s*<div>\s*<a type="button" class="ss_btn" target="_blank" '
-    r'href="https://github\.com/hq450/fancyss/blob/3\.0/Changelog\.txt">更新日志</a>\s*</div>'
-    r'\s*<div>\s*<a type="button" class="ss_btn" href="javascript:void\(0\);" '
-    r'onclick="pop_help\(\)">插件帮助</a>\s*</div>',
-    re.S,
-)
-updated, count = pattern.subn(r"\g<version>", text, count=1)
-if count != 1:
-    raise SystemExit("ERROR: expected exactly one home toolbar block; refusing unsafe patch")
-target.write_text(updated, encoding="utf-8", errors="surrogateescape")
-print("    home toolbar: removed changelog/help buttons")
+target.write_text(text, encoding="utf-8", errors="surrogateescape")
+print("    home toolbar: update button sizing injected")
