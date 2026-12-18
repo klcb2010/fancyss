@@ -559,6 +559,22 @@ jobs:
           print("Patch success: async heartbeat ACK preserved; duplicate refresh guarded")
           PY
       # =========================
+      # 11.9 restore Go caches
+      # =========================
+      # 每次运行使用新缓存键：先恢复最近一次缓存，再把本次新增依赖保存回缓存。
+      # 避免固定键导致缓存命中后无法更新，也避免每次从零下载 Go modules。
+      - name: Restore Go module and build cache
+        if: steps.build_decision.outputs.needs_build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: fancyss-go-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            fancyss-go-${{ runner.os }}-
+
+      # =========================
       # 12. build
       # =========================
       - name: Build packages
