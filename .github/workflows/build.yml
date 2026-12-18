@@ -122,11 +122,23 @@ jobs:
           # 不依赖单次 push 的 before，也不依赖 HEAD^。
           # concurrency 组只保留一个 pending run：连续提交时中间的 run 可能被替换。
           # 因此比较最近正式 Release 到当前分支 HEAD，确保未打包的本地提交不会丢。
-          release_tag="$(curl -fsSL --retry 2 --retry-delay 2 \
+          release_json="$(curl -fsSL --retry 2 --retry-delay 2 \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest" \
-            | jq -r '.tag_name // empty' || true)"
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest")"
+          release_tag="$(jq -r '.tag_name // empty' <<< "${release_json}")"
+          expected_assets='["fancyss_hnd_full.tar.gz","fancyss_hnd_v8_full.tar.gz","fancyss_qca_full.tar.gz","fancyss_arm_full.tar.gz","fancyss_mtk_full.tar.gz","fancyss_ipq32_full.tar.gz","fancyss_ipq64_full.tar.gz","version.json.js"]'
+          missing_assets="$(jq -r --argjson expected "${expected_assets}" '
+            .assets // [] | [.[].name] as $actual |
+            $expected[] | select(. as $name | $actual | index($name) | not)
+          ' <<< "${release_json}")"
+          if [ -n "${missing_assets}" ]; then
+            echo "最新 Release ${release_tag:-未知} 缺少构建附件："
+            printf '%s\\n' "${missing_assets}"
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "检测到 Release 不完整，重新构建并发布完整安装包"
+            exit 0
+          fi
           if [ -z "${release_tag}" ] || ! git rev-parse -q --verify "refs/tags/${release_tag}^{commit}" >/dev/null; then
             echo "无法确定最新正式 Release 的基准标签，按安全策略执行构建"
             echo "needs_build=true" >> "$GITHUB_OUTPUT"
@@ -590,6 +602,32 @@ jobs:
           chmod +x build-custom.sh
           ./build-custom.sh
 
+      - name: Verify release packages
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          set -euo pipefail
+          expected=(
+            fancyss_hnd_full.tar.gz
+            fancyss_hnd_v8_full.tar.gz
+            fancyss_qca_full.tar.gz
+            fancyss_arm_full.tar.gz
+            fancyss_mtk_full.tar.gz
+            fancyss_ipq32_full.tar.gz
+            fancyss_ipq64_full.tar.gz
+          )
+          for file in "${expected[@]}"; do
+            if [ ! -s "packages/${file}" ]; then
+              echo "ERROR: 构建产物缺失或为空：packages/${file}"
+              exit 1
+            fi
+          done
+          if [ ! -s packages/version.json.js ]; then
+            echo "ERROR: packages/version.json.js 缺失或为空"
+            exit 1
+          fi
+          echo "全部 7 个平台安装包及版本清单均已生成"
+          ls -lh packages/*.tar.gz packages/version.json.js
+
       # =========================
       # 13. release info
       # =========================
@@ -623,7 +661,10 @@ jobs:
           tag_name: ${{ steps.release_info.outputs.tag_name }}
           name: ${{ steps.release_info.outputs.release_name }}
           body: ${{ steps.release_info.outputs.body }}
-          files: packages/*.tar.gz packages/version.json.js
+          files: |
+            packages/*.tar.gz
+            packages/version.json.js
+          fail_on_unmatched_files: true
           overwrite_files: true
           make_latest: true
           generate_release_notes: false
