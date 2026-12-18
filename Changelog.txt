@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.10.8（20261218）
+   - update	修复 Release 附件未上传并校验发布完整性
+   - update	修复首页版本升级提示与当前版本重叠
+   - update	兼容 detect_running_status 合并 local 声明
+
 3.6.10.7（20261218）
    - update	修复首页版本升级提示与当前版本重叠
    - update	兼容 detect_running_status 合并 local 声明
