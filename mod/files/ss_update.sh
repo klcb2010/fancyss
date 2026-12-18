@@ -149,6 +149,7 @@ update_ss() {
 ${download_url}
 https://gh-proxy.com/${download_url}
 https://ghproxy.net/${download_url}
+https://ghfast.top/${download_url}
 "
     for candidate_url in $download_urls; do
         echo_date "尝试下载源: ${candidate_url}"
@@ -164,9 +165,90 @@ https://ghproxy.net/${download_url}
                 "${candidate_url}" -O "${package_file}" 2>/dev/null
         fi
 
-        if [ -s "${package_file}" ] && tar -tzf "${package_file}" >/dev/null 2>&1; then
+        if [ -s "${package_file}" ] \
+            && tar -tzf "${package_file}" >/tmp/fss_pkg.list 2>/dev/null \
+            && grep -q '^shadowsocks/install.sh
+            break
+        fi
+        rm -f "${package_file}" 2>/dev/null
+        echo_date "当前下载源失败或文件不是有效 tar.gz，切换下一个镜像"
+    done
+
+    if [ "$download_ok" != "1" ] || [ ! -s "${package_file}" ]; then
+        echo_date "所有下载源均失败，目标文件: ${package_file}"
+        echo_date "请检查网络，或确认 ${latest_tag} 的 Release 包已经发布完成"
+        exit 1
+    fi
+
+    # 完整性校验：tar 能读且确实包含 install.sh，避免残缺包继续往下走
+    if ! tar -tzf "${package_file}" >/tmp/fss_pkg.list 2>/tmp/fss_pkg.err; then
+        echo_date "安装包损坏（tar 校验失败）：$(tail -n1 /tmp/fss_pkg.err 2>/dev/null)"
+        echo_date "已删除损坏文件，请重新点击升级"
+        rm -f "${package_file}" 2>/dev/null
+        exit 1
+    fi
+    if ! grep -q '^shadowsocks/install.sh$' /tmp/fss_pkg.list; then
+        echo_date "安装包内容异常：未找到 shadowsocks/install.sh"
+        rm -f "${package_file}" /tmp/fss_pkg.list 2>/dev/null
+        exit 1
+    fi
+
+    echo_date "下载完成，开始解压并安装"
+    if ! tar -zxf "${package_file}" -C /tmp; then
+        echo_date "解压失败，请重新点击升级"
+        rm -f "${package_file}" 2>/dev/null
+        exit 1
+    fi
+
+    install_script="/tmp/shadowsocks/install.sh"
+    if [ ! -f "${install_script}" ]; then
+        install_script=$(find /tmp -name install.sh -type f 2>/dev/null | head -n1)
+    fi
+    if [ -z "$install_script" ]; then
+        echo_date "未找到 install.sh，解压或包异常"
+        rm -f "${package_file}" 2>/dev/null
+        exit 1
+    fi
+
+    chmod +x "$install_script"
+    echo_date "执行安装脚本: ${install_script}"
+    sh "$install_script"
+    install_rc=$?
+
+    new_ver=$(dbus get ss_basic_version_local 2>/dev/null)
+    if [ "${new_ver}" = "${latest_clean}" ]; then
+        echo_date "升级完成，当前版本：${new_ver}"
+        # 安装过程会清空测速缓存，这里补跑一次批量延迟测速，
+        # 否则要等下一轮 15 分钟定时任务页面才有数字。
+        if [ -x /koolshare/scripts/ss_webtest.sh ]; then
+            ( sleep 20; /bin/sh /koolshare/scripts/ss_webtest.sh 2 >/dev/null 2>&1 ) >/dev/null 2>&1 &
+            echo_date "已排队一次延迟测速，约半分钟后节点列表会显示延迟"
+        fi
+    else
+        echo_date "升级未生效：安装后版本为 ${new_ver:-未知}，目标版本 ${latest_clean}（install 返回 ${install_rc}）"
+        exit 1
+    fi
+
+    # 清理临时文件
+    rm -rf /tmp/shadowsocks /tmp/install.sh "${package_file}" 2>/dev/null
+
+    echo_date "更新完成"
+}
+
+case "$1" in
+    update)
+        update_ss
+        ;;
+    cron|save)
+        setup_auto_update_cron
+        ;;
+    *)
+        echo "用法: sh $0 update | cron"
+        ;;
+esac
+ /tmp/fss_pkg.list; then
             download_ok=1
-            echo_date "下载源成功且压缩包校验通过: ${candidate_url}"
+            echo_date "下载源成功且安装入口校验通过: ${candidate_url}"
             break
         fi
         rm -f "${package_file}" 2>/dev/null
