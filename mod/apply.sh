@@ -329,4 +329,9 @@ path.write_text(s, encoding="utf-8", errors="surrogateescape")
 print("    rule schedule title: injected")
 PY_RULE_TITLE
 
+# ---------------------------------------------------------------
+# 13) 首页工具栏：移除「更新日志」和「插件帮助」，保留版本与更新提示
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_home_toolbar.py" "${REPO_ROOT}"
+
 echo ">>> mod/apply.sh: done"
