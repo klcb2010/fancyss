@@ -300,7 +300,13 @@ python3 "${MOD_DIR}/patch_anytls_bin.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_anytls_runtime.py" "${REPO_ROOT}"
 
 # ---------------------------------------------------------------
-# 11) 规则自动更新：仅修改管理页分组标题（通过 mod 注入，避免上游同步覆盖）
+# 11) ss_base.sh：修复 detect_running_status 覆盖原始第二参数的问题
+#     （否则无 PID 文件的 dnsmasq 检测会被误传 --pidfile dnsmasq）
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_detect_running_status.py" "${REPO_ROOT}"
+
+# ---------------------------------------------------------------
+# 12) 规则自动更新：仅修改管理页分组标题（通过 mod 注入，避免上游同步覆盖）
 # ---------------------------------------------------------------
 python3 - "${REPO_ROOT}/${WEB_ASP}" <<'PY_RULE_TITLE'
 import pathlib
