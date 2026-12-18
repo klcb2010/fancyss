@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """通过 mod 注入移除首页「更新日志」和「插件帮助」按钮，并修复更新按钮尺寸。"""
 import pathlib
-import re
 import sys
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
@@ -17,12 +16,19 @@ if toolbar_css not in text:
     style_anchor = ".ss-switch-toolbar #ss_version_show{white-space:nowrap;}"
     if text.count(style_anchor) != 1:
         raise SystemExit("ERROR: toolbar CSS anchor not found or duplicated")
-    text = text.replace(style_anchor, style_anchor + "\\n" + toolbar_css, 1)
+    text = text.replace(style_anchor, style_anchor + chr(10) + toolbar_css, 1)
 
 for label in ("更新日志", "插件帮助"):
-    pattern = r'<div[^>]*>[ \\t\\r\\n]*<a[^>]*>[ \\t\\r\\n]*' + re.escape(label) + r'[ \\t\\r\\n]*</a>[ \\t\\r\\n]*</div>'
-    text, count = re.subn(pattern, "", text, count=1)
-    print("    home toolbar: " + ("removed " if count else "already absent ") + label)
+    pos = text.find(label)
+    if pos < 0:
+        print("    home toolbar: already absent " + label)
+        continue
+    start = text.rfind("<div", 0, pos)
+    end = text.find("</div>", pos)
+    if start < 0 or end < 0:
+        raise SystemExit("ERROR: cannot locate wrapper for " + label)
+    text = text[:start] + text[end + len("</div>"):]
+    print("    home toolbar: removed " + label)
 
 target.write_text(text, encoding="utf-8", errors="surrogateescape")
 print("    home toolbar: update button sizing injected")
