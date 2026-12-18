@@ -2,6 +2,7 @@
 """Fix detect_running_status argument handling before mod injection."""
 
 import pathlib
+import re
 import sys
 
 root = pathlib.Path(sys.argv[1])
@@ -11,13 +12,40 @@ if not path.is_file():
 
 text = path.read_text(encoding="utf-8", errors="surrogateescape")
 
-old = """detect_running_status() {
-\tset -- --bin "$1" --verbose
-\t[ -n "${2:-}" ] && set -- "$@" --pidfile "$2"
-\tfss_wait_service "$@"
-}"""
+# Match the whole wrapper rather than depending on whitespace or local declaration layout.
+pattern = re.compile(
+    r"(?m)^detect_running_status\(\)\s*\{\n.*?^\}",
+    re.DOTALL,
+)
+matches = list(pattern.finditer(text))
+if len(matches) != 1:
+    raise SystemExit(
+        f"ERROR: expected one detect_running_status wrapper, found {len(matches)}"
+    )
 
-new = """detect_running_status() {
+current = matches[0].group(0)
+# Newer upstream already preserves both positional arguments before rebuilding "$@".
+# Accept that implementation as fixed instead of failing on an obsolete exact anchor.
+already_fixed = (
+    re.search(r'local\s+bin\s*=\s*["\']?\$1', current) is not None
+    and re.search(r'local\s+pidfile\s*=\s*["\']?\$\{?2', current) is not None
+    and 'set -- --bin "${bin}" --verbose' in current
+    and 'fss_wait_service "$@"' in current
+)
+if already_fixed:
+    print("    detect_running_status: upstream implementation already preserves arguments")
+    raise SystemExit(0)
+
+legacy = (
+    'set -- --bin "$1" --verbose' in current
+    and '[ -n "${2:-}" ] && set -- "$@" --pidfile "$2"' in current
+)
+if not legacy:
+    raise SystemExit(
+        "ERROR: detect_running_status wrapper changed and is not a recognized safe implementation"
+    )
+
+replacement = """detect_running_status() {
 \tlocal bin="$1"
 \tlocal pidfile="${2:-}"
 \tset -- --bin "${bin}" --verbose
@@ -25,15 +53,6 @@ new = """detect_running_status() {
 \tfss_wait_service "$@"
 }"""
 
-if old in text:
-    if text.count(old) != 1:
-        raise SystemExit("ERROR: detect_running_status wrapper is duplicated")
-    text = text.replace(old, new, 1)
-elif text.count(new) == 1:
-    print("    detect_running_status: already fixed")
-    raise SystemExit(0)
-else:
-    raise SystemExit("ERROR: detect_running_status wrapper anchor changed; refusing unsafe patch")
-
+text = text[:matches[0].start()] + replacement + text[matches[0].end():]
 path.write_text(text, encoding="utf-8", errors="surrogateescape")
 print("    detect_running_status: fixed argument preservation")
