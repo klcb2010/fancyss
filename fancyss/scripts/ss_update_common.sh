@@ -43,13 +43,12 @@ update_verify() {
 update_fetch_try() {
 	local url="$1" dest="$2" curl_bin="$3" bundle="$4" mode="$5" tmp="${dest}.part.$$"
 	rm -f "$tmp"
+	set -- -q -4fsSL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 120 --retry 1
+	[ -n "$bundle" ] && set -- "$@" --cacert "$bundle"
 	if [ "$mode" = proxy ]; then
-		env -i PATH="$PATH" "$curl_bin" -q -4fsSL --proto '=https' --proto-redir '=https' \
-			--connect-timeout 8 --max-time 120 --retry 1 ${bundle:+--cacert "$bundle"} \
-			-x socks5h://127.0.0.1:23456 -o "$tmp" "$url"
+		env -i PATH="$PATH" "$curl_bin" "$@" -x socks5h://127.0.0.1:23456 -o "$tmp" "$url"
 	else
-		env -i PATH="$PATH" "$curl_bin" -q -4fsSL --proto '=https' --proto-redir '=https' \
-			--connect-timeout 8 --max-time 120 --retry 1 ${bundle:+--cacert "$bundle"} -o "$tmp" "$url"
+		env -i PATH="$PATH" "$curl_bin" "$@" -o "$tmp" "$url"
 	fi
 	local rc=$?
 	if [ "$rc" = 0 ] && [ -s "$tmp" ]; then
@@ -59,7 +58,6 @@ update_fetch_try() {
 	rm -f "$tmp"
 	return "${rc:-1}"
 }
-
 update_fetch_route() {
 	local url="$1" dest="$2" curl_bin="$3" bundle="$4"
 	update_log "尝试下载线路：$url"
