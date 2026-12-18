@@ -1,5 +1,11 @@
 fancyss Changelog
 
+3.6.10.9（20261218）
+   - update	Harden mirror downloader shell argument handling
+   - update	Fix POSIX-compatible GitHub release mirror fallback
+   - update	Add GitHub release download mirror fallbacks
+   - update	修复 Release 附件未上传并校验发布完整性
+
 3.6.10.8（20261218）
    - update	修复 Release 附件未上传并校验发布完整性
    - update	修复首页版本升级提示与当前版本重叠
