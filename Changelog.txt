@@ -1,5 +1,14 @@
 fancyss Changelog
 
+3.6.11.1（20261218）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	fix: limit toolbar cleanup to home toolbar DOM
+   - update	chore(release): build fancyss 3.6.11 packages
+   - update	fix(chinadns-ng): fix TCP/TLS peer-close CLOSE_WAIT and 5s timeout (v2026.12.18, #33989)
+   - update	fix(webtest): launch wt-xray directly via wt_start_xray_bg for strict proc-tool PID wait (#33987, #33988)
+   - update	fix: simplify resilient home toolbar injection
+
 3.6.10.15（20261218）
    - update	fix: simplify resilient home toolbar injection
    - update	fix: correct whitespace matching in toolbar patch
