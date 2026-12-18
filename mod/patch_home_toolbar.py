@@ -14,6 +14,16 @@ if not target.exists():
     raise SystemExit("ERROR: Module_shadowsocks.asp not found")
 
 text = target.read_text(encoding="utf-8", errors="surrogateescape")
+
+# 修复检查更新按钮背景只剩左侧色块、文字溢出按钮的问题。
+toolbar_css = """.ss-switch-toolbar #update_button{display:inline-flex!important;flex:0 0 auto!important;width:auto!important;min-width:0!important;align-items:center!important;}
+.ss-switch-toolbar #update_button #updateBtn{display:inline-flex!important;flex:0 0 auto!important;width:auto!important;min-width:0!important;max-width:none!important;box-sizing:border-box!important;align-items:center!important;justify-content:center!important;padding:5px 12px!important;white-space:nowrap!important;}"""
+if toolbar_css not in text:
+    style_anchor = ".ss-switch-toolbar #ss_version_show{white-space:nowrap;}"
+    if text.count(style_anchor) != 1:
+        raise SystemExit("ERROR: toolbar CSS anchor not found or duplicated")
+    text = text.replace(style_anchor, style_anchor + "\\n" + toolbar_css, 1)
+
 if 'onclick="pop_help()">插件帮助</a>' not in text and ">更新日志</a>" not in text:
     print("    home toolbar: already patched")
     raise SystemExit(0)
