@@ -167,7 +167,9 @@ https://ghfast.top/${download_url}
 
         if [ -s "${package_file}" ] \
             && tar -tzf "${package_file}" >/tmp/fss_pkg.list 2>/dev/null \
-            && grep -q '^shadowsocks/install.sh
+            && grep -q '^shadowsocks/install.sh$' /tmp/fss_pkg.list; then
+            download_ok=1
+            echo_date "下载源成功且安装入口校验通过: ${candidate_url}"
             break
         fi
         rm -f "${package_file}" 2>/dev/null
@@ -179,6 +181,7 @@ https://ghfast.top/${download_url}
         echo_date "请检查网络，或确认 ${latest_tag} 的 Release 包已经发布完成"
         exit 1
     fi
+
 
     # 完整性校验：tar 能读且确实包含 install.sh，避免残缺包继续往下走
     if ! tar -tzf "${package_file}" >/tmp/fss_pkg.list 2>/tmp/fss_pkg.err; then
