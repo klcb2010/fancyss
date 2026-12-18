@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""在 fancyss 仓库内注入「插件自动更新」开关。
+
+由 mod/apply.sh 调用，构建前执行，幂等：
+  - fancyss/webs/Module_shadowsocks.asp   更新管理页新增「插件自动更新」下拉 + 保存
+  - fancyss/ss/ssconfig.sh                启动/重启时按开关注册 ssautoupdate 定时任务
+  - fancyss/scripts/ss_cron.sh            局部应用时同样注册，并读取开关字段
+  - fancyss/scripts/ss_partial_apply.sh   让开关字段参与 cron 变更判定
+
+配置字段：ss_basic_auto_update(0禁用/1每天/2每周/3每月，缺省=1)、ss_basic_auto_update_time(0-23，缺省 4)、ss_basic_auto_update_min(0-59，缺省 30)、ss_basic_auto_update_week(1-7，缺省 1)、ss_basic_auto_update_day(1-31，缺省 1)
+"""
+
+import pathlib
+import sys
+
+ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
+MARK = "ss_basic_auto_update"
+
+
+def read(p):
+    return p.read_text(encoding="utf-8", errors="surrogateescape")
+
+
+def write(p, s):
+    p.write_text(s, encoding="utf-8", errors="surrogateescape")
+
+
+def warn(msg):
+    print("    WARNING: " + msg)
+
+
+# --------------------------------------------------------------------------
+# 1) Web UI
+# --------------------------------------------------------------------------
+asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
+if asp.exists():
+    s = read(asp)
+    if MARK in s:
+        print("    web ui: already patched")
+    else:
+        ok = True
+
+        # 1a) 配置字段列表（页面初始化时从 dbus 读取）
+        anchor = '\t  "ss_basic_rule_update_time",\n'
+        if s.count(anchor) == 1:
+            s = s.replace(
+                anchor,
+                anchor
+                + '\t  "ss_basic_auto_update",\n'
+                + '\t  "ss_basic_auto_update_time",\n'
+                + '\t  "ss_basic_auto_update_min",\n'
+                + '\t  "ss_basic_auto_update_week",\n'
+                + '\t  "ss_basic_auto_update_day",\n',
+            )
+        else:
+            ok = False
+            warn("field list anchor not found")
+
+        # 1b) 显隐联动
+        vis_candidates = [
+            '\tshowhide("ss_basic_rule_update_time", showHour);\n',
+            '\tshowhide("ss_basic_rule_update_time", a);\n',
+        ]
+        anchor = next((c for c in vis_candidates if s.count(c) == 1), None)
+        if anchor:
+            s = s.replace(
+                anchor,
+                anchor
+                + '\tvar _auel = document.getElementById("ss_basic_auto_update");\n'
+                + '\tif (_auel) {\n'
+                + '\t\tvar _aumode = String(_auel.value || "1");\n'
+                + '\t}\n',
+            )
+        else:
+            ok = False
+            warn("update_visibility anchor not found")
+
+        # 独立显隐函数：不依赖规则更新的预览/显隐逻辑。
+        vis_func = """function update_auto_update_visibility() {
+	var modeEl = E("ss_basic_auto_update");
+	if (!modeEl) return;
+	var mode = String(modeEl.value || "1");
+	showhide("ss_basic_auto_update_week", mode === "2");
+	showhide("ss_basic_auto_update_day", mode === "3");
+	showhide("ss_basic_auto_update_time", mode !== "0");
+	showhide("ss_basic_auto_update_min", mode !== "0");
+}"""
+        if "function update_auto_update_visibility()" not in s:
+            vis_anchor = "function update_visibility() {"
+            if s.count(vis_anchor) == 1:
+                s = s.replace(vis_anchor, vis_func + vis_anchor, 1)
+            else:
+                ok = False
+                warn("update_visibility function anchor not found")
+
+        # 在统一显隐入口调用，并由插件周期下拉框直接触发。
+        s = s.replace(
+            "\tupdate_rule_schedule_visibility();\n",
+            "\tupdate_rule_schedule_visibility();\n"
+            + '\t$(document).off("change.autoUpdate", "#ss_basic_auto_update").on("change.autoUpdate", "#ss_basic_auto_update", update_auto_update_visibility);\n'
+            + "\tupdate_auto_update_visibility();\n",
+            1,
+        )
+        s = s.replace(
+            "id:'ss_basic_auto_update', type:'select', func:'u',",
+            "id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"',",
+            1,
+        )
+
+        # 设置页 tab 9 显示完成后再执行一次，确保控件已进入 DOM。
+        tab_anchor = "\t\tupdate_visibility();\n\t},\n\t10: function()"
+        if s.count(tab_anchor) == 1:
+            s = s.replace(
+                tab_anchor,
+                "\t\tupdate_visibility();\n\t\tupdate_auto_update_visibility();\n\t},\n\t10: function()",
+                1,
+            )
+        else:
+            ok = False
+            warn("settings tab visibility anchor not found")
+
+        # 1c) 保存逻辑
+        anchor = "\tif (arg == 1) {\n"
+        block = (
+            "\tif (arg == 3) {\n"
+            '\t\tdbus_post["ss_basic_auto_update"] = E("ss_basic_auto_update").value;\n'
+            '\t\tdbus_post["ss_basic_auto_update_time"] = E("ss_basic_auto_update_time").value;\n'
+            '\t\tdbus_post["ss_basic_auto_update_min"] = E("ss_basic_auto_update_min").value;\n'
+            '\t\tdbus_post["ss_basic_auto_update_week"] = E("ss_basic_auto_update_week").value;\n'
+            '\t\tdbus_post["ss_basic_auto_update_day"] = E("ss_basic_auto_update_day").value;\n'
+            '\t\tpush_data("ss_update.sh", "cron", dbus_post);\n'
+            "\t\treturn;\n"
+            "\t}\n"
+        )
+        if s.count(anchor) == 1:
+            s = s.replace(anchor, block + anchor)
+        else:
+            ok = False
+            warn("updatelist anchor not found")
+
+        # 1d) 表格新行（紧跟「规则定时更新任务」的保存按钮）
+        marker = "onclick=\"updatelist(1)\">保存设置</a>' },"
+        idx = s.find(marker)
+        if idx > 0:
+            line_start = s.rfind("\n", 0, idx) + 1
+            prefix = s[line_start:idx]
+            prefix = prefix[: len(prefix) - len(prefix.lstrip())]
+            # 该行是「规则定时更新任务」multi 数组的最后一项，
+            # 新行必须插在数组结束标记 ]}, 之后，否则会被并入上一行而不渲染。
+            line_end = s.find("\n", idx)
+            if line_end < 0:
+                line_end = len(s)
+            else:
+                line_end += 1
+            close = s.find("]},\n", line_end)
+            if close < 0:
+                raise SystemExit("ERROR: rule update row close marker not found")
+            # 新行与其它 title 行同缩进（取 ]}, 所在行的前导空白）
+            close_line_start = s.rfind("\n", 0, close) + 1
+            prefix = s[close_line_start:close]
+            line_end = close + len("]},\n")
+            row = (
+                prefix + "{ title: '插件自动更新', hint:'44', multi: [\n"
+                + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"', style:'width:auto', options:[[\"1\", \"每天\"], [\"2\", \"每周\"], [\"3\", \"每月\"], [\"0\", \"禁用\"]], value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_week', type:'select', func:'u', style:'width:auto', options:option_rule_week, value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_day', type:'select', func:'u', style:'width:auto', options:option_rule_day, value:'1'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', func:'u', style:'width:auto', options:option_ruleu, value:'4'},\n"
+                + prefix + "\t{ id:'ss_basic_auto_update_min', type:'select', func:'u', style:'width:auto', options:option_rule_min, value:'30'},\n"
+                + prefix + "\t{ suffix: '&nbsp;<a type=\"button\" class=\"ss_btn\" style=\"cursor:pointer\" onclick=\"updatelist(3)\">保存设置</a>' },\n"
+                + prefix + "]},\n"
+            )
+            s = s[:line_end] + row + s[line_end:]
+        else:
+            ok = False
+            warn("rule update row not found")
+
+        if not ok:
+            raise SystemExit("ERROR: auto-update web UI patch incomplete; refusing to build a broken package")
+
+        # 防止 Python 字符串转义错误把字面量 \\t / \\n 写进 ASP JavaScript。
+        if "\\\\t\\\\tupdate_visibility" in s or "\\\\n\\\\tupdate_auto_update_visibility" in s:
+            raise SystemExit("ERROR: invalid escaped JavaScript inserted in settings tab callback")
+
+        write(asp, s)
+        print("    web ui: patched and validated")
+
+# --------------------------------------------------------------------------
+# 2) ssconfig.sh：启动/重启时注册定时任务
+# --------------------------------------------------------------------------
+CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体
+\tcru d ssautoupdate >/dev/null 2>&1
+\tauto_update_mode="${ss_basic_auto_update:-1}"
+\tauto_update_hour="${ss_basic_auto_update_time:-4}"
+\tauto_update_min="${ss_basic_auto_update_min:-30}"
+\tauto_update_week="${ss_basic_auto_update_week:-1}"
+\tauto_update_day="${ss_basic_auto_update_day:-1}"
+\tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
+\t[ "$auto_update_min" -le 59 ] || auto_update_min=30
+\tcase "$auto_update_hour" in ''|*[!0-9]*) auto_update_hour=4 ;; esac
+\t[ "$auto_update_hour" -le 23 ] || auto_update_hour=4
+\tcase "$auto_update_mode" in
+\t\t1) auto_update_schedule="$auto_update_min $auto_update_hour * * *"; auto_update_desc="每天" ;;
+\t\t2) case "$auto_update_week" in 1|2|3|4|5|6|7) ;; *) auto_update_week=1 ;; esac
+\t\t   [ "$auto_update_week" != 7 ] || auto_update_week=0
+\t\t   auto_update_schedule="$auto_update_min $auto_update_hour * * $auto_update_week"; auto_update_desc="每周" ;;
+\t\t3) case "$auto_update_day" in ''|*[!0-9]*) auto_update_day=1 ;; esac
+\t\t   [ "$auto_update_day" -ge 1 ] && [ "$auto_update_day" -le 31 ] || auto_update_day=1
+\t\t   auto_update_schedule="$auto_update_min $auto_update_hour $auto_update_day * *"; auto_update_desc="每月" ;;
+\t\t*) auto_update_schedule="" ;;
+\tesac
+\tif [ -n "$auto_update_schedule" ]; then
+\t\techo_date "⏰️fancyss自动更新任务启用，${auto_update_desc}${auto_update_hour}:$(printf '%02d' "$auto_update_min")检测新版本."
+\t\tcru a ssautoupdate "$auto_update_schedule /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
+\telse
+\t\techo_date "❎️fancyss自动更新任务未启用！"
+\tfi
+
+"""
+
+CRON_BLOCK_CRON = """\t# 定时检查并更新 fancyss 本体
+\tcru d ssautoupdate
+\tauto_update_mode="${ss_basic_auto_update:-1}"
+\tauto_update_hour="${ss_basic_auto_update_time:-4}"
+\tauto_update_min="${ss_basic_auto_update_min:-30}"
+\tauto_update_week="${ss_basic_auto_update_week:-1}"
+\tauto_update_day="${ss_basic_auto_update_day:-1}"
+\tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
+\t[ "$auto_update_min" -le 59 ] || auto_update_min=30
+\tcase "$auto_update_hour" in ''|*[!0-9]*) auto_update_hour=4 ;; esac
+\t[ "$auto_update_hour" -le 23 ] || auto_update_hour=4
+\tcase "$auto_update_mode" in
+\t\t1) auto_update_schedule="$auto_update_min $auto_update_hour * * *" ;;
+\t\t2) case "$auto_update_week" in 1|2|3|4|5|6|7) ;; *) auto_update_week=1 ;; esac
+\t\t   [ "$auto_update_week" != 7 ] || auto_update_week=0
+\t\t   auto_update_schedule="$auto_update_min $auto_update_hour * * $auto_update_week" ;;
+\t\t3) case "$auto_update_day" in ''|*[!0-9]*) auto_update_day=1 ;; esac
+\t\t   [ "$auto_update_day" -ge 1 ] && [ "$auto_update_day" -le 31 ] || auto_update_day=1
+\t\t   auto_update_schedule="$auto_update_min $auto_update_hour $auto_update_day * *" ;;
+\t\t*) auto_update_schedule="" ;;
+\tesac
+\tif [ -n "$auto_update_schedule" ]; then
+\t\tcru a ssautoupdate "$auto_update_schedule /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
+\tfi
+
+"""
+
+
+
+targets = [
+    (ROOT / "fancyss/ss/ssconfig.sh", CRON_BLOCK_CONFIG),
+    (ROOT / "fancyss/scripts/ss_cron.sh", CRON_BLOCK_CRON),
+]
+
+for path, block in targets:
+    if not path.exists():
+        warn("%s not found" % path.relative_to(ROOT))
+        continue
+    s = read(path)
+    changed = False
+
+    if MARK in s:
+        print("    %s: cron block already patched" % path.name)
+    else:
+        anchor = "write_cron_job() {\n"
+        if s.count(anchor) == 1 and block:
+            s = s.replace(anchor, anchor + block)
+            changed = True
+        else:
+            warn("%s: write_cron_job anchor not found" % path.name)
+
+        anchor_kill = "kill_cron_job() {\n"
+        if s.count(anchor_kill) == 1:
+            s = s.replace(anchor_kill, anchor_kill + "\tcru d ssautoupdate >/dev/null 2>&1\n")
+            changed = True
+        else:
+            warn("%s: kill_cron_job anchor not found" % path.name)
+
+    # ss_cron.sh 局部应用时需读取开关字段。
+    # 独立判断：旧版本可能只插入了 cron 块、没插 key 列表，不能因为 MARK 存在就跳过。
+    if path.name == "ss_cron.sh":
+        key_anchor = "for key in ss_basic_rule_update ss_basic_rule_update_time "
+        if "for key in ss_basic_auto_update " in s and "ss_basic_auto_update_week" in s and "ss_basic_auto_update_day" in s:
+            print("    ss_cron.sh: key list already patched")
+        elif s.count(key_anchor) == 1:
+            s = s.replace(
+                key_anchor,
+                "for key in ss_basic_auto_update ss_basic_auto_update_time ss_basic_auto_update_min ss_basic_auto_update_week ss_basic_auto_update_day "
+                "ss_basic_rule_update ss_basic_rule_update_time ",
+            )
+            changed = True
+        else:
+            warn("ss_cron.sh: read_cron_settings key list not found")
+
+    if changed:
+        write(path, s)
+        print("    %s: patched" % path.name)
+
+# --------------------------------------------------------------------------
+# 3) ss_partial_apply.sh：开关字段参与 cron 变更判定
+# --------------------------------------------------------------------------
+partial = ROOT / "fancyss/scripts/ss_partial_apply.sh"
+if partial.exists():
+    s = read(partial)
+    if "auto_update(_(time|min|week|day))?" in s:
+        print("    ss_partial_apply.sh: already patched")
+    else:
+        partial_candidates = [
+            ("ss_basic_(rule_update(_", "ss_basic_(auto_update(_(time|min|week|day))?|rule_update(_"),
+            (
+                "(rule_update(_time)?|node_update(_day|_hr)?",
+                "(rule_update(_time)?|auto_update(_(time|min|week|day))?|node_update(_day|_hr)?",
+            ),
+        ]
+        hit = next(((o, n) for o, n in partial_candidates if s.count(o) == 1), None)
+        if hit:
+            s = s.replace(hit[0], hit[1])
+            write(partial, s)
+            print("    ss_partial_apply.sh: patched")
+        else:
+            warn("ss_partial_apply.sh: cron field regex not found")

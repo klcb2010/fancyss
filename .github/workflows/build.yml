@@ -1,0 +1,666 @@
+name: FancySS Mod Build by klcb2010
+
+on:
+  # GitHub 的定时任务在高负载时会延迟甚至丢派发（本仓库历史上有延迟数小时、
+  # 以及整天丢失的记录），因此设置多个时间点提高命中率，并避开整点后的拥堵窗口。
+  # 重复运行没有副作用：上游没有新版本时由 Determine build requirement 直接跳过。
+  schedule:
+    - cron: "23 3 * * *"    # 北京时间 11:23
+    - cron: "17 9 * * *"    # 北京时间 17:17
+    - cron: "43 15 * * *"   # 北京时间 23:43
+    - cron: "37 21 * * *"   # 北京时间 05:37
+  push:
+    branches:
+      - "security/xray-mptcp-2026"
+  workflow_dispatch:
+
+# 同一分支的正式构建必须串行，避免多个运行同时递增版本、写入 Changelog 或推送源码缓存。
+# 不取消正在运行的构建；等待中的运行启动后会重新读取分支最新提交。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      # =========================
+      # 1. Checkout
+      # =========================
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      # 并发排队期间分支可能继续前进，因此以启动时的远端最新分支为准，
+      # 避免基于过期的 push 事件 SHA 构建并回推旧提交。
+      - name: Refresh branch tip
+        run: |
+          git fetch origin "${GITHUB_REF_NAME}"
+          git checkout "${GITHUB_REF_NAME}"
+          git reset --hard "origin/${GITHUB_REF_NAME}"
+
+      # =========================
+      # 2. git config
+      # =========================
+      - name: Configure git user
+        run: |
+          git config user.name "GitHub Actions Bot"
+          git config user.email "actions@github.com"
+
+      # =========================
+      # 3. upstream
+      # =========================
+      - name: Add upstream and fetch
+        run: |
+          git remote add upstream https://github.com/hq450/fancyss.git || true
+          git fetch upstream 3.0 --no-tags
+
+      # =========================
+      # 4. version compare
+      # =========================
+      - name: Compare version
+        id: compare_version
+        run: |
+          set -e
+
+          if ! curl -fsSL --retry 3 --retry-delay 3 \
+            https://raw.githubusercontent.com/hq450/fancyss/3.0/packages/version.json.js \
+            -o /tmp/up_version.json.js; then
+            echo "ERROR: 获取上游版本文件失败，不能把网络错误当成无更新并静默跳过"
+            exit 1
+          fi
+
+          LOCAL_VERSION=$(jq -r '.version' packages/version.json.js)
+          UPSTREAM_VERSION=$(jq -r '.version' /tmp/up_version.json.js)
+
+          echo "local=$LOCAL_VERSION"
+          echo "upstream=$UPSTREAM_VERSION"
+
+          if [ "$(printf '%s\n%s' "$LOCAL_VERSION" "$UPSTREAM_VERSION" | sort -V | head -n1)" = "$LOCAL_VERSION" ] \
+            && [ "$LOCAL_VERSION" != "$UPSTREAM_VERSION" ]; then
+            echo "needs_sync=true" >> $GITHUB_OUTPUT
+          else
+            echo "needs_sync=false" >> $GITHUB_OUTPUT
+          fi
+
+      # =========================
+      # 5. decide whether to build
+      # =========================
+      - name: Determine build requirement
+        id: build_decision
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          event="${GITHUB_EVENT_NAME}"
+          sync="${{ steps.compare_version.outputs.needs_sync }}"
+
+          if [ "${event}" = "workflow_dispatch" ]; then
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "手动触发，执行构建"
+            exit 0
+          fi
+
+          if [ "${sync}" = "true" ]; then
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "上游有新版本，执行构建"
+            exit 0
+          fi
+
+          if [ "${event}" != "push" ]; then
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+            echo "定时检查：上游版本无更新，跳过构建"
+            exit 0
+          fi
+
+          # 不依赖单次 push 的 before，也不依赖 HEAD^。
+          # concurrency 组只保留一个 pending run：连续提交时中间的 run 可能被替换。
+          # 因此比较最近正式 Release 到当前分支 HEAD，确保未打包的本地提交不会丢。
+          release_json="$(curl -fsSL --retry 2 --retry-delay 2 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest")"
+          release_tag="$(jq -r '.tag_name // empty' <<< "${release_json}")"
+          expected_assets='["fancyss_hnd_full.tar.gz","fancyss_hnd_v8_full.tar.gz","fancyss_qca_full.tar.gz","fancyss_arm_full.tar.gz","fancyss_mtk_full.tar.gz","fancyss_ipq32_full.tar.gz","fancyss_ipq64_full.tar.gz","version.json.js"]'
+          missing_assets="$(jq -r --argjson expected "${expected_assets}" '
+            .assets // [] | [.[].name] as $actual |
+            $expected[] | select(. as $name | $actual | index($name) | not)
+          ' <<< "${release_json}")"
+          if [ -n "${missing_assets}" ]; then
+            echo "最新 Release ${release_tag:-未知} 缺少构建附件："
+            printf '%s\\n' "${missing_assets}"
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "检测到 Release 不完整，重新构建并发布完整安装包"
+            exit 0
+          fi
+          if [ -z "${release_tag}" ] || ! git rev-parse -q --verify "refs/tags/${release_tag}^{commit}" >/dev/null; then
+            echo "无法确定最新正式 Release 的基准标签，按安全策略执行构建"
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          base="$(git rev-parse "refs/tags/${release_tag}^{commit}")"
+          if ! git merge-base --is-ancestor "${base}" HEAD; then
+            echo "最新 Release 标签不在当前分支历史中，按安全策略执行构建"
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "最近正式 Release：${release_tag} (${base})"
+          changed="$(git diff --name-only "${base}" HEAD || true)"
+          if [ -z "${changed}" ]; then
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+            echo "本次提交没有文件变化，跳过构建"
+            exit 0
+          fi
+
+          build=0
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              *.md|Changelog.txt|LICENSE|.gitignore|.gitattributes) ;;
+              .github/*) ;;
+              packages/version.json.js|fancyss/ss/version) ;;
+              binaries/anytls-go/source.tar.gz) ;;
+              *)
+                build=1
+                echo "影响产物的变更：$f"
+                ;;
+            esac
+          done <<< "${changed}"
+
+          if [ "${build}" = "1" ]; then
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
+            echo "存在影响产物的变更，执行构建"
+          else
+            echo "needs_build=false" >> "$GITHUB_OUTPUT"
+            echo "仅文档/版本号/CI 配置变化，跳过构建（不递增版本）"
+          fi
+
+      # =========================
+      # 6. skip
+      # =========================
+      - name: Skip if no build needed
+        if: steps.build_decision.outputs.needs_build == 'false'
+        run: |
+          echo "没有需要构建的变更"
+          exit 0
+
+      # =========================
+      # 6. sync upstream
+      # =========================
+      - name: Sync upstream repository
+        if: steps.compare_version.outputs.needs_sync == 'true'
+        run: |
+          git checkout ${{ github.ref_name }}
+
+          # 强制干净环境
+          git reset --hard
+          git clean -fdx
+
+          OLD_HEAD=$(git rev-parse HEAD)
+
+          if ! git merge upstream/3.0 -X theirs --no-edit --allow-unrelated-histories; then
+
+            echo "检测到 merge 冲突，自动处理..."
+
+            # 先全部使用上游版本（解决 smartdns/dnsclient 等二进制冲突）
+            git checkout --theirs . || true
+
+            # 再恢复自己的自定义文件
+            git checkout --ours \
+              .github/workflows \
+              cron_task.txt \
+              build-custom.sh \
+              README.md \
+              Changelog.txt \
+              fancyss/ss/ssconfig.sh \
+              white_list.txt \
+              black_list.txt \
+              fancyss/scripts/ss_xray.sh \
+              clear.py || true
+
+            # add 全部
+            git add -A
+
+            # 提交冲突解决
+            git commit -m "auto resolve merge conflicts"
+
+          fi
+
+          # merge 后恢复自定义文件（防止被上游覆盖）
+          git restore --source=$OLD_HEAD \
+            .github/workflows/ \
+            cron_task.txt \
+            README.md \
+            Changelog.txt \
+            fancyss/ss/ssconfig.sh \
+            build-custom.sh \
+            white_list.txt \
+            black_list.txt \
+            fancyss/scripts/ss_xray.sh \
+            clear.py || true
+
+      # =========================
+      # 7. sync version files
+      # =========================
+      - name: Sync version files
+        if: steps.compare_version.outputs.needs_sync == 'true'
+        run: |
+          set -e
+
+          # packages version
+          curl -sL https://raw.githubusercontent.com/hq450/fancyss/3.0/packages/version.json.js \
+            -o packages/version.json.js
+
+          # build 真正读取的 runtime version
+          curl -sL https://raw.githubusercontent.com/hq450/fancyss/3.0/fancyss/ss/version \
+            -o fancyss/ss/version
+
+          echo "===== packages/version.json.js ====="
+          cat packages/version.json.js
+
+          echo "===== fancyss/ss/version ====="
+          cat fancyss/ss/version
+
+      # =========================
+      # 7.5. update changelog
+      # =========================
+      - name: Update Changelog for upstream version
+        if: steps.compare_version.outputs.needs_sync == 'true'
+        run: |
+          set -euo pipefail
+
+          VERSION=$(jq -r '.version' packages/version.json.js)
+          git show upstream/3.0:Changelog.txt > /tmp/upstream_Changelog.txt
+
+          python3 - "$VERSION" /tmp/upstream_Changelog.txt <<'PY'
+          import datetime
+          import pathlib
+          import re
+          import sys
+
+          version, upstream_path = sys.argv[1], sys.argv[2]
+          upstream_text = pathlib.Path(upstream_path).read_text(encoding="utf-8")
+          path = pathlib.Path("Changelog.txt")
+          local_text = path.read_text(encoding="utf-8") if path.exists() else "fancyss Changelog\n"
+
+          # 保留上游该版本的完整日志段落（标题至下一版本标题之前）。
+          lines = upstream_text.splitlines()
+          heading = re.compile(r"^\s*" + re.escape(version) + r"(?:（[^）]*）|\([^)]*\))?\s*$")
+          start = next((i for i, line in enumerate(lines) if heading.match(line)), None)
+
+          if start is not None:
+              end = next(
+                  (i for i in range(start + 1, len(lines))
+                   if re.match(r"^\s*\d+\.\d+\.\d+(?:（[^）]*）|\([^)]*\))?\s*$", lines[i])),
+                  len(lines)
+              )
+              new_section = "\n".join(lines[start:end]).strip()
+          else:
+              # 上游未提供对应版本日志时，至少留下准确版本记录，不伪造具体功能。
+              date = datetime.datetime.now().strftime("%Y%m%d")
+              new_section = (
+                  f"{version}（{date}）\n"
+                  "   - update\t同步上游版本；本次上游未提供对应版本的 Changelog 条目。"
+              )
+
+          if re.search(r"^\s*" + re.escape(version) + r"(?:（[^）]*）|\([^)]*\))?\s*$",
+                       local_text, re.MULTILINE):
+              print(f"Changelog already contains {version}; skip duplicate")
+              raise SystemExit(0)
+
+          # 插入到文件标题之后，保留此前所有本地版本记录。
+          header, separator, body = local_text.partition("\n")
+          if not separator:
+              body = ""
+          updated = header + "\n\n" + new_section + ("\n\n" + body.lstrip("\n") if body.strip() else "")
+          path.write_text(updated.rstrip() + "\n", encoding="utf-8")
+          print(f"Added upstream Changelog section for {version}")
+          PY
+
+          echo "===== New Changelog header ====="
+          sed -n '1,35p' Changelog.txt
+
+      # =========================
+      # 8. install jq
+      # =========================
+      - name: Install jq
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq
+
+      # binaries/naive 与 binaries/smartdns 使用固定版本 UPX。
+      # 先复用 actions/cache 恢复的可执行文件，缓存未命中才下载。
+      - name: Install upx
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          set -uo pipefail
+          mkdir -p "$HOME/.local/bin"
+          for v in 5.0.2 4.2.4; do
+            target="$HOME/.local/bin/upx-${v}"
+            if [ -x "$target" ]; then
+              echo "cache hit: upx-${v}"
+              continue
+            fi
+            base="upx-${v}-amd64_linux"
+            if curl -fsSL --retry 3 --retry-delay 2 \
+              "https://github.com/upx/upx/releases/download/v${v}/${base}.tar.xz" \
+              -o "/tmp/${base}.tar.xz"; then
+              tar -xJf "/tmp/${base}.tar.xz" -C /tmp
+              install -m 755 "/tmp/${base}/upx" "$target" && echo "installed upx-${v}"
+            else
+              echo "WARNING: failed to download upx-${v}; binaries will stay uncompressed"
+            fi
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # =========================
+      # 9. patch rules
+      # =========================
+      - name: Patch ss_rule_update.sh
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          sed -i '9s|.*|URL_MAIN="https://raw.githubusercontent.com/qxzg/Actions/3.0/fancyss_rules"|' \
+            fancyss/scripts/ss_rule_update.sh
+
+      # =========================
+      # 10. inject cron safely
+      # =========================
+      # - name: Inject cron_task safely
+        # if: steps.build_decision.outputs.needs_build == 'true'
+        # run: |
+          # TARGET="fancyss/ss/ssconfig.sh"
+      #
+          # # 删除旧注入块（防止重复注入）
+          # sed -i '/# CUSTOM_INJECT_START/,/# CUSTOM_INJECT_END/d' "$TARGET"
+      #
+          # # 重新注入
+          # {
+            # echo ""
+            # echo "# CUSTOM_INJECT_START"
+            # cat cron_task.txt
+            # echo "# CUSTOM_INJECT_END"
+          # } >> "$TARGET"
+      #
+      # # =========================
+      # # 11. commit & push
+      # # =========================
+      - name: Commit & Push
+        if: steps.compare_version.outputs.needs_sync == 'true'
+        run: |
+          git add -A
+
+          if ! git diff --cached --quiet; then
+            git commit -m "sync upstream + auto patch"
+            git push origin HEAD:${{ github.ref_name }} --force-with-lease
+            echo "已提交并推送"
+          else
+            echo "没有变更，无需提交"
+          fi
+
+      # =========================
+      # 12. synchronize version, commit and tag
+      # =========================
+      - name: Bump version and refresh release tag
+        # 只要本次要构建就确定版本号：定时任务同步上游时同样需要（否则会用上游原版本号发布）
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          set -euo pipefail
+
+          # 版本规则：<上游版本>.<本地序号>
+          #   上游 3.6.1 -> 本地 3.6.1.1，本地继续迭代 -> 3.6.1.2
+          #   上游发布 3.6.2 -> 本地 3.6.2.1（序号从 1 重新开始）
+          SYNC="${{ steps.compare_version.outputs.needs_sync }}"
+          LAST_SUBJECT=$(git log -1 --format=%s)
+          CURRENT=$(jq -r '.version' packages/version.json.js)
+
+          if [[ "$LAST_SUBJECT" == "chore: changelog for v"* ]]; then
+            VERSION="$CURRENT"
+            echo "检测到仅补写 Changelog 的自动提交，不重复递增版本：$VERSION"
+          elif [ "$SYNC" = "true" ]; then
+            BASE3=$(printf '%s' "$CURRENT" | sed 's/^v//' | sed 's/[^0-9.].*$//' | awk -F. '{print $1"."$2"."$3}')
+            if ! printf '%s' "$BASE3" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "Invalid upstream version: $CURRENT"
+              exit 1
+            fi
+            VERSION="${BASE3}.1"
+            echo "已同步上游 $CURRENT，本地版本设为 $VERSION"
+          elif ! git diff --quiet HEAD^ HEAD -- packages/version.json.js fancyss/ss/version; then
+            RUNTIME_VERSION=$(tr -d '\r\n' < fancyss/ss/version)
+            if [ "$CURRENT" != "$RUNTIME_VERSION" ]; then
+              echo "Version mismatch: packages=$CURRENT runtime=$RUNTIME_VERSION"
+              exit 1
+            fi
+            VERSION="$CURRENT"
+            echo "本次提交已同步修改两个版本文件，使用版本 $VERSION"
+          else
+            if printf '%s' "$CURRENT" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+              VERSION=$(printf '%s' "$CURRENT" | awk -F. '{print $1"."$2"."$3"."($4+1)}')
+            elif printf '%s' "$CURRENT" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              VERSION="${CURRENT}.1"
+            else
+              echo "Invalid version in packages/version.json.js: $CURRENT"
+              exit 1
+            fi
+            echo "自动递增版本至 $VERSION"
+          fi
+
+          jq --arg version "$VERSION" '.version = $version' packages/version.json.js > /tmp/version.json.js
+          mv /tmp/version.json.js packages/version.json.js
+          printf '%s\n' "$VERSION" > fancyss/ss/version
+
+          # 每个正式版本都必须有对应日志；上游同步步骤已生成的条目不会重复覆盖。
+          python3 - "$VERSION" <<'PY'
+          import datetime
+          import pathlib
+          import re
+          import subprocess
+          import sys
+
+          version = sys.argv[1]
+          path = pathlib.Path("Changelog.txt")
+          content = path.read_text(encoding="utf-8") if path.exists() else "fancyss Changelog\n"
+          heading = re.compile(
+              r"^\s*" + re.escape(version) + r"(?:（[^）]*）|\([^)]*\))?\s*$",
+              re.MULTILINE
+          )
+          if heading.search(content):
+              print(f"Changelog already contains {version}; no duplicate entry")
+              raise SystemExit(0)
+
+          subjects = subprocess.check_output(
+              ["git", "log", "-8", "--pretty=format:%s"], text=True
+          ).splitlines()
+          ignored = (
+              "chore: bump version ",
+              "chore: changelog for v",
+              "chore: cache AnyTLS",
+              "ci: ",
+          )
+          subjects = [s.strip() for s in subjects if s.strip() and not s.startswith(ignored)]
+
+          date = datetime.datetime.now().strftime("%Y%m%d")
+          entries = subjects[:8] or ["本次提交触发版本更新；详细改动可参阅仓库提交记录。"]
+          section = [f"{version}（{date}）"]
+          section.extend(f"   - update\t{s}" for s in entries)
+
+          header, separator, body = content.partition("\n")
+          if not separator:
+              body = ""
+          updated = header + "\n\n" + "\n".join(section)
+          if body.strip():
+              updated += "\n\n" + body.lstrip("\n")
+          path.write_text(updated.rstrip() + "\n", encoding="utf-8")
+          print(f"Generated Changelog entry for {version}")
+          PY
+
+          # 版本号和日志一起提交，避免产生额外的版本递增循环。
+          git add packages/version.json.js fancyss/ss/version Changelog.txt
+          if ! git diff --cached --quiet; then
+            if git diff --cached --quiet -- packages/version.json.js fancyss/ss/version; then
+              COMMIT_MESSAGE="chore: changelog for v$VERSION"
+            else
+              COMMIT_MESSAGE="chore: bump version to $VERSION"
+            fi
+            git commit -m "$COMMIT_MESSAGE"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+          TAG_NAME="v$VERSION"
+          git tag -f "$TAG_NAME" HEAD
+          git push origin "refs/tags/$TAG_NAME" --force
+          echo "已将 $TAG_NAME 更新到 $(git rev-parse --short HEAD)"
+    # 11.5 自动刷新故障转移后节点列表
+      - name: Auto refresh after failover
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          TARGET=$(find . -name "Module_shadowsocks.asp" | head -n1)
+
+          echo "Found: $TARGET"
+
+          python3 <<PY
+          import re
+
+          path = "$TARGET"
+
+          with open(path, "r", encoding="utf-8") as f:
+              data = f.read()
+
+          # 统一替换 heartbeat 函数：兼容上游异步 ACK 实现，保留 ACK 与失败回调。
+          start = data.find("function handle_ss_status_heartbeat(showRefreshPrompt)")
+          if start < 0:
+              raise SystemExit("ERROR: heartbeat function not found")
+
+          next_function = data.find("\\nfunction ", start + 1)
+          if next_function < 0:
+              raise SystemExit("ERROR: cannot locate end of heartbeat function")
+
+          replacement = """function handle_ss_status_heartbeat(showRefreshPrompt) {
+          	if (statusHeartbeatAckPending) return;
+          	statusHeartbeatAckPending = true;
+          	var id = 1 + Math.floor(Math.random() * 99999999);
+          	fssAdminRequest(id, ["run", "ack-heartbeat"], function(reply) {
+          		statusHeartbeatAckPending = false;
+          		if (String(reply.result) !== "1") return;
+          		if (showRefreshPrompt && !window.is_reloading) {
+          			window.is_reloading = true;
+          			setTimeout(function() { refreshpage(); }, 500);
+          		}
+          	}, function() { statusHeartbeatAckPending = false; });
+          }"""
+
+          data = data[:start] + replacement + data[next_function:]
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(data)
+          print("Patch success: async heartbeat ACK preserved; duplicate refresh guarded")
+          PY
+      # =========================
+      # 8.5 restore build dependency caches
+      # =========================
+      # 采用 run_id 唯一键 + 前缀回退：恢复最近一次缓存，并在本次构建后保存新增内容。
+      # NaiveProxy / SmartDNS 按版本目录缓存；脚本仍查询最新版本，但目录已存在时跳过下载。
+      # Xray、ipt2socks 和 rules_ng2 源文件已随仓库版本管理，不重复缓存。
+      - name: Restore Go modules, binaries and UPX cache
+        if: steps.build_decision.outputs.needs_build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.local/bin/upx-*
+            binaries/naive/v*
+            binaries/naive/*.tar.xz
+            binaries/smartdns/v*
+          key: fancyss-build-cache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            fancyss-build-cache-${{ runner.os }}-
+            fancyss-go-${{ runner.os }}-
+
+      # =========================
+      # 12. build
+      # =========================
+      - name: Build packages
+        if: steps.build_decision.outputs.needs_build == 'true'
+        env:
+          # 供 binaries/*/get_*.sh 查询 GitHub Release 元数据，避免未认证限流 403。
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # mod/ 是本地定制层，构建前注入，避免被上游同步覆盖
+          bash mod/apply.sh
+          chmod +x build-custom.sh
+          ./build-custom.sh
+
+      - name: Verify release packages
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          set -euo pipefail
+          expected=(
+            fancyss_hnd_full.tar.gz
+            fancyss_hnd_v8_full.tar.gz
+            fancyss_qca_full.tar.gz
+            fancyss_arm_full.tar.gz
+            fancyss_mtk_full.tar.gz
+            fancyss_ipq32_full.tar.gz
+            fancyss_ipq64_full.tar.gz
+          )
+          for file in "${expected[@]}"; do
+            if [ ! -s "packages/${file}" ]; then
+              echo "ERROR: 构建产物缺失或为空：packages/${file}"
+              exit 1
+            fi
+          done
+          if [ ! -s packages/version.json.js ]; then
+            echo "ERROR: packages/version.json.js 缺失或为空"
+            exit 1
+          fi
+          echo "全部 7 个平台安装包及版本清单均已生成"
+          ls -lh packages/*.tar.gz packages/version.json.js
+
+      # =========================
+      # 13. release info
+      # =========================
+      - name: Generate release info
+        if: steps.build_decision.outputs.needs_build == 'true'
+        id: release_info
+        run: |
+          VERSION=$(jq -r '.version' packages/version.json.js)
+
+          if [ -z "$VERSION" ] || [ "$VERSION" = "null" ]; then
+            echo "version error"
+            exit 1
+          fi
+
+          TAG_NAME="v${VERSION}"
+          BUILD_TIME=$(TZ='Asia/Shanghai' date +"%Y-%m-%d %H:%M:%S")
+
+          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "release_name=FancySS v${VERSION}" >> $GITHUB_OUTPUT
+          echo "body=构建时间：${BUILD_TIME}" >> $GITHUB_OUTPUT
+
+      # =========================
+      # 14. release
+      # =========================
+      - name: Create Release
+        if: steps.build_decision.outputs.needs_build == 'true'
+        uses: softprops/action-gh-release@v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        with:
+          tag_name: ${{ steps.release_info.outputs.tag_name }}
+          name: ${{ steps.release_info.outputs.release_name }}
+          body: ${{ steps.release_info.outputs.body }}
+          files: |
+            packages/*.tar.gz
+            packages/version.json.js
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true
+          generate_release_notes: false

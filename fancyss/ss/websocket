@@ -1,0 +1,65 @@
+#!/bin/sh
+# This listener only serves finite, authenticated views. Firmware HTTP owns writes.
+umask 077
+set -f
+. /koolshare/scripts/ss_admin_policy.sh
+PATH=/koolshare/bin:/koolshare/scripts:/bin:/sbin:/usr/bin:/usr/sbin
+export PATH
+deny() { echo FSS-DENIED; exit 1; }
+
+port=$(nvram get http_lanport)
+origin="http://${SERVER_NAME}"
+[ -z "$port" ] || [ "$port" = 80 ] || origin="$origin:$port"
+[ -n "$SERVER_NAME" ] && [ "$HTTP_ORIGIN" = "$origin" ] || deny
+
+root=/var/run/fancyss-ws
+challenge_dir=
+FSS_WS_CURSOR="/tmp/.fss_ws_cur.$$"
+cleanup() {
+	[ -z "$challenge_dir" ] || rm -rf "$challenge_dir"
+	rm -f "$FSS_WS_CURSOR" 2>/dev/null
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+
+auth_at=0
+last_nonce=
+authorize() {
+	local nonce ack issued now rest
+	read -r now rest </proc/uptime; now=${now%%.*}
+	if [ "$auth_at" -gt 0 ] && [ "$now" -ge "$auth_at" ] && [ "$((now-auth_at))" -lt 60 ] && [ -n "$last_nonce" ]; then
+		printf 'FSS-OK %s\n' "$last_nonce"
+		return 0
+	fi
+	nonce=$(fss_admin_random)
+	fss_admin_token "$nonce" || return 1
+	mkdir -p "$root" && [ ! -L "$root" ] &&
+		[ "$(ls -nd "$root" | awk '{print $1 ":" $3}')" = "drwx------:0" ] || return 1
+	mkdir "$root/$nonce" || return 1
+	challenge_dir="$root/$nonce"
+	read -r issued rest </proc/uptime; issued=${issued%%.*}
+	printf '%s\n' "$issued" >"$challenge_dir/time" &&
+		printf '%s\n' "$*" >"$challenge_dir/view" || return 1
+	printf 'FSS-AUTH %s\n' "$nonce"
+	IFS= read -r -t 20 ack || return 1
+	read -r now rest </proc/uptime; now=${now%%.*}
+	[ "$ack" = "confirm $nonce" ] && [ "$now" -ge "$issued" ] &&
+		[ "$((now-issued))" -lt 20 ] && [ -f "$challenge_dir/approved" ] || return 1
+	cleanup; challenge_dir=
+	last_nonce=$nonce
+	auth_at=$now
+}
+
+. /koolshare/scripts/ss_admin_views.sh
+
+previous_view=; previous_inode=; previous_lines=0
+while IFS= read -r view; do
+	[ "${#view}" -le 64 ] || deny
+	# Word splitting is confined to the fixed verb and its decimal node ID.
+	set -- $view
+	[ "$view" = "$*" ] && fss_admin_view_allowed "$@" || deny
+	authorize "$@" || deny
+	fss_admin_show_view "$@" || deny
+	previous_view=$view
+	printf 'FSS-END %s\n' "$last_nonce"
+done

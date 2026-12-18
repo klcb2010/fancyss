@@ -1,0 +1,3 @@
+65b346da367c819428f3ef0bf0c3a5a2  naive_arm64
+43ced13e16189109897c3f09bb9669cf  naive_armv5
+2bf746d009dc58df895143f7cd8a55ba  naive_armv7
