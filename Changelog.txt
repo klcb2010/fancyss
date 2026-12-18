@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.6.10.12（20261218）
+   - update	mod: use upstream AnyTLS implementation
+   - update	清理更新脚本重复尾部代码
+   - update	修复在线更新脚本引号错误及下载循环残缺
+
 3.6.10.11（20261218）
    - update	清理更新脚本重复尾部代码
    - update	修复在线更新脚本引号错误及下载循环残缺
