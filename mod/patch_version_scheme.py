@@ -58,5 +58,22 @@ if s.count(call) >= 1:
 else:
     print("    WARNING: versionCompare call not found")
 
+old_response = """\t\t\tif (typeof(res["version"]) != "undefined" && res["version"].length > 0) {
+\t\t\t\tif (fss_version_gt(res["version"], db_ss["ss_basic_version_local"])) {
+\t\t\t\t\t$("#updateBtn").html("<i>升级到：" + res.version + "</i>");
+\t\t\t\t}
+\t\t\t}"""
+new_response = """\t\t\tvar releaseVersion = String(res["tag_name"] || "").replace(/^v/, "");
+\t\t\tif (releaseVersion.length > 0 && fss_version_gt(releaseVersion, db_ss["ss_basic_version_local"])) {
+\t\t\t\t$("#updateBtn").html("<i>升级到：" + releaseVersion + "</i>");
+\t\t\t}"""
+if old_response in s:
+    s = s.replace(old_response, new_response, 1)
+    changed += 1
+elif new_response in s:
+    print("    release version response: already patched")
+else:
+    raise SystemExit("ERROR: version_show response anchor changed; refusing unsafe patch")
+
 write(asp, s)
-print("    version compare: patched" if changed == 2 else "    version compare: partially patched")
+print("    version compare: patched" if changed >= 2 else "    version compare: partially patched")
