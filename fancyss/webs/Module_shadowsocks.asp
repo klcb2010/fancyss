@@ -25052,12 +25052,6 @@ function toggleKeyMask(o, show){
 												<div id="ss_version_show">
 													<a style="white-space:nowrap"><i>当前版本：</i></a>
 												</div>
-												<div>
-													<a type="button" class="ss_btn" target="_blank" href="https://github.com/hq450/fancyss/blob/3.0/Changelog.txt">更新日志</a>
-												</div>
-												<div>
-													<a type="button" class="ss_btn" href="javascript:void(0);" onclick="pop_help()">插件帮助</a>
-												</div>
 											</div>
 														</td>
 													</tr>
