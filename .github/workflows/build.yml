@@ -577,6 +577,7 @@ jobs:
             ~/.cache/go-build
             ~/.local/bin/upx-*
             binaries/naive/v*
+            binaries/naive/*.tar.xz
             binaries/smartdns/v*
           key: fancyss-build-cache-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
