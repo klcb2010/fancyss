@@ -40,19 +40,58 @@ update_verify() {
 	update_log "SHA-256 校验通过：$actual"
 }
 
-update_fetch() {
-	local url="$1" dest="$2" curl_bin=/koolshare/bin/curl-fancyss bundle
-	[ -x "$curl_bin" ] || curl_bin=curl
-	set -- -q -4fsSL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 120 --retry 1
-	for bundle in /etc/ssl/certs/ca-certificates.crt /rom/etc/ssl/certs/ca-certificates.crt; do
-		if [ -s "$bundle" ]; then set -- "$@" --cacert "$bundle"; break; fi
-	done
-	if [ "$update_proxy" = 1 ]; then
-		env -i PATH="$PATH" "$curl_bin" "$@" -x socks5h://127.0.0.1:23456 -o "$dest" "$url" && return 0
-		update_log "代理下载失败，改用直连。"
+update_fetch_try() {
+	local url="$1" dest="$2" curl_bin="$3" opts="$4" tmp="${dest}.part.$"
+	rm -f "$tmp"
+	if [ "$opts" = proxy ]; then
+		env -i PATH="$PATH" "$curl_bin" -q -4fsSL --proto '=https' --proto-redir '=https' \
+			--connect-timeout 8 --max-time 120 --retry 1 \
+			-x socks5h://127.0.0.1:23456 -o "$tmp" "$url"
+	else
+		env -i PATH="$PATH" "$curl_bin" -q -4fsSL --proto '=https' --proto-redir '=https' \
+			--connect-timeout 8 --max-time 120 --retry 1 -o "$tmp" "$url"
 	fi
-	env -i PATH="$PATH" "$curl_bin" "$@" -o "$dest" "$url" && return 0
-	update_log "HTTPS 下载失败，请检查网络、系统时间和 CA 证书。"
+	local rc=$?
+	if [ "$rc" = 0 ] && [ -s "$tmp" ]; then
+		mv -f "$tmp" "$dest" && return 0
+		rc=$?
+	fi
+	rm -f "$tmp"
+	return "${rc:-1}"
+}
+
+update_fetch() {
+	local url="$1" dest="$2" curl_bin=/koolshare/bin/curl-fancyss bundle mirror
+	local -a urls
+	[ -x "$curl_bin" ] || curl_bin=curl
+
+	# Release assets may be inaccessible from mainland networks. Keep the
+	# canonical GitHub URL first, then try two HTTPS GitHub proxy mirrors.
+	urls[0]="$url"
+	case "$url" in
+		https://github.com/*/releases/download/*)
+			urls[1]="https://ghproxy.net/$url"
+			urls[2]="https://gh-proxy.com/$url"
+			;;
+	esac
+
+	for mirror in "${urls[@]}"; do
+		[ -n "$mirror" ] || continue
+		update_log "尝试下载线路：$mirror"
+		if [ "$update_proxy" = 1 ]; then
+			if update_fetch_try "$mirror" "$dest" "$curl_bin" proxy; then
+				update_log "下载成功。"
+				return 0
+			fi
+			update_log "代理线路失败，尝试直连当前线路。"
+		fi
+		if update_fetch_try "$mirror" "$dest" "$curl_bin" direct; then
+			update_log "下载成功。"
+			return 0
+		fi
+		update_log "当前线路下载失败，切换下一线路。"
+	done
+	update_log "所有 HTTPS 下载线路均失败，请检查网络、系统时间及 CA 证书。"
 	return 1
 }
 
