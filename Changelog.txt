@@ -1,5 +1,11 @@
 fancyss Changelog
 
+3.6.10.5（20261218）
+   - update	修复 detect_running_status 上游兼容判断
+   - update	管理页版本接口改为正式 Release API
+   - update	版本比较读取正式 Release 标签
+   - update	镜像下载必须验证安装入口
+
 3.6.10.4（20261218）
    - update	修复 detect_running_status 上游兼容判断
    - update	管理页版本接口改为正式 Release API
