@@ -43,3 +43,20 @@ if text.count(old) != 1:
 
 target.write_text(text.replace(old, new), encoding="utf-8", errors="surrogateescape")
 print("    ss-admin.js: patched")
+
+# 管理会话提示逻辑变更后必须同步递增静态资源版本号，避免浏览器继续使用旧缓存。
+asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
+if asp.exists():
+    page = asp.read_text(encoding="utf-8", errors="surrogateescape")
+    old_src = '<script src="/res/ss-admin.js?v=11"></script>'
+    new_src = '<script src="/res/ss-admin.js?v=12"></script>'
+    if old_src in page:
+        if page.count(old_src) != 1:
+            raise SystemExit("ERROR: duplicated ss-admin.js script reference")
+        page = page.replace(old_src, new_src, 1)
+        asp.write_text(page, encoding="utf-8", errors="surrogateescape")
+        print("    ss-admin.js cache version: v12")
+    elif new_src in page:
+        print("    ss-admin.js cache version: already v12")
+    else:
+        raise SystemExit("ERROR: ss-admin.js script reference not found; refusing stale cache")
