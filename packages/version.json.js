@@ -1,6 +1,6 @@
 {
   "name": "fancyss",
-  "version": "3.6.9.1",
+  "version": "3.6.9.2",
   "md5_hnd_full": "e7694003fcb92ace3b27df4caf2bd7e8",
   "sha256_hnd_full": "908ff4bcd7564b3f6788128cd8e2ce9b89c2b2ddcc8abf68ac653e27f2c3d6fd",
   "md5_hnd_lite": "8270eba30187abb742f8b7e00fc9df0f",

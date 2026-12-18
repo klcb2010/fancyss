@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.6.9.2（20261218）
+   - update	Inject process readiness fix through mod layer
+   - update	Add mod patch for process readiness argument bug
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	chore(release): build fancyss 3.6.9 packages
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
+
 3.6.9.1（20261217）
    - update	sync upstream + auto patch
    - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
