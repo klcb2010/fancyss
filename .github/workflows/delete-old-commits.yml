@@ -1,0 +1,50 @@
+name: Delete Old Commits
+
+on:
+  push:
+    branches:
+      - '3.0'
+    paths:
+      - clear.py
+      - .github/workflows/delete-old-commits.yml
+  schedule:
+    - cron: '0 18 * * 5' # 北京时间每周六 02:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: delete-old-commits
+  cancel-in-progress: false
+
+jobs:
+  delete-old-commits:
+    if: github.ref == 'refs/heads/3.0'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v4
+        with:
+          ref: '3.0'
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+
+      - name: Verify cleanup script
+        run: python3 -m py_compile clear.py
+
+      - name: Compress history of all three branches
+        run: python3 clear.py
+
+      - name: Verify remote branch history
+        run: |
+          for branch in '3.0' 'fix/anytls-merlinbox-tproxy' 'security/xray-mptcp-2026'; do
+            git fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"
+            count=$(git rev-list --count "refs/remotes/origin/$branch")
+            echo "$branch: $count commit(s)"
+            test "$count" = "1"
+          done
