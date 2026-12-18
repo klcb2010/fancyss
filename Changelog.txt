@@ -1,25 +1,12 @@
 fancyss Changelog
 
-3.6.10（20261218）
-
-  核心进程、热重载与启动稳定性
-   - fix	升级内置 `proc-tool` 至 `v0.1.4`，严格校验目标 PID、启动时间、非僵尸态、监听端口与稳定驻留，并修复在线升级 Xray 核心未核验端口监听与稳定性导致异常核心漏回滚的问题；同步收紧关闭/重启进程筛选（按可执行文件与插件专属路径精准匹配，不再误停无关脚本或第三方独立实例），修复 Xray 启动超时端口占用诊断及兼容包装函数参数错位。
-   - fix	加固 Xray 原地热重载与辅助进程管理：修复链式节点热切复用动态 TUIC / SSR 前置旁路时被误停的问题；修复热切直连例外表（`ignlist` / `ignlist6`）漏加 IPv6 服务器地址及回滚残留；移除旧出站改为经实时出站列表二次确认后再清理磁盘记录与旁路进程；修复单节点 SS TLS 混淆回退重启时启动脚本被提前删除及混淆参数变更未重启 `obfs-local` 的问题。
-   - fix	修复静态 IP/CIDR 黑白名单包含 IPv6 或非法条目时启动报错 `echo: write error: Broken pipe` 的问题，统一前端保存前格式防呆校验（四主题警告弹窗与精准行号提示）、后端分流及内置 `node-tool`（`v0.1.50`）的 IPv4/IPv6/CIDR 严格校验规则，补齐 IPv6 静态黑白名单同步写入与分流热重载 `black_list6` 原子交换。
-
-  DNS 解析、缓存管理与热路径优化
-   - fix	修复 SmartDNS 与 ChinaDNS-NG 缓存管理（应用/清空/快照/单域名删除）在服务启动失败或无可用缓存文件时仍误报成功的问题：改为先备份原配置与缓存，重启后同步核验 UDP 与 TCP 双协议就绪，任一失败即自动回滚恢复原解析器（同方案 DNS 热重载同步补齐 TCP 就绪校验）。
-   - fix	修复 SmartDNS 方案下 Xray 分流热重载未同步重算派生防继承名单及配置条件引用的问题，现原子暂存更新并与冷启动重建保持一致；同步优化指纹校验（复用基础规则印记跳过 1.5 MB 基础规则重复哈希），进一步压低分流热切与重启开销。
-   - fix	修复 SmartDNS 与 ChinaDNS-NG 机场专属 DNS 上游预检或 IPv4 引导失败时提前覆盖运行态分桶或静默丢弃专属组的问题：改为隔离暂存完成全量校验后再发布，失败时保留原运行中解析器与分桶并置待重试标记，上游恢复后自动重试生效；同步为 ChinaDNS-NG 引导解析增加单次操作级缓存，避免预检与多策略共享上游域名时重复查询。
-   - add	新增机场专属 DNS 多来源同域名冲突检测与界面提示：当同一节点域名同时归属多个不同专属上游或普通直连来源时，启动与 DNS 重载日志输出明确提示，并在「DNS 设置」页顶部展示非阻断提示横幅（冲突消除后自动隐藏，不改变既有解析规则）。
-
-  订阅解析、节点管理与更新打包
-   - fix	升级内置 `sub-tool` 至 `v0.1.48`，统一 URI 与 Clash XHTTP 独立下行（`downloadSettings`）的「强制安全」与「允许不安全」语义，补齐后台预检对 `xray_xhttp_extra` 及 Schema 2 明文自定义 JSON 的准确识别（不再二次 Base64 解码漏检 `allowInsecure`）；同步递增订阅解析缓存版本，升级后首次刷新订阅自动重建缓存应用最新修复，后续恢复零写入缓存命中。
-   - fix	修复编辑既有节点时原有使用模式被误覆盖为「Xray 分流模式（7）」的回归问题（新建节点仍默认模式 7）；同步修复运行时配置异常节点点击「单测」仍被拦截的问题，放行单测复验并在通过后自动清除异常标记（静态废弃配置拦截与批量测速自动跳过逻辑不变）。
-   - fix	完善在线更新与增量安装安全性：收尾分段核验文件更新、软件中心版本登记（支持大 DBus 环境干净写入回退）与原启用状态下的重启恢复结果，消除已更新却误报失败或重启失败漏报的问题；增量安装清理旧文件前逐项核验待写文件长度与 MD5，空间紧张替换旧文件前先在内存盘备份以便失败自动回滚，软链接替换改为原子更名。
-   - update	统一构建打包、可复现校验与旧内核冒烟测试的工具清单（完整覆盖全部 13 个内置 Zig 工具与 `.size_manifest` 核验），恢复并补齐全仓回归测试与 Shell 兼容健壮性；清理 `binaries/` 残留的 262 个历史版本二进制文件（约 62 MiB），统一仅保留最新版并在构建脚本中自动维护。
-
-3.6.9（20261217）
+3.6.9.2（20261218）
+   - update	Inject process readiness fix through mod layer
+   - update	Add mod patch for process readiness argument bug
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	chore(release): build fancyss 3.6.9 packages
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
 
 3.6.9.1（20261217）
    - update	sync upstream + auto patch

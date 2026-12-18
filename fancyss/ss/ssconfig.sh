@@ -1156,125 +1156,18 @@ refresh_node_direct_domain_file() {
 }
 
 refresh_node_direct_dns() {
-	local airport_servers=""
-	local live_dir="" stage_dir="" bak_dir="" chng_resolve_cache=""
-	local FSS_CHINADNS_AIRPORT_RESOLVE_CACHE="${FSS_CHINADNS_AIRPORT_RESOLVE_CACHE:-}"
-	local orig_dir="${FSS_NODE_DIRECT_RUNTIME_DIR:-}"
-	local orig_file="${FSS_NODE_DIRECT_RUNTIME_FILE}"
-	local orig_other="${FSS_NODE_DIRECT_RUNTIME_OTHER_FILE}"
-	local orig_airport="${FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE}"
-	local orig_airport_dns="${FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE}"
-	local retry_file="${FSS_NODE_DIRECT_RETRY_FILE:-/tmp/.fss_node_direct_dns.pending}"
-
-	# Stage candidate domain/policy buckets in an isolated temp dir before precheck so a failed
-	# upstream preflight never mutates live runtime files or masks subsequent retries.
-	case "${ss_basic_enable}:${ss_basic_dns_plan}" in
-	1:1|1:2)
-		fss_require_base_dns || return 1
-		live_dir="$(fss_airport_runtime_dir)"
-		stage_dir="${live_dir}/.fss_nd_stage.$$"
-		bak_dir="${live_dir}/.fss_nd_bak.$$"
-		rm -rf "${stage_dir}" "${bak_dir}"
-		mkdir -p "${stage_dir}" || return 1
-
-		FSS_NODE_DIRECT_RUNTIME_DIR="${stage_dir}"
-		FSS_NODE_DIRECT_RUNTIME_FILE="${stage_dir}/ss_node_domains.txt"
-		FSS_NODE_DIRECT_RUNTIME_OTHER_FILE="${stage_dir}/ss_node_domains_other.txt"
-		FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE="${stage_dir}/ss_node_domains_airport.txt"
-		FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE="${stage_dir}/ss_node_domains_airport_dns.txt"
-		if ! refresh_node_direct_domain_file; then
-			FSS_NODE_DIRECT_RUNTIME_DIR="${orig_dir}"
-			FSS_NODE_DIRECT_RUNTIME_FILE="${orig_file}"
-			FSS_NODE_DIRECT_RUNTIME_OTHER_FILE="${orig_other}"
-			FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE="${orig_airport}"
-			FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE="${orig_airport_dns}"
-			rm -rf "${stage_dir}"
-			: > "${retry_file}" 2>/dev/null || true
-			return 1
-		fi
-		if [ "${ss_basic_dns_plan}" = "2" ] && [ "${AIRPORT_DNS_ACTIVE}" = "1" ]; then
-			fss_require_dns_smartdns || {
-				FSS_NODE_DIRECT_RUNTIME_DIR="${orig_dir}"
-				FSS_NODE_DIRECT_RUNTIME_FILE="${orig_file}"
-				FSS_NODE_DIRECT_RUNTIME_OTHER_FILE="${orig_other}"
-				FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE="${orig_airport}"
-				FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE="${orig_airport_dns}"
-				rm -rf "${stage_dir}"
-				: > "${retry_file}" 2>/dev/null || true
-				return 1
-			}
-			airport_servers=$(smartdns_prepare_airport_servers) || {
-				FSS_NODE_DIRECT_RUNTIME_DIR="${orig_dir}"
-				FSS_NODE_DIRECT_RUNTIME_FILE="${orig_file}"
-				FSS_NODE_DIRECT_RUNTIME_OTHER_FILE="${orig_other}"
-				FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE="${orig_airport}"
-				FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE="${orig_airport_dns}"
-				rm -rf "${stage_dir}"
-				: > "${retry_file}" 2>/dev/null || true
-				return 1
-			}
-		elif [ "${ss_basic_dns_plan}" = "1" ] && [ "${AIRPORT_DNS_ACTIVE}" = "1" ]; then
-			fss_require_dns_chinadns || {
-				FSS_NODE_DIRECT_RUNTIME_DIR="${orig_dir}"
-				FSS_NODE_DIRECT_RUNTIME_FILE="${orig_file}"
-				FSS_NODE_DIRECT_RUNTIME_OTHER_FILE="${orig_other}"
-				FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE="${orig_airport}"
-				FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE="${orig_airport_dns}"
-				rm -rf "${stage_dir}"
-				: > "${retry_file}" 2>/dev/null || true
-				return 1
-			}
-			chng_resolve_cache="${live_dir}/.fss_chng_ap_resolve.$$"
-			: > "${chng_resolve_cache}" 2>/dev/null || chng_resolve_cache=""
-			FSS_CHINADNS_AIRPORT_RESOLVE_CACHE="${chng_resolve_cache}"
-			chinadns_append_airport_groups "/dev/null" "" 1 || {
-				FSS_NODE_DIRECT_RUNTIME_DIR="${orig_dir}"
-				FSS_NODE_DIRECT_RUNTIME_FILE="${orig_file}"
-				FSS_NODE_DIRECT_RUNTIME_OTHER_FILE="${orig_other}"
-				FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE="${orig_airport}"
-				FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE="${orig_airport_dns}"
-				rm -rf "${stage_dir}"
-				[ -n "${chng_resolve_cache}" ] && rm -f "${chng_resolve_cache}"
-				: > "${retry_file}" 2>/dev/null || true
-				return 1
-			}
-		fi
-
-		FSS_NODE_DIRECT_RUNTIME_DIR="${orig_dir}"
-		FSS_NODE_DIRECT_RUNTIME_FILE="${orig_file}"
-		FSS_NODE_DIRECT_RUNTIME_OTHER_FILE="${orig_other}"
-		FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE="${orig_airport}"
-		FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE="${orig_airport_dns}"
-
-		fss_snapshot_node_direct_runtime "${bak_dir}" "${live_dir}" >/dev/null 2>&1 || true
-		if ! fss_publish_node_direct_runtime "${stage_dir}" "${live_dir}" "${stage_dir}"; then
-			fss_publish_node_direct_runtime "${bak_dir}" "${live_dir}" "" >/dev/null 2>&1 || true
-			rm -rf "${stage_dir}" "${bak_dir}"
-			[ -n "${chng_resolve_cache}" ] && rm -f "${chng_resolve_cache}"
-			: > "${retry_file}" 2>/dev/null || true
-			return 1
-		fi
-		rm -rf "${stage_dir}"
+	refresh_node_direct_domain_file || return 1
+	[ "${ss_basic_enable}" = "1" ] || return 0
+	case "${ss_basic_dns_plan}" in
+	1|2)
 		;;
 	*)
-		refresh_node_direct_domain_file || return $?
-		rm -f "${retry_file}" 2>/dev/null || true
 		return 0
 		;;
 	esac
 	stop_dns_process
 	restart_dnsmasq
-	if start_dns_x "${airport_servers}"; then
-		rm -rf "${bak_dir}"
-		[ -n "${chng_resolve_cache}" ] && rm -f "${chng_resolve_cache}"
-		rm -f "${retry_file}" 2>/dev/null || true
-		return 0
-	fi
-	fss_publish_node_direct_runtime "${bak_dir}" "${live_dir}" "" >/dev/null 2>&1 || true
-	rm -rf "${bak_dir}"
-	[ -n "${chng_resolve_cache}" ] && rm -f "${chng_resolve_cache}"
-	: > "${retry_file}" 2>/dev/null || true
-	return 1
+	start_dns_x
 }
 
 refresh_current_node_server_ip_runtime() {
@@ -1372,112 +1265,6 @@ restore_conf() {
 	fi
 }
 
-fss_proc_start_time() {
-	local pid="$1" stat_line="" rest=""
-	[ -r "/proc/${pid}/stat" ] || return 1
-	IFS= read -r stat_line < "/proc/${pid}/stat" 2>/dev/null || return 1
-	rest="${stat_line##*) }"
-	[ "${rest}" != "${stat_line}" ] || return 1
-	# Field 22 of /proc/<pid>/stat is starttime; after ") ", state is field 1 -> starttime is field 20.
-	printf '%s\n' "${rest}" | awk '{print $20}'
-}
-
-fss_proc_comm_matches() {
-	local pid="$1" expected="$2" comm="" exp="" exp15=""
-	[ -r "/proc/${pid}/comm" ] || return 0
-	IFS= read -r comm < "/proc/${pid}/comm" 2>/dev/null || return 0
-	[ -n "${comm}" ] || return 1
-	for exp in ${expected}; do
-		[ "${comm}" = "${exp}" ] && return 0
-		if [ "${#exp}" -gt 15 ]; then
-			exp15="${exp%${exp#???????????????}}"
-			[ "${comm}" = "${exp15}" ] && return 0
-		fi
-	done
-	return 1
-}
-
-fss_stop_managed_pids() {
-	local expected="$1" force9="$2"
-	shift 2
-	local p="" st="" pairs="" pair="" alive="" cur_st=""
-	for p in "$@"; do
-		[ -n "${p}" ] || continue
-		fss_proc_comm_matches "${p}" "${expected}" || continue
-		st="$(fss_proc_start_time "${p}" 2>/dev/null || true)"
-		kill "${p}" >/dev/null 2>&1 || true
-		pairs="${pairs} ${p}:${st}"
-	done
-	if [ "${force9}" = "1" ] && [ -n "${pairs# }" ]; then
-		for pair in ${pairs}; do
-			p="${pair%%:*}"
-			st="${pair#*:}"
-			kill -0 "${p}" 2>/dev/null || continue
-			alive="${alive} ${pair}"
-		done
-		if [ -n "${alive# }" ]; then
-			usleep 50000 2>/dev/null || true
-			for pair in ${alive}; do
-				p="${pair%%:*}"
-				st="${pair#*:}"
-				kill -0 "${p}" 2>/dev/null || continue
-				fss_proc_comm_matches "${p}" "${expected}" || continue
-				if [ -n "${st}" ]; then
-					cur_st="$(fss_proc_start_time "${p}" 2>/dev/null || true)"
-					[ "${cur_st}" = "${st}" ] || continue
-				fi
-				kill -9 "${p}" >/dev/null 2>&1 || true
-			done
-		fi
-	fi
-}
-
-fss_collect_managed_pids() {
-	local ps_snap="${1:-}"
-	[ -n "${ps_snap}" ] || ps_snap=$(ps w 2>/dev/null)
-	printf '%s\n' "${ps_snap}" | awk '
-		BEGIN { cmd_col = 5 }
-		NR == 1 && $1 !~ /^[0-9]+$/ {
-			for (i = 1; i <= NF; i++) {
-				if ($i == "COMMAND" || $i == "CMD") { cmd_col = i; break }
-			}
-			next
-		}
-		{
-			pid = $1
-			if (pid !~ /^[0-9]+$/ || NF < cmd_col) next
-			argv0 = $(cmd_col)
-			if (substr(argv0, 1, 1) == "[") next
-			bin = argv0
-			sub(/^.*\//, "", bin)
-			args = ""
-			for (i = cmd_col + 1; i <= NF; i++) {
-				args = (args == "" ? $i : args " " $i)
-			}
-			cmdline = (args == "" ? argv0 : argv0 " " args)
-		}
-		bin == "v2ray" && (index(cmdline, "/koolshare/ss/") || argv0 == "/koolshare/bin/v2ray") { v2ray = v2ray " " pid; next }
-		bin == "xray" && index(cmdline, "/koolshare/ss/") { xray = xray " " pid; next }
-		bin == "rss-redir" && (index(cmdline, "/koolshare/ss/") || index(cmdline, "/var/run/") || argv0 == "/koolshare/bin/rss-redir") { rssredir = rssredir " " pid; next }
-		bin == "rss-local" && args ~ /(^|[ \t])23456([ \t]|$)/ && (index(cmdline, "/koolshare/ss/") || index(cmdline, "/var/run/ssrlocal.pid")) { ssrlocal = ssrlocal " " pid; next }
-		bin == "rss-local" && index(cmdline, "fss_shunt_sidecars") { ssrshunt = ssrshunt " " pid; next }
-		bin == "ss-tunnel" && (index(cmdline, "/koolshare/ss/") || index(cmdline, "/var/run/") || argv0 == "/koolshare/bin/ss-tunnel") { sstunnel = sstunnel " " pid; next }
-		bin == "chinadns-ng" && (index(cmdline, "/tmp/chinadns_ng") || index(cmdline, "/koolshare/ss/")) { chng = chng " " pid; next }
-		bin == "smartdns" && (index(cmdline, "/tmp/smartdns_fancyss") || index(cmdline, "/tmp/smartdns_airport_sidecar_") || index(cmdline, "/tmp/fss_airport_bootstrap.") || index(cmdline, "/koolshare/ss/")) { sdns = sdns " " pid; next }
-		bin == "haveged" && argv0 == "/koolshare/bin/haveged" { haveged = haveged " " pid; next }
-		bin == "socat" && args ~ /(2055|2056)/ { socat = socat " " pid; next }
-		bin == "ipt2socks" && args ~ /(^|[ \t])3333([ \t]|$)/ && args ~ /(^|[ \t])23456([ \t]|$)/ { ipt2socks = ipt2socks " " pid; next }
-		bin == "naive" && (index(cmdline, "/proc/self/fd/0") || index(cmdline, "/koolshare/ss/")) { naive = naive " " pid; next }
-		bin == "tuic-client" && (index(cmdline, "/koolshare/ss/") || index(cmdline, "fss_shunt_sidecars") || index(cmdline, "fancyss-shunt-hot")) { tuic = tuic " " pid; next }
-		bin == "anytls-zig" && (index(cmdline, "/tmp/anytls_pass") || index(cmdline, "/tmp/anytls_shunt.json") || index(cmdline, "127.0.0.1:23456") || index(cmdline, "fss_shunt_sidecars") || index(cmdline, "fancyss-shunt-hot")) { anytls = anytls " " pid; next }
-		(bin == "obfs-local" || bin == "shunt-obfs") && (index(cmdline, "/var/run/obfs_local.pid") || index(cmdline, "fss_shunt_sidecars") || index(cmdline, "fancyss-shunt-hot")) { obfs = obfs " " pid; next }
-		END {
-			printf "p_v2ray=\"%s\"; p_xray=\"%s\"; p_rssredir=\"%s\"; p_ssrlocal=\"%s\"; p_ssrshunt=\"%s\"; p_sstunnel=\"%s\"; p_chng=\"%s\"; p_sdns=\"%s\"; p_haveged=\"%s\"; p_socat=\"%s\"; p_ipt2socks=\"%s\"; p_naive=\"%s\"; p_tuic=\"%s\"; p_anytls=\"%s\"; p_obfs=\"%s\"\n",
-				v2ray, xray, rssredir, ssrlocal, ssrshunt, sstunnel, chng, sdns, haveged, socat, ipt2socks, naive, tuic, anytls, obfs
-		}
-	'
-}
-
 kill_process() {
 	local v2ray_process=$(pidof v2ray)
 	if [ -n "$v2ray_process" ]; then
@@ -1487,78 +1274,93 @@ kill_process() {
 		kill -9 "$v2ray_process" >/dev/null 2>&1
 	fi
 
-	# Single ps w snapshot filtered by exact executable name and fancyss-owned config/marker.
-	local p_v2ray="" p_xray="" p_rssredir="" p_ssrlocal="" p_ssrshunt="" p_sstunnel=""
-	local p_chng="" p_sdns="" p_haveged="" p_socat="" p_ipt2socks="" p_naive="" p_tuic="" p_anytls="" p_obfs=""
-	eval "$(fss_collect_managed_pids)"
-
-	if [ -n "${p_v2ray# }" ]; then
-		echo_date "关闭V2Ray进程..."
-		fss_stop_managed_pids "v2ray" 1 ${p_v2ray}
-	fi
-	if [ -n "${p_xray# }" ]; then
-		echo_date "关闭xray进程..."
+	local xray_process=$(pidof xray)
+	if [ -n "$xray_process" ]; then
+		echo_date "关闭xray进程"
 		if [ -d "/koolshare/perp/xray" ];then
 			perpctl d xray >/dev/null 2>&1
 			rm -rf /koolshare/perp/xray >/dev/null 2>&1
 		fi
-		fss_stop_managed_pids "xray" 1 ${p_xray}
+		killall xray >/dev/null 2>&1
+		kill -9 "$xray_process" >/dev/null 2>&1
 	fi
-	if [ -n "${p_rssredir# }" ]; then
-		echo_date "关闭ssr-redir进程..."
-		fss_stop_managed_pids "rss-redir" 0 ${p_rssredir}
+
+	local rssredir=$(pidof rss-redir)
+	if [ -n "$rssredir" ]; then
+		echo_date "关闭ssr-redir进程"
+		killall rss-redir >/dev/null 2>&1
 	fi
-	if [ -n "${p_ssrlocal# }" ]; then
-		echo_date "关闭ssr-local进程:23456端口..."
-		fss_stop_managed_pids "rss-local" 0 ${p_ssrlocal}
+
+	local ssrlocal=$(ps | grep -w rss-local | grep -v "grep" | grep -w "23456" | awk '{print $1}')
+	if [ -n "$ssrlocal" ]; then
+		echo_date "关闭ssr-local进程:23456端口"
+		kill $ssrlocal >/dev/null 2>&1
 	fi
-	if [ -n "${p_ssrshunt# }" ]; then
-		echo_date "关闭rss-local分流旁路进程..."
-		fss_stop_managed_pids "rss-local" 0 ${p_ssrshunt}
+
+	local sstunnel=$(pidof ss-tunnel)
+	if [ -n "$sstunnel" ]; then
+		echo_date "关闭进程"
+		killall ss-tunnel >/dev/null 2>&1
 	fi
-	if [ -n "${p_sstunnel# }" ]; then
-		echo_date "关闭进程..."
-		fss_stop_managed_pids "ss-tunnel" 0 ${p_sstunnel}
-	fi
-	if [ -n "${p_chng# }" ]; then
-		echo_date "关闭chinadns-ng进程..."
+
+	local CHNG_PID=$(pidof chinadns-ng)
+	if [ -n "${CHNG_PID}" ];then
+		echo_date "关闭chinadns-ng进程"
 		if [ -d "/koolshare/perp/chinadns-ng" ];then
 			perpctl d chinadns-ng >/dev/null 2>&1
 			rm -rf /koolshare/perp/chinadns-ng >/dev/null 2>&1
 		fi
-		fss_stop_managed_pids "chinadns-ng" 1 ${p_chng}
+		killall chinadns-ng >/dev/null 2>&1
+		kill -9 ${CHNG_PID} >/dev/null 2>&1
 	fi
-	if [ -n "${p_sdns# }" ]; then
-		echo_date "关闭smartdns进程..."
-		fss_stop_managed_pids "smartdns" 0 ${p_sdns}
+
+	local smartdns_process=$(pidof smartdns)
+	if [ -n "$smartdns_process" ]; then
+		echo_date "关闭smartdns进程"
+		killall smartdns >/dev/null 2>&1
 	fi
-	if [ -n "${p_haveged# }" ]; then
-		echo_date "关闭haveged进程..."
-		fss_stop_managed_pids "haveged" 1 ${p_haveged}
+
+	# only close haveged form fancyss, not haveged from system
+	local haveged_pid=$(ps |grep "/koolshare/bin/haveged"|grep -v grep|awk '{print $1}')
+	if [ -n "${haveged_pid}" ]; then
+		echo_date "关闭haveged进程"
+		killall -9 ${haveged_pid} >/dev/null 2>&1
 	fi
-	if [ -n "${p_socat# }" ]; then
-		echo_date "关闭socat进程..."
-		fss_stop_managed_pids "socat" 1 ${p_socat}
+
+	local SOCAT_PID=$(ps | grep -E "socat" | grep -E "2055|2056" | awk '{print $1}')
+	if [ -n "${SOCAT_PID}" ];then
+		echo_date "关闭socat进程"
+		kill -9 ${SOCAT_PID}
 	fi
-	if [ -n "${p_ipt2socks# }" ]; then
-		echo_date "关闭ipt2socks进程..."
-		fss_stop_managed_pids "ipt2socks" 0 ${p_ipt2socks}
+
+	local IPT2SOCKS_PID=$(ps | grep "ipt2socks" | grep -v grep | awk '{print $1}')
+	if [ -n "${IPT2SOCKS_PID}" ];then
+		echo_date "关闭ipt2socks进程"
+		killall ipt2socks
+	fi	
+
+	local NAIVE_PID=$(ps | grep "naive" | grep -v grep | awk '{print $1}')
+	if [ -n "${NAIVE_PID}" ];then
+		echo_date "关闭naive进程"
+		killall naive
 	fi
-	if [ -n "${p_naive# }" ]; then
-		echo_date "关闭naive进程..."
-		fss_stop_managed_pids "naive" 0 ${p_naive}
+
+	local TUIC_PID=$(ps | grep "tuic-client" | grep -v grep | awk '{print $1}')
+	if [ -n "${TUIC_PID}" ];then
+		echo_date "关闭tuic-client进程"
+		killall tuic-client
 	fi
-	if [ -n "${p_tuic# }" ]; then
-		echo_date "关闭tuic-client进程..."
-		fss_stop_managed_pids "tuic-client" 0 ${p_tuic}
+
+	local ANYTLS_PID=$(ps | grep "anytls-zig" | grep -v grep | awk '{print $1}')
+	if [ -n "${ANYTLS_PID}" ];then
+		echo_date "关闭anytls-zig进程"
+		killall anytls-zig anytls-zig.bak 2>/dev/null
 	fi
-	if [ -n "${p_anytls# }" ]; then
-		echo_date "关闭anytls-zig进程..."
-		fss_stop_managed_pids "anytls-zig" 0 ${p_anytls}
-	fi
-	if [ -n "${p_obfs# }" ]; then
-		echo_date "关闭obfs-local进程..."
-		fss_stop_managed_pids "obfs-local shunt-obfs" 0 ${p_obfs}
+
+	local OBFSLOCAL_PID=$(ps | grep "obfs-local" | grep -v grep | awk '{print $1}')
+	if [ -n "${OBFSLOCAL_PID}" ];then
+		echo_date "关闭obfs-local进程"
+		killall obfs-local
 	fi
 	rm -f /koolshare/ss/start-obfs.sh >/dev/null 2>&1
 	
@@ -1783,7 +1585,6 @@ start_dns_x(){
 		fi
 	fi
 	[ -n "${special_dns_hint}" ] && echo_date "${special_dns_hint}"
-	fss_report_airport_dns_domain_conflicts || true
 	if ! proxy_core_supports_udp;then
 		local trust_udp_fallback=""
 		local n=""
@@ -1821,9 +1622,7 @@ start_dns_x(){
 			fi
 		fi
 	
-		fss_require_dns_chinadns || return 1
-		start_chinadns_ng || return $?
-		rm -f "${FSS_NODE_DIRECT_RETRY_FILE:-/tmp/.fss_node_direct_dns.pending}" 2>/dev/null || true
+		start_chinadns_ng
 	elif [ "${dns_plan_runtime}" == "2" ];then
 		# DNS分流模式和iptables分流需要匹配，不然效果不好，这里需要检测用户当前代理模式和当前DNS模式
 		if [ "${runtime_mode}" == "1" ];then
@@ -1843,8 +1642,7 @@ start_dns_x(){
 		fi
 	
 		echo_date "start smartdns"
-		start_smartdns "${ss_basic_smrt}" "$1" || return $?
-		rm -f "${FSS_NODE_DIRECT_RETRY_FILE:-/tmp/.fss_node_direct_dns.pending}" 2>/dev/null || true
+		start_smartdns ${ss_basic_smrt}
 	fi
 }
 
@@ -1910,181 +1708,17 @@ smartdns_append_server_line() {
 	if [ "${use_proxy}" = "1" ];then
 		extras="${extras} -proxy fancy_proxy"
 	fi
-	fss_stop_proc_graceful "${_ds_bin}" 3500 3000
-	if [ -n "${_ds_port}" ] && type fss_named_listener >/dev/null 2>&1; then
-		_ds_i=0
-		while fss_named_listener udp "${_ds_port}" "${_ds_bin}" >/dev/null 2>&1 && [ "${_ds_i}" -lt 20 ]; do
-			usleep 50000 2>/dev/null || sleep 1
-			_ds_i=$((_ds_i + 1))
-		done
-	fi
-}
-
-dns_launch_daemon() {
-	local _dl_bin="$1" _dl_conf="$2"
-	if [ "${_dl_bin}" = "smartdns" ]; then
-		run_bg smartdns -c "${_dl_conf}"
-		# smartdns daemonizes by default; parent exits after forking the worker.
-		FSS_WAIT_PID=""
-	else
-		env -i PATH=${PATH} chinadns-ng -C "${_dl_conf}" </dev/null >/dev/null 2>&1 &
-		FSS_WAIT_PID=$!
-	fi
-}
-
-dns_wait_daemon_ready() {
-	local _dw_bin="$1" _dw_port="$2" _dw_pid="${FSS_WAIT_PID:-}"
-	FSS_WAIT_PID=""
-	set -- wait --bin "${_dw_bin}" --port "${_dw_port}" --proto udp --timeout-ms 7500
-	[ -n "${_dw_pid}" ] && set -- "$@" --pid "${_dw_pid}"
-	/koolshare/bin/proc-tool "$@" >/dev/null 2>&1 || return $?
-	set -- wait --bin "${_dw_bin}" --port "${_dw_port}" --proto tcp --timeout-ms 7500
-	[ -n "${_dw_pid}" ] && set -- "$@" --pid "${_dw_pid}"
-	/koolshare/bin/proc-tool "$@" >/dev/null 2>&1
-}
-
-# Same-plan DNS hot-reload for chinadns-ng (plan=1) or smartdns (plan=2).
-# Stages and validates new configuration before stopping the live daemon;
-# on startup failure, automatically restores the previous config and restarts it.
-# Return codes match apply_planned_scopes: 0=ok, 1=failed+restored, 2=rollback-failed.
-reload_dns_runtime() {
-	set_default "ss_basic_dns_plan" "1"
-	set_default "ss_basic_dns_serverx" "0"
-	local _rdns_plan="${ss_basic_dns_plan}"
-	local _rdns_mode="$(get_runtime_proxy_mode)"
-	local _rdns_bin="chinadns-ng" _rdns_conf="/tmp/chinadns_ng.conf" _rdns_port="7913"
-	local _rdns_next="" _rdns_bak="" _rdns_airport="" _rdns_dm_pids=""
-	if [ "${_rdns_plan}" = "2" ]; then
-		_rdns_bin="smartdns"
-		_rdns_conf="/tmp/smartdns_fancyss.conf"
-	fi
-	[ "${ss_basic_dns_serverx}" = "1" ] && _rdns_port="53"
-	_rdns_next="${_rdns_conf}.hotnext.$$"
-	_rdns_bak="${_rdns_conf}.hotbak.$$"
-
-	local _rdns_nd_bak="" _rdns_live_dir=""
-	fss_wan_refresh
-	fss_require_base_dns || return 1
-	_rdns_live_dir="$(fss_airport_runtime_dir)"
-	_rdns_nd_bak="${_rdns_live_dir}/.fss_rdns_ndbak.$$"
-	fss_snapshot_node_direct_runtime "${_rdns_nd_bak}" "${_rdns_live_dir}" >/dev/null 2>&1 || true
-	fss_airport_dns_override_load >/dev/null 2>&1 || true
-	fss_report_airport_dns_domain_conflicts || true
-	ensure_runtime_base_rules || {
-		fss_publish_node_direct_runtime "${_rdns_nd_bak}" "${_rdns_live_dir}" "" >/dev/null 2>&1 || true
-		rm -rf "${_rdns_nd_bak}"
-		return 1
-	}
-	if [ -z "${INTERNET6:-}" ]; then
-		INTERNET6="$(dbus get ss_basic_internet6_flag 2>/dev/null)"
-		[ -n "${INTERNET6}" ] || check_internet6_pre >/dev/null 2>&1 || true
-	fi
-	sync_dns_ipv6_policy
-
-	# Keep DNS routing mode aligned with active proxy mode (same rule as start_dns_x).
-	if [ "${_rdns_plan}" = "1" ]; then
-		set_default "ss_basic_chng" "3"
-		if [ "${_rdns_mode}" = "1" ] && [ "${ss_basic_chng}" = "2" ]; then
-			echo_date "⚠️警告：当前代理模式GFW黑名单与当前DNS模式：[国外优先]不匹配！"
-			echo_date "🔁自动将当前DNS模式改为：[国内优先]！"
-			ss_basic_chng="1"
-			dbus set ss_basic_chng="1"
-		elif [ "${_rdns_mode}" = "2" -o "${_rdns_mode}" = "3" ] && [ "${ss_basic_chng}" = "1" ]; then
-			echo_date "⚠️警告：当前代理模式与当前DNS模式：[国内优先]不匹配！"
-			echo_date "🔁自动将当前DNS模式改为：[国外优先]！"
-			ss_basic_chng="2"
-			dbus set ss_basic_chng="2"
-		fi
-	elif [ "${_rdns_plan}" = "2" ]; then
-		set_default "ss_basic_smrt" "3"
-		if [ "${_rdns_mode}" = "1" ] && [ "${ss_basic_smrt}" = "2" ]; then
-			echo_date "⚠️警告：当前代理模式GFW黑名单与当前DNS模式：[国外优先]不匹配！"
-			echo_date "🔁自动将当前DNS模式改为：[国内优先]！"
-			ss_basic_smrt="1"
-			dbus set ss_basic_smrt="1"
-		elif [ "${_rdns_mode}" = "2" -o "${_rdns_mode}" = "3" ] && [ "${ss_basic_smrt}" = "1" ]; then
-			echo_date "⚠️警告：当前代理模式与当前DNS模式：[国内优先]不匹配！"
-			echo_date "🔁自动将当前DNS模式改为：[国外优先]！"
-			ss_basic_smrt="2"
-			dbus set ss_basic_smrt="2"
-		fi
-	else
-		fss_publish_node_direct_runtime "${_rdns_nd_bak}" "${_rdns_live_dir}" "" >/dev/null 2>&1 || true
-		rm -rf "${_rdns_nd_bak}"
-		return 1
-	fi
-
-	# Stage new configuration while the existing resolver is still serving.
-	if [ -r "${_rdns_conf}" ]; then
-		cp -f "${_rdns_conf}" "${_rdns_bak}" 2>/dev/null || {
-			fss_publish_node_direct_runtime "${_rdns_nd_bak}" "${_rdns_live_dir}" "" >/dev/null 2>&1 || true
-			rm -rf "${_rdns_nd_bak}"
-			return 1
-		}
-	fi
-	if [ "${_rdns_plan}" = "2" ]; then
-		fss_require_dns_smartdns || {
-			fss_publish_node_direct_runtime "${_rdns_nd_bak}" "${_rdns_live_dir}" "" >/dev/null 2>&1 || true
-			rm -rf "${_rdns_bak}" "${_rdns_nd_bak}"
-			return 1
-		}
-		if [ "${AIRPORT_DNS_ACTIVE}" = "1" ]; then
-			_rdns_airport="$(smartdns_prepare_airport_servers)" || {
-				fss_publish_node_direct_runtime "${_rdns_nd_bak}" "${_rdns_live_dir}" "" >/dev/null 2>&1 || true
-				rm -rf "${_rdns_next}" "${_rdns_bak}" "${_rdns_nd_bak}"
-				: > "${FSS_NODE_DIRECT_RETRY_FILE:-/tmp/.fss_node_direct_dns.pending}" 2>/dev/null || true
-				echo_date "⚠️ 专属 DNS 引导失败，已保留原 smartdns 运行。"
-				return 1
-			}
-		fi
-		smartdns_load_cache_cfg "${ss_basic_smrt}"
-		if ! smartdns_generate_runtime_conf "${_rdns_next}" "${ss_basic_smrt}" "${_rdns_airport}" || [ ! -s "${_rdns_next}" ]; then
-			fss_publish_node_direct_runtime "${_rdns_nd_bak}" "${_rdns_live_dir}" "" >/dev/null 2>&1 || true
-			rm -rf "${_rdns_next}" "${_rdns_bak}" "${_rdns_nd_bak}"
-			: > "${FSS_NODE_DIRECT_RETRY_FILE:-/tmp/.fss_node_direct_dns.pending}" 2>/dev/null || true
-			echo_date "⚠️ 生成 smartdns 配置失败，已保留原 smartdns 运行。"
-			return 1
-		fi
-	else
-		fss_require_dns_chinadns || return 1
-		if ! chinadns_generate_runtime_conf "${_rdns_next}" || [ ! -s "${_rdns_next}" ]; then
-			fss_publish_node_direct_runtime "${_rdns_nd_bak}" "${_rdns_live_dir}" "" >/dev/null 2>&1 || true
-			rm -rf "${_rdns_next}" "${_rdns_bak}" "${_rdns_nd_bak}"
-			: > "${FSS_NODE_DIRECT_RETRY_FILE:-/tmp/.fss_node_direct_dns.pending}" 2>/dev/null || true
-			echo_date "⚠️ 生成 chinadns-ng 配置失败，已保留原 chinadns-ng 运行。"
-			return 1
-		fi
-	fi
-	rm -rf "${_rdns_nd_bak}"
-
-	# Stop old resolver gracefully, swap config, clear stale DNS caches & dynamic gfwlist ipsets.
-	dns_stop_daemon_graceful "${_rdns_bin}" "${_rdns_port}"
-	if ! mv -f "${_rdns_next}" "${_rdns_conf}"; then
-		rm -f "${_rdns_next}"
-		if [ -s "${_rdns_bak}" ]; then
-			mv -f "${_rdns_bak}" "${_rdns_conf}" 2>/dev/null || true
-			dns_launch_daemon "${_rdns_bin}" "${_rdns_conf}"
-			dns_wait_daemon_ready "${_rdns_bin}" "${_rdns_port}" && return 1 || return 2
-		fi
-		return 2
-	fi
-
-	if [ "${_rdns_plan}" = "2" ]; then
-		rm -f /tmp/smartdns_[0-9]*.cache /tmp/smartdns_audit.txt /tmp/smartdns_snapshot.cache /tmp/smartdns_log.txt >/dev/null 2>&1 || true
-	else
-		rm -f /tmp/chinadns_cache.db /tmp/chinadns@cache.db /tmp/chinadns_verdict_cache.db /tmp/chinadns@verdict-cache.db /tmp/chinadns_log.txt >/dev/null 2>&1 || true
-	fi
-	ipset flush gfwlist >/dev/null 2>&1 || true
-	ipset flush gfwlist6 >/dev/null 2>&1 || true
-
-	dns_launch_daemon "${_rdns_bin}" "${_rdns_conf}"
-	if dns_wait_daemon_ready "${_rdns_bin}" "${_rdns_port}"; then
-		rm -f "${_rdns_bak}"
-		if [ "${_rdns_port}" != "53" ]; then
-			_rdns_dm_pids=$(pidof dnsmasq 2>/dev/null || true)
-			[ -z "${_rdns_dm_pids}" ] || kill -HUP ${_rdns_dm_pids} >/dev/null 2>&1 || true
-		fi
-		echo_date "✅ 局部应用：${_rdns_bin} 热重载完成（UDP:${_rdns_port}，代理主进程未重启）。"
+	case "${proto}" in
+	udp)
+		line="server $(smartdns_format_addr "${addr}" "${port}")"
+		;;
+	tcp)
+		line="server-tcp $(smartdns_format_addr "${addr}" "${port}")"
+		;;
+	dot)
+		line="server-tls ${host}"
+		;;
+	*)
 		return 0
 		;;
 	esac
@@ -3596,49 +3230,47 @@ add_white_black() {
 		gzip -d -c /koolshare/ss/rules/chnlist.gz >/tmp/chnlist.txt
 		gzip -d -c /koolshare/ss/rules/gfwlist.gz >/tmp/gfwlist.txt
 	fi
-	local has_ipset6="0" restore_file="/tmp/fss_ipset_static.$$"
-	if [ "${FSS_HAS_IPSET6:-}" = "1" ]; then
-		has_ipset6="1"
-	elif ipset list -t ignlist6 >/dev/null 2>&1; then
-		has_ipset6="1"
+	#cp -rf /koolshare/ss/rules/chnlist.txt /tmp/chnlist.txt
+	#cp -rf /koolshare/ss/rules/gfwlist.txt /tmp/gfwlist.txt
+	
+	# {router} foreign dns ip go proxy inside router
+	ipset -! add router 8.8.8.8 >/dev/null 2>&1
+	ipset -! add router 8.8.4.4 >/dev/null 2>&1
+	ipset -! add router 1.1.1.1 >/dev/null 2>&1
+	ipset -! add router 9.9.9.9 >/dev/null 2>&1
+	ipset -! add router 9.9.9.10 >/dev/null 2>&1
+	ipset -! add router 9.9.9.11 >/dev/null 2>&1
+	ipset -! add router 149.112.112.112 >/dev/null 2>&1
+	ipset -! add router 149.112.112.11 >/dev/null 2>&1
+	ipset -! add router 149.112.112.10 >/dev/null 2>&1
+
+	# {ignlist},ip: reserve ip
+	local ip_lan="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 192.18.0.0/15 224.0.0.0/4 240.0.0.0/4 223.5.5.5 223.6.6.6 114.114.114.114 114.114.115.115 1.2.4.8 210.2.4.8 117.50.11.11 117.50.22.22 180.76.76.76 119.29.29.29"
+	echo_date "应用ignlist"
+	for ip in ${ip_lan}
+	do
+		ipset -! add ignlist $ip >/dev/null 2>&1
+	done
+
+	ipset -! add ignlist6 ::1/128 >/dev/null 2>&1
+	ipset -! add ignlist6 fe80::/10 >/dev/null 2>&1
+	
+	# {black_list}, telegram ip
+	if [ "${ss_basic_mode}" != "6" ]; then
+		ip_tg="149.154.0.0/16 91.108.4.0/22 91.108.56.0/24 109.239.140.0/24 67.198.55.0/24"
+		for ip in ${ip_tg}; do
+			ipset -! add black_list $ip >/dev/null 2>&1
+		done
 	fi
 
-	echo_date "应用ignlist与静态IP/CIDR黑白名单"
-	{
-		for ip in 8.8.8.8 8.8.4.4 1.1.1.1 9.9.9.9 9.9.9.10 9.9.9.11 149.112.112.112 149.112.112.11 149.112.112.10; do
-			printf 'add router %s\n' "${ip}"
+	# {black_list}, black ip
+	if [ -n "${ss_wan_black_ip}" ]; then
+		ss_wan_black_ip=$(echo ${ss_wan_black_ip} | base64_decode | sed '/\#/d')
+		echo_date "应用IP/CIDR黑名单"
+		for ip in ${ss_wan_black_ip}; do
+			ipset -! add black_list ${ip} >/dev/null 2>&1
 		done
-		for ip in ${ip_lan}; do
-			printf 'add ignlist %s\n' "${ip}"
-		done
-		if [ "${has_ipset6}" = "1" ]; then
-			printf 'add ignlist6 ::1/128\n'
-			printf 'add ignlist6 fe80::/10\n'
-		fi
-		if [ "${ss_basic_mode}" != "6" ]; then
-			for ip in 149.154.0.0/16 91.108.4.0/22 91.108.56.0/24 109.239.140.0/24 67.198.55.0/24; do
-				printf 'add black_list %s\n' "${ip}"
-			done
-		fi
-		if [ -n "${ss_wan_black_ip}" ]; then
-			printf '%s' "${ss_wan_black_ip}" | base64_decode | fss_emit_ipset_add_lines black_list black_list6 "${has_ipset6}"
-		fi
-		if [ -n "${ss_wan_white_ip}" ] || [ -n "${node_white_ips}" ]; then
-			{
-				[ -n "${ss_wan_white_ip}" ] && printf '%s\n' "${ss_wan_white_ip}" | base64_decode
-				[ -n "${node_white_ips}" ] && printf '\n%s\n' "${node_white_ips}"
-			} | fss_emit_ipset_add_lines white_list white_list6 "${has_ipset6}"
-		fi
-		printf 'COMMIT\n'
-	} > "${restore_file}"
-	if ! ipset -! -R < "${restore_file}" >/dev/null 2>&1; then
-		# Fallback if any unexpected entry rejected batch restore
-		local _cmd="" _set="" _entry="" _rest=""
-		while read -r _cmd _set _entry _rest; do
-			[ "${_cmd}" = "add" ] && [ -n "${_set}" ] && [ -n "${_entry}" ] && ipset -! add "${_set}" "${_entry}" >/dev/null 2>&1
-		done < "${restore_file}"
 	fi
-	rm -f "${restore_file}" >/dev/null 2>&1
 
 	# {black_list}, black domain
 	local shunt_proxy_file=""
@@ -3915,33 +3547,9 @@ write_ss_obfs_start_script() {
 		_obfs='${_obfs}'
 		_host='${_host}'
 		_obfs_arg='${_obfs_arg}'
-		_match_running() {
-			local _line=""
-			_line="\$(ps w 2>/dev/null | awk -v s="\${_server}" -v p="\${_port}" -v lp="\${_local_port}" -v ob="\${_obfs}" -v h="\${_host}" '
-				{
-					if (\$5 != "obfs-local" && \$5 !~ /\/obfs-local\$/) next
-					cmd = ""
-					for (i = 5; i <= NF; i++) cmd = (cmd == "" ? \$i : cmd " " \$i)
-					pad = " " cmd " "
-					if (!index(pad, " -s " s " ")) next
-					if (!index(pad, " -p " p " ")) next
-					if (!index(pad, " -l " lp " ")) next
-					if (!index(pad, " --obfs " ob " ")) next
-					if (h != "") {
-						if (!index(pad, " --obfs-host " h " ")) next
-					} else {
-						if (index(pad, " --obfs-host ")) next
-					}
-					print \$1; exit
-				}
-			')"
-			[ -n "\${_line}" ]
-		}
-		if fss_named_listener tcp "\${_local_port}" obfs-local >/dev/null && _match_running; then
+		if ps w | grep "obfs-local" | grep -w "\${_server}" | grep -w "\${_port}" | grep -w "\${_local_port}" | grep -v grep >/dev/null 2>&1; then
 			exit 0
 		fi
-		command -v obfs-local >/dev/null 2>&1 || exit 1
-		rm -f /var/run/obfs_local.pid >/dev/null 2>&1
 		if [ -n "\${_host}" ]; then
 			obfs-local -s "\${_server}" -p "\${_port}" -l "\${_local_port}" --obfs "\${_obfs}" --obfs-host "\${_host}" \${_obfs_arg} -f /var/run/obfs_local.pid >/dev/null 2>&1 &
 		else
@@ -3949,8 +3557,8 @@ write_ss_obfs_start_script() {
 		fi
 		_i=20
 		while [ \${_i} -gt 0 ]; do
-			fss_named_listener tcp "\${_local_port}" obfs-local >/dev/null && exit 0
-			usleep 100000 2>/dev/null || sleep 0.1 2>/dev/null || sleep 1
+			netstat -nl 2>/dev/null | awk '{print \$4}' | grep -E "[:\\\\.]\${_local_port}\$" >/dev/null 2>&1 && exit 0
+			usleep 100000
 			_i=\$((\${_i} - 1))
 		done
 		exit 1
@@ -3958,67 +3566,13 @@ write_ss_obfs_start_script() {
 	chmod 755 "${_script}"
 }
 
-stop_ss_obfs_helper() {
-	local _pid="" _p_obfs="" _p_i=0
-	if [ -s /var/run/obfs_local.pid ]; then
-		IFS= read -r _pid </var/run/obfs_local.pid 2>/dev/null || true
-		[ -n "${_pid}" ] && fss_stop_managed_pids "obfs-local shunt-obfs" 1 "${_pid}"
-		rm -f /var/run/obfs_local.pid >/dev/null 2>&1
-	fi
-	if [ -n "${FSS_SINGLE_OBFS_PORT:-}" ] && type fss_named_listener >/dev/null 2>&1; then
-		while fss_named_listener tcp "${FSS_SINGLE_OBFS_PORT}" obfs-local >/dev/null 2>&1 && [ "${_p_i}" -lt 20 ]; do
-			usleep 50000 2>/dev/null || sleep 0.05 2>/dev/null || sleep 1
-			_p_i=$((_p_i + 1))
-		done
-	fi
-}
-
-publish_ss_obfs_helper() {
-	local _dst="/koolshare/ss/start-obfs.sh"
-	if [ "${FSS_SINGLE_OBFS_NEED_START:-0}" != "1" ]; then
-		rm -f "${_dst}" "${FSS_SINGLE_OBFS_STAGE:-}" >/dev/null 2>&1
-		FSS_SINGLE_OBFS_STAGE=""
-		return 0
-	fi
-	if [ -z "${FSS_SINGLE_OBFS_STAGE:-}" ] || [ ! -s "${FSS_SINGLE_OBFS_STAGE}" ]; then
-		echo_date "❌错误：SS TLS 混淆辅助启动脚本缺失，无法启动代理！"
-		close_in_five flag
-		return 1
-	fi
-	if ! mv -f "${FSS_SINGLE_OBFS_STAGE}" "${_dst}" || ! chmod 755 "${_dst}"; then
-		rm -f "${FSS_SINGLE_OBFS_STAGE}" >/dev/null 2>&1
-		FSS_SINGLE_OBFS_STAGE=""
-		echo_date "❌错误：发布 SS TLS 混淆辅助启动脚本失败！"
-		close_in_five flag
-		return 1
-	fi
-	FSS_SINGLE_OBFS_STAGE=""
-	return 0
-}
-
 start_ss_obfs_helper() {
-	local _required="${1:-1}"
 	local _script="/koolshare/ss/start-obfs.sh"
 
-	if [ ! -x "${_script}" ]; then
-		if [ "${_required}" = "1" ]; then
-			echo_date "❌错误：缺少必需的 simple-obfs 辅助启动脚本（${_script}）！"
-			close_in_five flag
-			return 1
-		fi
-		return 0
-	fi
-	echo_date "开启simple-obfs混淆辅助进程..."
-	if ! sh "${_script}"; then
-		echo_date "❌错误：simple-obfs 混淆辅助进程启动失败！"
-		close_in_five flag
-		return 1
-	fi
-	if [ -n "${FSS_SINGLE_OBFS_PORT:-}" ]; then
-		fss_wait_service --bin obfs-local --port "${FSS_SINGLE_OBFS_PORT}" --proto tcp --pidfile /var/run/obfs_local.pid --verbose || return 1
-	else
-		fss_wait_service --bin obfs-local --pidfile /var/run/obfs_local.pid --verbose || return 1
-	fi
+	[ -x "${_script}" ] || return 0
+	echo_date "开启simple-obfs混淆辅助进程"
+	sh "${_script}"
+	detect_running_status obfs-local /var/run/obfs_local.pid
 }
 
 get_value_null(){
@@ -4520,10 +4074,66 @@ creat_vmess_json() {
 }
 
 creat_xray_ss_json() {
-	echo_date "创建$(__get_type_abbr_name)节点配置文件到${SS_CONFIG_FILE}"
-	FSS_SINGLE_OBFS_NEED_START="0"
-	FSS_SINGLE_OBFS_STAGE=""
-	FSS_SINGLE_OBFS_PORT=""
+	if [ -z "${WEB_ACTION}" ]; then
+		# 非web提交
+		if [ -n "${WAN_ACTION}" ]; then
+			echo_date "检测到网络拨号/开机触发启动，不创建$(__get_type_abbr_name)配置文件，使用上次的配置文件！"
+			start_ss_obfs_helper
+			return 0
+		fi
+	else
+		echo_date "创建$(__get_type_abbr_name)节点配置文件到${VLESS_CONFIG_FILE}"
+	fi
+	rm -f /koolshare/ss/start-obfs.sh >/dev/null 2>&1
+
+	# log area
+	cat >"${SS_CONFIG_TEMP}" <<-EOF
+		{
+		"log": {
+			"access": "none",
+			"error": "none",
+			"loglevel": "none"
+		},
+	EOF
+	
+	# inbounds area (23456 for socks5)
+	cat >>"${SS_CONFIG_TEMP}" <<-EOF
+		"inbounds": [
+	EOF
+
+	# when user use udp trust dns in chinadns-ng
+	gen_xray_dns_inbound ${SS_CONFIG_TEMP}
+	
+	cat >>"${SS_CONFIG_TEMP}" <<-EOF
+			{
+				"port": 23456,
+				"listen": "127.0.0.1",
+				"protocol": "socks",
+				"settings": {
+					"auth": "noauth",
+					"udp": true,
+					"ip": "127.0.0.1"
+				}
+			},
+			{
+				"listen": "0.0.0.0",
+				"port": 3333,
+				"protocol": "dokodemo-door",
+				"settings": {
+					"network": "tcp,udp",
+					"followRedirect": true
+				}
+			}
+		],
+	EOF
+	# outbounds area
+	local _xray_ss_server="${ss_basic_server}"
+	local _xray_ss_port="${ss_basic_port}"
+	local _xray_ss_uot="false"
+	local _xray_ss_network="raw"
+	local _xray_ss_tcp_settings=""
+	local _xray_ss_tcp_settings_line=""
+
 	if [ "${ss_basic_ss_obfs}" = "http" ]; then
 		echo_date "检测到SS http obfs，使用Xray原生HTTP伪装运行。"
 		_xray_ss_network="tcp"
@@ -4531,31 +4141,19 @@ creat_xray_ss_json() {
 		_xray_ss_tcp_settings="$(get_xray_ss_http_obfs_tcp_settings "${ss_basic_ss_obfs_host}")"
 		_xray_ss_tcp_settings_line=',"tcpSettings": '"${_xray_ss_tcp_settings}"
 	elif [ "${ss_basic_ss_obfs}" = "tls" ]; then
-		echo_date "检测到SS tls obfs，生成辅助启动脚本候选。"
-		local obfs_port=""
-		if [ "${shunt_hot_restart:-0}" = "1" ] && [ -s "${shunt_prev_xray_json:-}" ] && wan_ss_obfs_ready >/dev/null 2>&1; then
-			obfs_port="$(jq -r 'first(.outbounds[]? | select((.tag=="proxy" or (.tag | test("^proxy[0-9]+$"))) and .protocol=="shadowsocks") | .settings.servers[0] | select(.address=="127.0.0.1") | .port) // empty' "${shunt_prev_xray_json}" 2>/dev/null || true)"
+		echo_date "检测到SS tls obfs，生成/koolshare/ss/start-obfs.sh辅助启动脚本。"
+		if [ "${ss_basic_tfo}" == "1" -a "${LINUX_VER}" != "26" ]; then
+			local OBFS_ARG="--fast-open"
+			echo 3 >/proc/sys/net/ipv4/tcp_fastopen
+		else
+			local OBFS_ARG=""
 		fi
-		case "${obfs_port}" in ''|*[!0-9]*) obfs_port="$(get_rand_port)" ;; esac
-		FSS_SINGLE_OBFS_STAGE="/tmp/fss_start_obfs.$$.sh"
-		FSS_SINGLE_OBFS_PORT="${obfs_port}"
-		write_ss_obfs_start_script "${FSS_SINGLE_OBFS_STAGE}" "${ss_basic_server}" "${ss_basic_port}" "${obfs_port}" "${ss_basic_ss_obfs}" "${ss_basic_ss_obfs_host}" "" || {
-			rm -f "${FSS_SINGLE_OBFS_STAGE}" >/dev/null 2>&1
-			FSS_SINGLE_OBFS_STAGE=""
-			echo_date "❌错误：生成 SS TLS 混淆辅助启动脚本失败！"
-			close_in_five flag
-			return 1
-		}
-		FSS_SINGLE_OBFS_NEED_START="1"
-		fss_build_single_xray_config "${ssconf_basic_node}" "${SS_CONFIG_FILE}" --obfs-port "${obfs_port}" || {
-			rm -f "${FSS_SINGLE_OBFS_STAGE}" >/dev/null 2>&1
-			FSS_SINGLE_OBFS_STAGE=""
-			FSS_SINGLE_OBFS_NEED_START="0"
-			return 1
-		}
-	else
-		rm -f /koolshare/ss/start-obfs.sh >/dev/null 2>&1
-		fss_build_single_xray_config "${ssconf_basic_node}" "${SS_CONFIG_FILE}" || return 1
+		local obfs_port=$(get_rand_port)
+		write_ss_obfs_start_script "/koolshare/ss/start-obfs.sh" "${ss_basic_server}" "${ss_basic_port}" "${obfs_port}" "${ss_basic_ss_obfs}" "${ss_basic_ss_obfs_host}" "${OBFS_ARG}"
+		start_ss_obfs_helper
+		_xray_ss_server="127.0.0.1"
+		_xray_ss_port="${obfs_port}"
+		_xray_ss_uot="true"
 	fi
 
 	if [ "${ss_basic_ss_obfs}" = "http" -o "${ss_basic_ss_obfs}" = "tls" ]; then
@@ -5131,130 +4729,7 @@ start_xray() {
 	if [ -n "${xray_asset_dir}" ]; then
 		run_bg env "xray.location.asset=${xray_asset_dir}" /koolshare/bin/xray run -c /koolshare/ss/xray.json
 	else
-		env -i PATH="${PATH}" /koolshare/bin/xray run -c "${conf}" </dev/null >"${FSS_XRAY_START_LOG}" 2>&1 8>&- 9>&- &
-	fi
-	FSS_XRAY_LAUNCH_PID=$!
-	FSS_XRAY_LAUNCH_CONF="${conf}"
-}
-
-wait_xray_ready() {
-	local conf="${1:-${FSS_XRAY_LAUNCH_CONF:-/koolshare/ss/xray.json}}"
-	local rc=0 raw_out="" err_lines="" cpid="" cname=""
-	fss_wait_service --bin xray --port 23456 --proto tcp --pid "${FSS_XRAY_LAUNCH_PID}" --soft
-	rc=$?
-	if [ "${rc}" = "0" ]; then
-		rm -f "${FSS_XRAY_START_LOG}" >/dev/null 2>&1
-		return 0
-	fi
-	if [ "${rc}" = "2" ]; then
-		wait "${FSS_XRAY_LAUNCH_PID}" >/dev/null 2>&1 || true
-	fi
-	raw_out="$(cat "${FSS_XRAY_START_LOG}" 2>/dev/null || true)"
-	# Auto-strip unsupported fingerprint for older Xray cores and retry once.
-	if printf '%s\n' "${raw_out}" | grep -Fq "does not support fingerprint"; then
-		echo_date "检测到当前Xray-core版本不支持fingerprint，自动移除后重试启动..."
-		run jq 'del(.. | .fingerprint?)' "${conf}" | run sponge "${conf}"
-		start_xray_launch "${conf}" "重新开启Xray主进程..." 1
-		fss_wait_service --bin xray --port 23456 --proto tcp --pid "${FSS_XRAY_LAUNCH_PID}" --soft
-		rc=$?
-		if [ "${rc}" = "0" ]; then
-			rm -f "${FSS_XRAY_START_LOG}" >/dev/null 2>&1
-			return 0
-		fi
-		[ "${rc}" = "2" ] && wait "${FSS_XRAY_LAUNCH_PID}" >/dev/null 2>&1 || true
-		raw_out="$(cat "${FSS_XRAY_START_LOG}" 2>/dev/null || true)"
-	fi
-	if [ "${rc}" = "2" ]; then
-		echo_date "❌ Xray 进程启动失败（配置错误或异常退出）！"
-	else
-		echo_date "❌ Xray 未能在规定时间内监听端口 23456，请检查配置及端口占用！"
-		if [ -x /koolshare/bin/proc-tool ]; then
-			local _owners="" _oport="" _opid="" _ocomm="" _summary=""
-			_owners="$(/koolshare/bin/proc-tool owners --proto tcp --ports 23456 2>/dev/null || true)"
-			if [ -n "${_owners}" ]; then
-				_summary="$(printf '%s\n' "${_owners}" | while read -r _oport _opid; do
-					[ -n "${_opid}" ] || continue
-					_ocomm=""
-					[ -r "/proc/${_opid}/comm" ] && IFS= read -r _ocomm < "/proc/${_opid}/comm" 2>/dev/null || true
-					if [ -n "${_ocomm}" ]; then
-						printf '%s(pid %s) ' "${_ocomm}" "${_opid}"
-					else
-						printf 'pid %s ' "${_opid}"
-					fi
-				done)"
-				[ -n "${_summary}" ] && echo_date "端口 23456 占用信息：${_summary% }"
-			fi
-		fi
-		[ -n "${FSS_XRAY_LAUNCH_PID}" ] && kill "${FSS_XRAY_LAUNCH_PID}" >/dev/null 2>&1 || true
-	fi
-	err_lines="$(printf '%s\n' "${raw_out}" | grep -Ev '^(Xray [0-9]|A unified platform for anti-censorship\.|[0-9]{4}/[0-9]{2}/[0-9]{2} .* \[Info\] infra/conf/serial: Reading config:|$)' | tail -n 8)"
-	if [ -n "${err_lines}" ]; then
-		printf '%s\n' "${err_lines}" | while IFS= read -r _eline; do
-			[ -n "${_eline}" ] && echo_date "Xray 报错：${_eline}"
-		done
-	fi
-	log_xray_conf_test_failure "${raw_out}"
-	rm -f "${FSS_XRAY_START_LOG}" "${conf}" /tmp/.fss_shunt_xray.stamp >/dev/null 2>&1
-	close_in_five flag
-	return 1
-}
-
-start_xray() {
-	start_xray_launch "/koolshare/ss/xray.json" "开启Xray主进程..."
-	wait_xray_ready "/koolshare/ss/xray.json"
-}
-
-FSS_SINGLE_CHAIN_RELAY_ID=""
-
-start_single_chain_relay_sidecar() {
-	local chain_dir="/tmp/fss_chain_single"
-	local relay_id="${FSS_SINGLE_CHAIN_RELAY_ID:-}"
-	local relay_type="" relay_port=""
-	[ -n "${relay_id}" ] || return 0
-	[ -f "${chain_dir}/meta/${relay_id}.meta" ] && grep -qx 'has_start=1' "${chain_dir}/meta/${relay_id}.meta" || return 0
-	relay_type="$(sed -n 's/^node_type=//p' "${chain_dir}/meta/${relay_id}.meta" | sed -n '1p')"
-	relay_port="$(sed -n 's/^start_port=//p' "${chain_dir}/meta/${relay_id}.meta" | sed -n '1p')"
-	if [ "${relay_type}" = "9" ] && [ -s "${chain_dir}/nodes/${relay_id}_anytls_endpoint.json" ]; then
-		fss_require_shunt_lib >/dev/null 2>&1 || true
-		run jq -s '{endpoints: .}' "${chain_dir}/nodes/${relay_id}_anytls_endpoint.json" > /tmp/anytls_shunt.json
-		fss_shunt_start_anytls_sidecar || echo_date "⚠️链式前置 anytls-zig 旁路启动失败（端口 ${relay_port}）。"
-	elif [ "${relay_type}" = "7" ] && [ -s "${chain_dir}/nodes/${relay_id}_tuic.json" ]; then
-		fss_require_shunt_lib >/dev/null 2>&1 || true
-		echo_date "开启链式前置 tuic-client 进程（端口 ${relay_port}）..."
-		fss_shunt_start_one_sidecar tuic "${relay_id}" "${relay_port}" "${chain_dir}/nodes/${relay_id}_tuic.json" || echo_date "⚠️链式前置 TUIC 旁路启动失败。"
-	elif [ "${relay_type}" = "1" ] && [ -s "${chain_dir}/nodes/${relay_id}_ssr.json" ]; then
-		fss_require_shunt_lib >/dev/null 2>&1 || true
-		echo_date "开启链式前置 rss-local 进程（端口 ${relay_port}）..."
-		fss_shunt_start_one_sidecar ssr "${relay_id}" "${relay_port}" "${chain_dir}/nodes/${relay_id}_ssr.json" || echo_date "⚠️链式前置 SSR 旁路启动失败。"
-	elif [ -x "${chain_dir}/nodes/${relay_id}_start.sh" ]; then
-		WT_RUNTIME_ROOT="${chain_dir}" sh "${chain_dir}/nodes/${relay_id}_start.sh" >/dev/null 2>&1 || echo_date "⚠️链式前置辅助进程启动失败。"
-	fi
-}
-
-creat_chain_json() {
-	local chain_id="${ssconf_basic_node}"
-	local chain_dir="/tmp/fss_chain_single"
-	local chain_config="/koolshare/ss/xray.json"
-	local relay_id="" landing_id=""
-
-	FSS_SINGLE_CHAIN_RELAY_ID=""
-	echo_date "创建xray链式代理配置文件到${chain_config}"
-	if ! fss_chain_resolve_pair "${chain_id}" 2>/dev/null; then
-		echo_date "❌错误：链式节点(${chain_id})引用的前置或落地节点不存在！"
-		close_in_five flag
-	fi
-	relay_id="${FSS_CHAIN_RESOLVED_RELAY_ID}"
-	landing_id="${FSS_CHAIN_RESOLVED_LANDING_ID}"
-	if ! fss_chain_validate_pair "${relay_id}" "${landing_id}" 1; then
-		echo_date "❌错误：链式节点校验失败：${FSS_CHAIN_VALIDATE_ERROR}"
-		close_in_five flag
-	fi
-	fss_build_single_xray_config "${chain_id}" "${chain_config}" --chain-dir "${chain_dir}" || return 1
-	FSS_SINGLE_CHAIN_RELAY_ID="${relay_id}"
-	if [ "${shunt_hot_restart:-0}" = "1" ] && [ -n "${shunt_prev_xray_json:-}" ] &&
-		shunt_configs_equivalent "${shunt_prev_xray_json}" "${chain_config}"; then
-		echo_date "[hot-reload] 新生成的xray链式配置与当前运行配置一致，跳过重复启动。"
-		return 0
+		run_bg /koolshare/bin/xray run -c /koolshare/ss/xray.json
 	fi
 	detect_running_status3 xray 23456 0 force
 }
@@ -6595,23 +6070,23 @@ flush_iptables() {
 }
 
 stop_dns_process() {
-	local p_v2ray="" p_xray="" p_rssredir="" p_ssrlocal="" p_ssrshunt="" p_sstunnel=""
-	local p_chng="" p_sdns="" p_haveged="" p_socat="" p_ipt2socks="" p_naive="" p_tuic="" p_anytls="" p_obfs=""
-	eval "$(fss_collect_managed_pids)"
-
-	if [ -n "${p_chng# }" ];then
-		echo_date "关闭chinadns-ng进程..."
+	local CHNG_PID=$(pidof chinadns-ng)
+	if [ -n "${CHNG_PID}" ];then
+		echo_date "关闭chinadns-ng进程"
 		if [ -d "/koolshare/perp/chinadns-ng" ];then
 			perpctl d chinadns-ng >/dev/null 2>&1
 			rm -rf /koolshare/perp/chinadns-ng >/dev/null 2>&1
 		fi
-		fss_stop_managed_pids "chinadns-ng" 1 ${p_chng}
+		killall chinadns-ng >/dev/null 2>&1
+		kill -9 ${CHNG_PID} >/dev/null 2>&1
 	fi
 
-	if [ -n "${p_sdns# }" ]; then
-		echo_date "关闭smartdns进程..."
-		fss_stop_managed_pids "smartdns" 0 ${p_sdns}
+	local smartdns_process=$(pidof smartdns)
+	if [ -n "$smartdns_process" ]; then
+		echo_date "关闭smartdns进程"
+		killall smartdns >/dev/null 2>&1
 	fi
+
 }
 
 flush_ip6tables() {
@@ -7876,51 +7351,15 @@ apply_ss() {
 			start_xray
 		fi
 	else
-		case "${ss_basic_type}" in
-		0|3|4|5|8|10)
-			if [ "${shunt_hot_restart}" = "1" ] && shunt_configs_equivalent "${shunt_prev_xray_json}" "/koolshare/ss/xray.json"; then
-				echo_date "[hot-reload] 检测到 xray 配置未变化，保留当前 xray 进程。"
-				[ "${ss_basic_type}" = "10" ] && start_single_chain_relay_sidecar
-				if [ "${FSS_SINGLE_OBFS_NEED_START:-0}" = "1" ]; then
-					if [ -x /koolshare/ss/start-obfs.sh ] && [ -s "${FSS_SINGLE_OBFS_STAGE:-}" ] && cmp -s "${FSS_SINGLE_OBFS_STAGE}" /koolshare/ss/start-obfs.sh && wan_ss_obfs_ready >/dev/null 2>&1; then
-						rm -f "${FSS_SINGLE_OBFS_STAGE}" >/dev/null 2>&1
-						FSS_SINGLE_OBFS_STAGE=""
-					else
-						echo_date "[hot-reload] SS TLS 混淆参数已变化或辅助进程未就绪，重新启动 simple-obfs 辅助进程。"
-						stop_ss_obfs_helper
-						publish_ss_obfs_helper || return 1
-						start_ss_obfs_helper 1 || return 1
-					fi
-				fi
-			else
-				if [ "${shunt_hot_restart}" = "1" ]; then
-					echo_date "[hot-reload] 检测到 xray 配置已变化，回退为重启 xray 主进程。"
-					FSS_SKIP_XRAY_PORT_CLEANUP=""
-					kill_process
-					bootstrap_dns_first="0"
-				fi
-				if [ "${FSS_SINGLE_OBFS_NEED_START:-0}" = "1" ]; then
-					publish_ss_obfs_helper || return 1
-					start_ss_obfs_helper 1 || return 1
-				fi
-				[ "${ss_basic_type}" = "10" ] && start_single_chain_relay_sidecar
-				[ "${ss_basic_type}" = "5" ] && start_trojan
-				[ "${ss_basic_type}" = "8" ] && start_hy2
-				case "${ss_basic_type}" in 0|3|4|10) start_xray ;; esac
-			fi
-			;;
-		1|6|7|9)
-			if [ "${shunt_hot_restart}" = "1" ]; then
-				FSS_SKIP_XRAY_PORT_CLEANUP=""
-				kill_process
-				bootstrap_dns_first="0"
-			fi
-			[ "${ss_basic_type}" = "1" ] && start_ssr_redir
-			[ "${ss_basic_type}" = "6" ] && start_naive
-			[ "${ss_basic_type}" = "7" ] && start_tuic
-			[ "${ss_basic_type}" = "9" ] && start_anytls
-			;;
-		esac
+		[ "${ss_basic_type}" == "0" ] && start_xray
+		[ "${ss_basic_type}" == "1" ] && start_ssr_redir
+		[ "${ss_basic_type}" == "3" ] && start_xray
+		[ "${ss_basic_type}" == "4" ] && start_xray
+		[ "${ss_basic_type}" == "5" ] && start_trojan
+		[ "${ss_basic_type}" == "6" ] && start_naive
+		[ "${ss_basic_type}" == "7" ] && start_tuic
+		[ "${ss_basic_type}" == "8" ] && start_hy2
+		[ "${ss_basic_type}" == "9" ] && start_anytls
 	fi
 
 	if [ "${bootstrap_dns_first}" != "1" ]; then
