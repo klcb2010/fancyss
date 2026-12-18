@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.6.11.2（20261218）
+   - update	fix: bust cached admin session script after auth fix
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	fix: limit toolbar cleanup to home toolbar DOM
+   - update	chore(release): build fancyss 3.6.11 packages
+   - update	fix(chinadns-ng): fix TCP/TLS peer-close CLOSE_WAIT and 5s timeout (v2026.12.18, #33989)
+
 3.6.11.1（20261218）
    - update	sync upstream + auto patch
    - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
