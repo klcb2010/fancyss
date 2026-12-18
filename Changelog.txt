@@ -1,5 +1,14 @@
 fancyss Changelog
 
+3.6.10.15（20261218）
+   - update	fix: simplify resilient home toolbar injection
+   - update	fix: correct whitespace matching in toolbar patch
+   - update	fix: make home toolbar patch resilient and safe
+   - update	fix: correct toolbar HTML matching regex
+   - update	fix: tolerate upstream home toolbar markup changes
+   - update	fix: preserve toolbar version markup in patch
+   - update	fix: apply update button sizing on rebuilt UI
+
 3.6.10.14（20261218）
    - update	fix: preserve toolbar version markup in patch
    - update	fix: apply update button sizing on rebuilt UI
