@@ -118,11 +118,18 @@ jobs:
             exit 0
           fi
 
-          # push：只有影响产物的路径变化才构建，文档/版本号/CI 自身的改动直接跳过
-          base="$(git rev-parse HEAD^ 2>/dev/null || true)"
-          if [ -z "${base}" ]; then
+          # push：以事件的 before SHA 为比较基准，而不是 HEAD^。
+          # Refresh branch tip 会把工作区推进到分支最新提交；若只比较 HEAD^，
+          # 并发排队时就可能只看到后续的缓存/版本提交，从而漏掉真正触发构建的 mod/ 修改。
+          base="${{ github.event.before }}"
+          if [ -z "${base}" ] || [[ "${base}" =~ ^0+$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "无法确定 push 事件的 before 提交，执行构建"
             echo "needs_build=true" >> "$GITHUB_OUTPUT"
-            echo "无法确定父提交，执行构建"
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor "${base}" HEAD; then
+            echo "push before 提交不在当前分支历史中（可能发生强推），执行构建"
+            echo "needs_build=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
