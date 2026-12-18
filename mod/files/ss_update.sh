@@ -142,20 +142,39 @@ update_ss() {
     echo_date "下载包: ${package_file}"
     rm -f "${package_file}" 2>/dev/null
 
-    # -f：HTTP 出错（404 等）时不要写入错误页面，否则会被当成安装包
-    run /tmp/curl-update -4k -f -sS -L --connect-timeout 8 --max-time 300 \
-        --retry 3 --retry-delay 2 $socks_proxy "${download_url}" -o "${package_file}"
-    curl_rc=$?
-
-    if [ "$curl_rc" -ne 0 ] || [ ! -s "${package_file}" ]; then
-        echo_date "curl 下载失败（rc=${curl_rc}），尝试 wget..."
+    # GitHub 直连失败时依次切换镜像；每个地址单独限时，避免卡在一个不可达节点。
+    # gh-proxy / ghproxy 仅作为下载托底，版本与文件名始终由正式 Release 标签决定。
+    download_ok=0
+    download_urls="
+${download_url}
+https://gh-proxy.com/${download_url}
+https://ghproxy.net/${download_url}
+"
+    for candidate_url in $download_urls; do
+        echo_date "尝试下载源: ${candidate_url}"
         rm -f "${package_file}" 2>/dev/null
-        wget -q --tries=3 --timeout=20 --no-check-certificate "${download_url}" -O "${package_file}"
-    fi
 
-    if [ ! -s "${package_file}" ]; then
-        echo_date "下载失败：${download_url}"
-        echo_date "请检查网络，或确认 ${latest_tag} 的 release 包已经发布完成"
+        run /tmp/curl-update -4k -f -sS -L --connect-timeout 8 --max-time 120 \
+            --retry 1 --retry-delay 2 $socks_proxy "${candidate_url}" -o "${package_file}"
+        curl_rc=$?
+
+        if [ "$curl_rc" -ne 0 ] || [ ! -s "${package_file}" ]; then
+            rm -f "${package_file}" 2>/dev/null
+            wget -q --tries=1 --timeout=45 --no-check-certificate \
+                "${candidate_url}" -O "${package_file}" 2>/dev/null
+        fi
+
+        if [ -s "${package_file}" ]; then
+            download_ok=1
+            echo_date "下载源成功: ${candidate_url}"
+            break
+        fi
+        echo_date "当前下载源失败，切换下一个镜像"
+    done
+
+    if [ "$download_ok" != "1" ] || [ ! -s "${package_file}" ]; then
+        echo_date "所有下载源均失败，目标文件: ${package_file}"
+        echo_date "请检查网络，或确认 ${latest_tag} 的 Release 包已经发布完成"
         exit 1
     fi
 
