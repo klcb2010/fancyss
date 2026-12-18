@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.6.11.3（20261218）
+   - update	mod: enable NaiveProxy archive cache injection
+   - update	mod: add persistent NaiveProxy archive cache patch
+   - update	fix: bust cached admin session script after auth fix
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+
 3.6.11.2（20261218）
    - update	fix: bust cached admin session script after auth fix
    - update	sync upstream + auto patch
