@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""保留上游 anytls-zig 批量二进制（v0.1.11，支持 -c config.json）。
+"""完全使用上游 AnyTLS 实现，保留原生 anytls-zig（支持 -server 与 -c）。
 
 背景：build-custom.sh 里有一段历史逻辑，把自编译的 anytls-go 单节点客户端
 （binaries/anytls-go/anytls-client）覆盖到 fancyss/bin-hnd_v8/anytls-zig。
 3.6.2 起上游测速脚本改用 `anytls-zig -c <batch.json>` 批量模式，被覆盖后的
 二进制只认 -s/-p/-l，启动即退出，导致所有 AnyTLS 节点测速显示 failed。
 
-本补丁删除该覆盖块，保留仓库自带的 v0.1.11 anytls-zig。
+上游已同时提供主代理和批量测速能力；本地 Go 客户端不再参与构建或安装包生成，避免重复维护协议实现。本补丁只阻止历史覆盖逻辑，保留上游 anytls-zig。
 """
 import pathlib
 import sys
@@ -56,4 +56,4 @@ new_block = (
 
 lines[start:end + 1] = [new_block]
 target.write_text("".join(lines), encoding="utf-8")
-print("    build-custom.sh: anytls-zig override disabled")
+print("    build-custom.sh: use upstream AnyTLS implementation; Go override disabled")
