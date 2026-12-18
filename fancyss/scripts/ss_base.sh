@@ -264,7 +264,7 @@ normalize_acl_match_mode() {
 
 get_acl_match_mode() {
 	local acl="$1" raw=""
-	eval raw=\$ss_acl_match_${acl}
+	eval raw=\"\${ss_acl_match_${acl}:-}\"
 	normalize_acl_match_mode "${raw}"
 }
 
@@ -463,9 +463,9 @@ is_acl_rule_complete() {
 
 get_acl_rule_label() {
 	local acl="$1" acl_ip="" acl_mac="" acl_match="" acl_name="" target=""
-	eval acl_ip=\$ss_acl_ip_${acl}
-	eval acl_mac=\$ss_acl_mac_${acl}
-	eval acl_name=\$ss_acl_name_${acl}
+	eval acl_ip=\"\${ss_acl_ip_${acl}:-}\"
+	eval acl_mac=\"\${ss_acl_mac_${acl}:-}\"
+	eval acl_name=\"\${ss_acl_name_${acl}:-}\"
 	acl_match=$(get_acl_match_mode "${acl}")
 	acl_mac=$(normalize_acl_mac "${acl_mac}")
 	case "${acl_match}" in
@@ -1031,16 +1031,23 @@ fss_stop_proc_graceful() {
 
 # Unified daemon readiness check powered by /koolshare/bin/proc-tool wait.
 # Usage: fss_wait_service --bin <name> [--port <p1|p2>] [--proto <any|tcp|udp>]
-#                         [--pid <pid>] [--pidfile <path>] [--match <substr>]
+#                         [--pid <pid>] [--allow-fork] [--start-time <ticks>]
+#                         [--min-start-time <ticks>] [--stable-ms <ms>]
+#                         [--pidfile <path>] [--match <substr>]
 #                         [--timeout-ms <ms>] [--verbose] [--soft]
 fss_wait_service() {
 	local bin="" ports="" proto="any" pid="" pidfile="" match="" timeout_ms="" verbose="0" soft="0"
+	local allow_fork="0" start_time="" min_start_time="" stable_ms=""
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 		--bin) bin="$2"; shift 2 ;;
 		--port) ports="$2"; shift 2 ;;
 		--proto) proto="$2"; shift 2 ;;
 		--pid) pid="$2"; shift 2 ;;
+		--allow-fork) allow_fork="1"; shift ;;
+		--start-time) start_time="$2"; shift 2 ;;
+		--min-start-time) min_start_time="$2"; shift 2 ;;
+		--stable-ms) stable_ms="$2"; shift 2 ;;
 		--pidfile) pidfile="$2"; shift 2 ;;
 		--match) match="$2"; shift 2 ;;
 		--timeout-ms) timeout_ms="$2"; shift 2 ;;
@@ -1061,14 +1068,22 @@ fss_wait_service() {
 	set -- wait --bin "${bin}" --timeout-ms "${timeout_ms}"
 	[ -n "${ports}" ] && set -- "$@" --port "${ports}" --proto "${proto}" --report-conflicts
 	[ -n "${pid}" ] && set -- "$@" --pid "${pid}"
+	[ "${allow_fork}" = "1" ] && set -- "$@" --allow-fork
+	[ -n "${start_time}" ] && set -- "$@" --start-time "${start_time}"
+	[ -n "${min_start_time}" ] && set -- "$@" --min-start-time "${min_start_time}"
+	[ -n "${stable_ms}" ] && set -- "$@" --stable-ms "${stable_ms}"
 	[ -n "${pidfile}" ] && set -- "$@" --pidfile "${pidfile}"
 	[ -n "${match}" ] && set -- "$@" --match "${match}"
 	got_pid=$(/koolshare/bin/proc-tool "$@" 2>"${err_file}")
 	rc=$?
 	if [ "${rc}" = "0" ] && [ -n "${got_pid}" ]; then
-		rm -f "${err_file}" >/dev/null 2>&1
-		[ "${verbose}" = "1" ] && echo_date "${bin}启动成功，pid：${got_pid}"
-		return 0
+		if [ -n "${pid}" ] && [ "${allow_fork}" != "1" ] && [ "${got_pid}" != "${pid}" ]; then
+			rc=1
+		else
+			rm -f "${err_file}" >/dev/null 2>&1
+			[ "${verbose}" = "1" ] && echo_date "${bin}启动成功，pid：${got_pid}"
+			return 0
+		fi
 	fi
 	if [ "${soft}" = "1" ]; then
 		rm -f "${err_file}" >/dev/null 2>&1
@@ -1096,14 +1111,17 @@ fss_wait_service() {
 
 # Thin compatibility wrappers for external/user postscripts.
 detect_running_status() {
-	set -- --bin "$1" --verbose
-	[ -n "${2:-}" ] && set -- "$@" --pidfile "$2"
+	local bin="$1" pidfile="${2:-}"
+	set -- --bin "${bin}" --verbose
+	[ -n "${pidfile}" ] && set -- "$@" --pidfile "${pidfile}"
 	fss_wait_service "$@"
 }
 
 detect_running_status2() {
-	set -- --bin "$1" --match "$2"
-	[ -z "${3:-}" ] && set -- "$@" --verbose
+	local bin="$1" match="${2:-}" silent="${3:-}"
+	set -- --bin "${bin}"
+	[ -n "${match}" ] && set -- "$@" --match "${match}"
+	[ -z "${silent}" ] && set -- "$@" --verbose
 	fss_wait_service "$@"
 }
 
@@ -1199,13 +1217,183 @@ set_default() {
 	esac
 }
 
-# Static entries share black_list with the resolver's learned addresses.
+# Filter and normalize static IP/CIDR list entries for ipset hash:net (family 4 or 6).
+# Enforces full RFC 4291 IPv6 segment count, hex group length (1..4), IPv4-mapped tail,
+# and rejects /0 prefixes disallowed by ipset hash:net.
+fss_filter_ip_cidr_entries() {
+	local fam="${1:-4}"
+	awk -v fam="${fam}" '
+		function valid_v4_addr(ip,    i, o) {
+			if (split(ip, o, ".") != 4) return 0
+			for (i = 1; i <= 4; i++) {
+				if (o[i] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || o[i] + 0 > 255) return 0
+			}
+			return 1
+		}
+		function valid_v4(s,    n, p) {
+			n = split(s, p, "/")
+			if (n > 2) return 0
+			if (n == 2) {
+				if (p[2] !~ /^[0-9]+$/) return 0
+				if (p[2] + 0 < 1 || p[2] + 0 > 32) return 0
+			}
+			return valid_v4_addr(p[1])
+		}
+		function parse_v6_side(side, allow_v4,    n, segs, i, seg, cnt) {
+			if (side == "") return 0
+			n = split(side, segs, ":")
+			cnt = 0
+			for (i = 1; i <= n; i++) {
+				seg = segs[i]
+				if (seg == "") return -1
+				if (index(seg, ".") > 0) {
+					if (!allow_v4 || i != n || !valid_v4_addr(seg)) return -1
+					cnt += 2
+				} else {
+					if (length(seg) > 4 || seg !~ /^[0-9A-Fa-f]+$/) return -1
+					cnt += 1
+				}
+			}
+			return cnt
+		}
+		function valid_v6(s,    n, p, addr, dc, lc, rc) {
+			n = split(s, p, "/")
+			if (n > 2) return 0
+			if (n == 2) {
+				if (p[2] !~ /^[0-9]+$/) return 0
+				if (p[2] + 0 < 1 || p[2] + 0 > 128) return 0
+			}
+			addr = p[1]
+			if (addr == "" || addr == ":" || index(addr, ":") == 0) return 0
+			if (index(addr, ":::") > 0) return 0
+			if (addr ~ /^:[^:]/ || addr ~ /[^:]:$/) return 0
+			if (split(addr, dc, "::") > 2) return 0
+			if (index(addr, "::") == 0) {
+				return parse_v6_side(addr, 1) == 8
+			}
+			lc = parse_v6_side(dc[1], 0)
+			rc = parse_v6_side(dc[2], 1)
+			if (lc < 0 || rc < 0) return 0
+			return (lc + rc) <= 7
+		}
+		{
+			gsub(/\r/, "")
+			sub(/#.*/, "")
+			gsub(/[,;]/, " ")
+			for (i = 1; i <= NF; i++) {
+				tok = $i
+				if (tok ~ /^\[.*\](|\/[0-9]+)$/) {
+					sub(/^\[/, "", tok)
+					sub(/\]/, "", tok)
+				}
+				if (fam == "4") {
+					if (valid_v4(tok) && !seen[tok]++) print tok
+				} else {
+					if (valid_v6(tok) && !seen[tok]++) print tok
+				}
+			}
+		}
+	'
+}
+
+# Single-pass awk emitter: split raw IP/CIDR lines directly into `add <v4_set>` and `add <v6_set>` lines.
+fss_emit_ipset_add_lines() {
+	local v4_set="$1"
+	local v6_set="$2"
+	local has_v6="${3:-1}"
+	awk -v s4="${v4_set}" -v s6="${v6_set}" -v h6="${has_v6}" '
+		function valid_v4_addr(ip,    i, o) {
+			if (split(ip, o, ".") != 4) return 0
+			for (i = 1; i <= 4; i++) {
+				if (o[i] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || o[i] + 0 > 255) return 0
+			}
+			return 1
+		}
+		function valid_v4(s,    n, p) {
+			n = split(s, p, "/")
+			if (n > 2) return 0
+			if (n == 2) {
+				if (p[2] !~ /^[0-9]+$/) return 0
+				if (p[2] + 0 < 1 || p[2] + 0 > 32) return 0
+			}
+			return valid_v4_addr(p[1])
+		}
+		function parse_v6_side(side, allow_v4,    n, segs, i, seg, cnt) {
+			if (side == "") return 0
+			n = split(side, segs, ":")
+			cnt = 0
+			for (i = 1; i <= n; i++) {
+				seg = segs[i]
+				if (seg == "") return -1
+				if (index(seg, ".") > 0) {
+					if (!allow_v4 || i != n || !valid_v4_addr(seg)) return -1
+					cnt += 2
+				} else {
+					if (length(seg) > 4 || seg !~ /^[0-9A-Fa-f]+$/) return -1
+					cnt += 1
+				}
+			}
+			return cnt
+		}
+		function valid_v6(s,    n, p, addr, dc, lc, rc) {
+			n = split(s, p, "/")
+			if (n > 2) return 0
+			if (n == 2) {
+				if (p[2] !~ /^[0-9]+$/) return 0
+				if (p[2] + 0 < 1 || p[2] + 0 > 128) return 0
+			}
+			addr = p[1]
+			if (addr == "" || addr == ":" || index(addr, ":") == 0) return 0
+			if (index(addr, ":::") > 0) return 0
+			if (addr ~ /^:[^:]/ || addr ~ /[^:]:$/) return 0
+			if (split(addr, dc, "::") > 2) return 0
+			if (index(addr, "::") == 0) {
+				return parse_v6_side(addr, 1) == 8
+			}
+			lc = parse_v6_side(dc[1], 0)
+			rc = parse_v6_side(dc[2], 1)
+			if (lc < 0 || rc < 0) return 0
+			return (lc + rc) <= 7
+		}
+		{
+			gsub(/\r/, "")
+			sub(/#.*/, "")
+			gsub(/[,;]/, " ")
+			for (i = 1; i <= NF; i++) {
+				tok = $i
+				if (tok ~ /^\[.*\](|\/[0-9]+)$/) {
+					sub(/^\[/, "", tok)
+					sub(/\]/, "", tok)
+				}
+				if (s4 != "" && valid_v4(tok)) {
+					if (!seen4[tok]++) print "add " s4 " " tok
+				} else if (h6 == "1" && s6 != "" && valid_v6(tok)) {
+					if (!seen6[tok]++) print "add " s6 " " tok
+				}
+			}
+		}
+	'
+}
+
+# Static entries share black_list/black_list6 with the resolver's learned addresses.
 fss_blacklist_ipv4_entries() {
-	if [ "${ss_basic_mode}" != "6" ]; then
-		printf '%s\n' 149.154.0.0/16 91.108.4.0/22 91.108.56.0/24 109.239.140.0/24 67.198.55.0/24
+	if [ -z "${ss_wan_black_ip}" ]; then
+		if [ "${ss_basic_mode}" != "6" ]; then
+			printf '%s\n' 149.154.0.0/16 91.108.4.0/22 91.108.56.0/24 109.239.140.0/24 67.198.55.0/24
+		fi
+		return 0
 	fi
+	{
+		if [ "${ss_basic_mode}" != "6" ]; then
+			printf '%s\n' 149.154.0.0/16 91.108.4.0/22 91.108.56.0/24 109.239.140.0/24 67.198.55.0/24
+		fi
+		fss_b64_decode "${ss_wan_black_ip}"
+	} | fss_filter_ip_cidr_entries 4
+}
+
+fss_blacklist_ipv6_entries() {
 	if [ -n "${ss_wan_black_ip}" ]; then
-		fss_b64_decode "${ss_wan_black_ip}" | sed '/#/d'
+		fss_b64_decode "${ss_wan_black_ip}" | fss_filter_ip_cidr_entries 6
 	fi
 }
 

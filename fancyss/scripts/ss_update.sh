@@ -13,12 +13,55 @@ install_verified_package() {
 		[ "$(cat "$dir/.valid")" = "$arch" ] &&
 		[ "$(get_pkg_meta_from_file "$dir/webs/Module_shadowsocks.asp" TYPE)" = "$edition" ] ||
 		{ update_log "包内版本或包型与清单不一致。"; return 1; }
+	local was_enabled=""
+	was_enabled=$(dbus get ss_basic_enable 2>/dev/null || true)
 	echo "$$" >/tmp/fancyss_self_update_installing || return 1
 	sh "$dir/install.sh" 9>&-
-	local rc=$?
+	local rc=$? installed_ver="" dbus_ver="" sc_ver="" now_enabled="" post_status=""
+	local clean_path="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 	if [ ! -f /tmp/fancyss_pending_websocketd_restart ]; then rm -f /tmp/fancyss_self_update_installing; fi
-	[ "$rc" = 0 ] && [ "$(cat /koolshare/ss/version)" = "$online" ] &&
-		[ "$(dbus get ss_basic_version_local)" = "$online" ]
+	installed_ver=$(cat /koolshare/ss/version 2>/dev/null || true)
+	if [ "$rc" != 0 ]; then
+		if [ "$installed_ver" = "$online" ]; then
+			update_log "插件文件已更新至 $online，但安装收尾（版本登记或服务重启）失败（rc=$rc），请查看 /tmp/upload/ss_log.txt 并手动重启插件。"
+		else
+			update_log "安装脚本退出异常（rc=$rc），文件未完成更新（当前版本：${installed_ver:-空}）。"
+		fi
+		return 1
+	fi
+	if [ "$installed_ver" != "$online" ]; then
+		update_log "安装后版本文件未更新（当前：${installed_ver:-空}，期望：$online）。"
+		return 1
+	fi
+	dbus_ver=$(dbus get ss_basic_version_local 2>/dev/null || true)
+	if [ "$dbus_ver" != "$online" ]; then
+		dbus set ss_basic_version_local="$online" >/dev/null 2>&1 || env -i PATH="$clean_path" dbus set ss_basic_version_local="$online" >/dev/null 2>&1 || true
+		dbus_ver=$(dbus get ss_basic_version_local 2>/dev/null || true)
+		if [ "$dbus_ver" != "$online" ]; then
+			update_log "安装后 DBus 本地版本号未同步（当前：${dbus_ver:-空}，期望：$online）。"
+			return 1
+		fi
+	fi
+	sc_ver=$(dbus get softcenter_module_shadowsocks_version 2>/dev/null || true)
+	if [ "$sc_ver" != "$online" ]; then
+		dbus set softcenter_module_shadowsocks_version="$online" >/dev/null 2>&1 || env -i PATH="$clean_path" dbus set softcenter_module_shadowsocks_version="$online" >/dev/null 2>&1 || true
+		sc_ver=$(dbus get softcenter_module_shadowsocks_version 2>/dev/null || true)
+		if [ "$sc_ver" != "$online" ]; then
+			update_log "安装后软件中心版本号登记失败（当前：${sc_ver:-空}，期望：$online）。"
+			return 1
+		fi
+	fi
+	if [ "$was_enabled" = "1" ]; then
+		now_enabled=$(dbus get ss_basic_enable 2>/dev/null || true)
+		if [ "$now_enabled" = "1" ]; then
+			post_status=$(dbus get ss_basic_status 2>/dev/null || true)
+			if [ "$post_status" != "1" ]; then
+				update_log "插件文件与版本已更新至 $online，但服务未恢复运行（ss_basic_status=${post_status:-0}），请查看 /tmp/upload/ss_log.txt 并手动重启插件。"
+				return 1
+			fi
+		fi
+	fi
+	return 0
 }
 
 update_ss() {
@@ -39,7 +82,7 @@ update_ss() {
 	update_fetch "$main_url/$filename" "$work/package.tar.gz" &&
 		update_verify "$work/package.tar.gz" "$digest" &&
 		install_verified_package "$work/package.tar.gz" "$online" "$arch" "$edition" || return 1
-	dbus set ss_basic_version_web="$online"
+	dbus set ss_basic_version_web="$online" >/dev/null 2>&1 || true
 }
 
 [ "$2" = update ] && update_rpc "$1" update_ss

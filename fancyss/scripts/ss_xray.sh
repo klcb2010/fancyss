@@ -41,49 +41,97 @@ if [ -z "${_TARGET_FILE}" ];then
 	_TARGET_FILE=/koolshare/bin/xray
 fi
 
-get_latest_version(){
-	local VERSION_FILE=$1
-	rm -rf /tmp/xray_latest_info.txt
-	echo_date "检测Xray最新版本..."
-	curl --connect-timeout 8 -s ${url_main}/${VERSION_FILE}.txt > /tmp/xray_latest_info.txt
-	if [ "$?" == "0" ];then
-		if [ -z "$(cat /tmp/xray_latest_info.txt)" ];then
-			echo_date "获取Xray最新版本信息失败！使用备用服务器检测！"
-			failed_warning_xray
-		fi
-		if [ -n "$(cat /tmp/xray_latest_info.txt|grep 404)" ];then
-			echo_date "获取Xray最新版本信息失败！使用备用服务器检测！"
-			failed_warning_xray
-		fi
-		XVERSION_RAW=$(tr -d '\r\n' < /tmp/xray_latest_info.txt)
-		XVERSION=${XVERSION_RAW#v}
-		XVERSION=${XVERSION%%-*}
-		[ -z "${XVERSION}" ] && XVERSION="0"
-		
-		echo_date "检测到Xray最新版本：${XVERSION_RAW}（核心版本：${XVERSION}）"
-		if [ ! -f "${_TARGET_FILE}" ];then
-			echo_date "xray安装文件丢失！重新下载！"
-			CUR_VER="0"
-		else
-			CUR_VER=$(run xray -version 2>/dev/null | head -n 1 | cut -d " " -f2 | sed 's/v//g')
-			[ -z "${CUR_VER}" ] && CUR_VER="0"
-			echo_date "当前已安装Xray版本：${CUR_VER}"
-		fi
-		COMP=$(versioncmp ${CUR_VER} ${XVERSION})
-		if [ "${COMP}" == "1" ];then
-			[ "${CUR_VER}" != "0" ] && echo_date "Xray已安装版本号低于更新版本，开始更新程序..."
-			update_now "${XVERSION_RAW}"
-		elif [ "${COMP}" == "-1" ];then
-			[ "${CUR_VER}" != "0" ] && echo_date "Xray已安装版本号高于更新版本，开始降级程序..."
-			update_now "${XVERSION_RAW}"
-		else
-			XRAY_LOCAL_VER=$(${_TARGET_FILE} version 2>/dev/null | head -n 1 | cut -d " " -f2)
-			[ -n "${XRAY_LOCAL_VER}" ] && dbus set ss_basic_xray_version="${XRAY_LOCAL_VER}"
-			echo_date "Xray已安装版本号等于更新版本，退出更新程序!"
-		fi
+xray_pid_alive() {
+	local p="$1" st=""
+	[ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 1
+	if [ -r "/proc/$p/stat" ]; then
+		IFS= read -r st <"/proc/$p/stat" 2>/dev/null || return 1
+		st="${st##*) }"
+		case "${st%% *}" in Z|X|x) return 1 ;; esac
+	fi
+	return 0
+}
+
+xray_main_pids() {
+	local pid args
+	for pid in $(pidof xray); do
+		xray_pid_alive "$pid" || continue
+		args=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) || continue
+		case "$args" in "/koolshare/bin/xray run -c $config "|"xray run -c $config ") echo "$pid" ;; esac
+	done
+}
+
+xray_expected_port() {
+	local cfg="$1" p=""
+	if command -v jq >/dev/null 2>&1 && [ -r "$cfg" ]; then
+		p=$(jq -r '([.inbounds[]? | .port | select(type == "number" or (type == "string" and test("^[0-9]+$")))] | if index(23456) then 23456 else .[0] // empty end)' "$cfg" 2>/dev/null)
+	fi
+	case "$p" in
+	''|*[!0-9]*) echo "23456" ;;
+	*) echo "$p" ;;
+	esac
+}
+
+xray_proc_now_ticks() {
+	local stat_line="" rest=""
+	[ -r /proc/self/stat ] || return 1
+	IFS= read -r stat_line </proc/self/stat 2>/dev/null || return 1
+	rest="${stat_line##*) }"
+	[ "$rest" != "$stat_line" ] || return 1
+	printf '%s\n' "$rest" | awk '{print $20}'
+}
+
+xray_stop_pid() {
+	local target_pid="$1" n=0
+	[ -n "$target_pid" ] || return 0
+	if [ "$supervised" = 1 ]; then
+		perpctl d xray >/dev/null 2>&1 || true
 	else
-		echo_date "获取Xray最新版本信息失败！使用备用服务器检测！"
-		failed_warning_xray
+		kill "$target_pid" >/dev/null 2>&1 || true
+	fi
+	while xray_pid_alive "$target_pid" && [ "$n" -lt 120 ]; do
+		usleep 50000 2>/dev/null || sleep 0.05 2>/dev/null || sleep 1
+		n=$((n+1))
+	done
+	if xray_pid_alive "$target_pid"; then
+		kill -9 "$target_pid" >/dev/null 2>&1 || true
+		usleep 50000 2>/dev/null || sleep 0.05 2>/dev/null || true
+	fi
+}
+
+start_updated_xray() {
+	local n=0 _pid="" listen_port="" stable_ms="${XRAY_UPGRADE_STABLE_MS:-1000}" min_st="" got_pid=""
+	listen_port=$(xray_expected_port "$config")
+	if [ "$supervised" = 1 ]; then
+		min_st=$(xray_proc_now_ticks 2>/dev/null || true)
+		perpctl u xray || return 1
+	else
+		env -i PATH="$PATH" "xray.location.asset=$assets" /koolshare/bin/xray run -c "$config" </dev/null >/dev/null 2>&1 9>&- &
+		_pid=$!
+	fi
+	if [ -x /koolshare/bin/proc-tool ]; then
+		if [ -n "$_pid" ]; then
+			got_pid=$(/koolshare/bin/proc-tool wait --bin xray --match "$config" --pid "$_pid" --port "$listen_port" --proto tcp --stable-ms "$stable_ms" --timeout-ms 6000 2>/dev/null)
+			if [ "$?" = "0" ] && [ "$got_pid" = "$_pid" ]; then
+				return 0
+			fi
+			kill "$_pid" >/dev/null 2>&1 || true
+			usleep 50000 2>/dev/null || true
+			kill -9 "$_pid" >/dev/null 2>&1 || true
+			wait "$_pid" >/dev/null 2>&1 || true
+			return 1
+		else
+			if [ -n "$min_st" ]; then
+				got_pid=$(/koolshare/bin/proc-tool wait --bin xray --match "$config" --port "$listen_port" --proto tcp --min-start-time "$min_st" --stable-ms "$stable_ms" --timeout-ms 6000 2>/dev/null)
+			else
+				got_pid=$(/koolshare/bin/proc-tool wait --bin xray --match "$config" --port "$listen_port" --proto tcp --stable-ms "$stable_ms" --timeout-ms 6000 2>/dev/null)
+			fi
+			if [ "$?" = "0" ] && [ -n "$got_pid" ]; then
+				return 0
+			fi
+			perpctl d xray >/dev/null 2>&1 || true
+			return 1
+		fi
 	fi
 }
 
@@ -156,62 +204,70 @@ install_binary(){
 		fi
 		move_binary
 		sleep 1
-		start_xray
-	else
-		move_binary
+		got_pid=$(xray_main_pids)
+		if [ -n "$got_pid" ] && { [ -z "$_pid" ] || [ "$got_pid" = "$_pid" ]; }; then
+			if ! type fss_named_listener >/dev/null 2>&1 || fss_named_listener tcp "$listen_port" xray >/dev/null 2>&1; then
+				sleep 1
+				if [ "$(xray_main_pids)" = "$got_pid" ]; then
+					if ! type fss_named_listener >/dev/null 2>&1 || fss_named_listener tcp "$listen_port" xray >/dev/null 2>&1; then
+						return 0
+					fi
+				fi
+				break
+			fi
+		fi
+		n=$((n+1))
+	done
+	if [ "$supervised" = 1 ]; then
+		perpctl d xray >/dev/null 2>&1 || true
+	elif [ -n "$_pid" ]; then
+		kill "$_pid" >/dev/null 2>&1 || true
+		wait "$_pid" >/dev/null 2>&1 || true
 	fi
+	return 1
 }
 
-move_binary(){
-	echo_date "开始更新xray二进制文件... "
-	mv /tmp/xray/xray ${_TARGET_FILE}
-	chmod +x ${_TARGET_FILE}
-	if [ -f ${_TARGET_FILE} -a ! -f /koolshare/bin/xray ];then
-		ln -sf ${_TARGET_FILE} /koolshare/bin/xray
+install_xray() {
+	local target="$1" digest="$2" stage="${1%/*}/.fancyss-xray.$$"
+	local config=/koolshare/ss/xray.json assets supervised=0 pid n leftover
+	cd /koolshare/bin || return 1
+	(umask 077; mkdir "$stage") || return 1
+	core_stage="$stage"
+	cp "$work/xray" "$stage/new" && chmod 755 "$stage/new" && update_verify "$stage/new" "$digest" || return 1
+	pid=$(xray_main_pids)
+	if [ -n "$pid" ]; then
+		case "$pid" in *[!0-9]*) update_log "发现多个活动的主配置进程，已取消更新。"; return 1 ;; esac
+		assets=$(tr '\0' '\n' <"/proc/$pid/environ" | sed -n 's/^xray\.location\.asset=//p')
+		# Preserve the live core's asset lookup when checking the staged binary.
+		[ -n "$assets" ] || assets=${target%/*}
+		env "xray.location.asset=$assets" "$stage/new" run -test -c "$config" || { update_log "新核心未通过当前配置检查。"; return 1; }
+		ln "$target" "$stage/old" || cp -p "$target" "$stage/old" || return 1
+		[ ! -f /koolshare/perp/xray/rc.main ] || supervised=1
 	fi
-	XRAY_LOCAL_VER=$(run /koolshare/bin/xray -version 2>/dev/null | head -n 1 | cut -d " " -f2)
-	XRAY_LOCAL_DATE=$(run /koolshare/bin/xray -version 2>/dev/null | head -n 1 | cut -d " " -f5)
-	[ -n "$XRAY_LOCAL_VER" ] && dbus set ss_basic_xray_version="$XRAY_LOCAL_VER"
-	[ -n "$XRAY_LOCAL_DATE" ] && dbus set ss_basic_xray_date="$XRAY_LOCAL_DATE"
-	echo_date "xray二进制文件更新成功... "
-}
-
-start_xray() {
-	# tfo start
-	if [ "$ss_basic_tfo" == "1" ]; then
-		echo_date 开启tcp fast open支持.
-		echo 3 >/proc/sys/net/ipv4/tcp_fastopen
-	fi
-	# xray start
-	if [ "${ss_basic_xguard}" == "1" ];then
-		echo_date "开启Xray主进程 + Xray守护..."
-		# use perp to start xray
-		mkdir -p /koolshare/perp/xray/
-		cat >/koolshare/perp/xray/rc.main <<-EOF
-			#!/bin/sh
-			source /koolshare/scripts/base.sh
-			CMD="xray run -c /koolshare/ss/xray.json"
-			
-			exec 2>&1
-			exec \$CMD
-			
-		EOF
-		chmod +x /koolshare/perp/xray/rc.main
-		chmod +t /koolshare/perp/xray/
-		run perpctl -u xray >/dev/null 2>&1
-	else
-		echo_date "开启Xray主进程..."
-		cd /koolshare/bin
-		run_bg xray run -c $XRAY_CONFIG_FILE
-	fi
-	local XPID
-	local i=25
-	until [ -n "$XPID" ]; do
-		i=$(($i - 1))
-		XPID=$(pidof xray)
-		if [ "$i" -lt 1 ]; then
-			echo_date "Xray进程启动失败！"
-			close_in_five
+	# A rename within the destination filesystem also preserves /data symlinks.
+	mv -f "$stage/new" "$target" || return 1
+	if [ -n "$pid" ]; then
+		xray_stop_pid "$pid"
+		if [ "$(xray_main_pids)" = "$pid" ] || ! start_updated_xray; then
+			update_log "新核心未通过端口监听与稳定驻留校验，正在恢复原核心。"
+			if [ "$supervised" = 1 ]; then
+				perpctl d xray >/dev/null 2>&1 || true
+			fi
+			for leftover in $(xray_main_pids); do
+				[ "$leftover" = "$pid" ] && continue
+				kill "$leftover" >/dev/null 2>&1 || true
+				usleep 50000 2>/dev/null || true
+				kill -9 "$leftover" >/dev/null 2>&1 || true
+			done
+			mv -f "$stage/old" "$target" || return 1
+			if [ -z "$(xray_main_pids)" ]; then
+				if start_updated_xray; then
+					update_log "已恢复原核心运行。"
+				else
+					update_log "原核心恢复启动失败，请手动重启插件。"
+				fi
+			fi
+			return 1
 		fi
 		usleep 250000
 	done

@@ -155,6 +155,327 @@ chinadns_write_cache_block() {
 	echo "# === FANCYSS_CHNG_CACHE_END ==="
 }
 
+chinadns_resolve_airport_host_ip() {
+	local host="${1:-}"
+	local dns_srv=""
+	local resolved=""
+	local cache_file="${FSS_CHINADNS_AIRPORT_RESOLVE_CACHE:-}"
+	local _ch="" _cip=""
+	[ -n "${host}" ] || return 1
+	if [ -n "${cache_file}" ] && [ -r "${cache_file}" ]; then
+		while IFS=' ' read -r _ch _cip; do
+			if [ "${_ch}" = "${host}" ]; then
+				[ "${_cip}" = "-" ] && return 1
+				if fss_dns_is_ip_literal "${_cip}" 2>/dev/null; then
+					printf '%s\n' "${_cip}"
+					return 0
+				fi
+			fi
+		done < "${cache_file}"
+	fi
+	for dns_srv in "${ISP_DNS1:-}" "223.5.5.5" "119.29.29.29"; do
+		[ -n "${dns_srv}" ] || continue
+		resolved="$(run dnsclient -4 -t 2 -i 0 "@${dns_srv}" "${host}" 2>/dev/null | head -n1)"
+		if fss_dns_is_ip_literal "${resolved}" 2>/dev/null; then
+			[ -n "${cache_file}" ] && printf '%s %s\n' "${host}" "${resolved}" >> "${cache_file}" 2>/dev/null || true
+			printf '%s\n' "${resolved}"
+			return 0
+		fi
+	done
+	[ -n "${cache_file}" ] && printf '%s -\n' "${host}" >> "${cache_file}" 2>/dev/null || true
+	return 1
+}
+
+chinadns_append_airport_groups() {
+	local outfile="$1"
+	local cdns_line="$2"
+	local dry_run="${3:-0}"
+	local sc_dir="${FSS_CHINADNS_SIDECAR_DIR:-/tmp}"
+	local stage_dir="${sc_dir}/.fss_chng_ap_stage.$$"
+	local tmp_blocks="${stage_dir}/blocks.conf"
+	local sidecar_list="${stage_dir}/sidecars.list"
+	local log_list="${stage_dir}/logs.txt"
+	local targets=""
+	local sep="$(printf '\037')"
+	local idx=0
+	local target_count=0
+	local sidecar_port=7914
+	local target_id="" airport_identity="" airport_label="" airport_plan=""
+	local airport_domain_file="" urls_file=""
+	local sc_name="" msg=""
+
+	[ "${AIRPORT_DNS_ACTIVE}" = "1" ] || return 0
+	targets="$(fss_airport_runtime_iter_targets_tsv 2>/dev/null)" || return 0
+	[ -n "${targets}" ] || return 0
+
+	rm -rf "${stage_dir}"
+	mkdir -p "${stage_dir}" || return 1
+	# Reuse caller-scoped cache across precheck->start_dns_x, or fall back to a per-call cache
+	# inside stage_dir so repeated hostnames across policies/protocols only query dnsclient once.
+	local FSS_CHINADNS_AIRPORT_RESOLVE_CACHE="${FSS_CHINADNS_AIRPORT_RESOLVE_CACHE:-${stage_dir}/resolve_cache.txt}"
+	: > "${tmp_blocks}"
+	: > "${sidecar_list}"
+	: > "${log_list}"
+
+	target_count="$(printf '%s\n' "${targets}" | sed '/^[[:space:]]*$/d' | wc -l | tr -d ' ')"
+
+	# ChinaDNS-NG supports up to 20 custom groups (node/white/black/router/null use up to 5).
+	# Up to 12 airport/policy strategy groups run natively in ChinaDNS-NG; above 12, consolidate into one lightweight smartdns sidecar.
+	if [ "${target_count}" -gt 12 ]; then
+		fss_require_dns_smartdns || { rm -rf "${stage_dir}"; return 1; }
+		local sc_stage_file="${stage_dir}/smartdns_airport_sidecar_all.conf"
+		cat > "${sc_stage_file}" <<-EOF
+			bind 127.0.0.1:${sidecar_port}
+			cache-size 256
+			prefetch-domain no
+			speed-check-mode none
+			ca-file /etc/ssl/certs/ca-certificates.crt
+		EOF
+		[ "${ss_basic_node_ipv4_only}" = "1" ] && echo "force-AAAA-SOA yes" >> "${sc_stage_file}"
+		local proto="" raw="" addr="" port="" host="" host_ip="" target_ip="" grp="" grp_srv=0
+		while IFS="${sep}" read -r target_id airport_identity airport_label airport_plan airport_domain_file urls_file
+		do
+			[ -n "${target_id}" ] && [ -s "${airport_domain_file}" ] || continue
+			if [ ! -s "${urls_file}" ]; then
+				echo_date "⚠️ 机场【${airport_label:-${airport_identity}}】（${target_id}）专属 DNS 缺少上游配置，拒绝静默丢弃该专属组，请检查配置后重试。"
+				rm -rf "${stage_dir}"
+				return 1
+			fi
+			grp="$(smartdns_airport_group_name "${target_id}" 2>/dev/null)" || { rm -rf "${stage_dir}"; return 1; }
+			printf 'domain-set -name %s -file %s\n' "${grp}" "${airport_domain_file}" >> "${sc_stage_file}"
+			printf 'domain-rules /domain-set:%s/ -c none -n %s\n' "${grp}" "${grp}" >> "${sc_stage_file}"
+			grp_srv=0
+			while IFS="${sep}" read -r proto raw addr port host host_ip
+			do
+				[ -n "${proto}" ] || continue
+				target_ip=""
+				if [ -n "${host_ip}" ]; then
+					target_ip="${host_ip}"
+				elif [ -n "${host}" ]; then
+					target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
+				fi
+				case "${proto}" in
+				https)
+					if [ -n "${target_ip}" ]; then
+						printf 'server-https %s -group %s -exclude-default-group -host-ip %s\n' "${raw}" "${grp}" "${target_ip}" >> "${sc_stage_file}"
+						grp_srv=$((grp_srv + 1))
+					elif [ -z "${host}" ]; then
+						printf 'server-https %s -group %s -exclude-default-group\n' "${raw}" "${grp}" >> "${sc_stage_file}"
+						grp_srv=$((grp_srv + 1))
+					fi
+					;;
+				tls)
+					if [ -n "${target_ip}" ] && [ -n "${host}" ]; then
+						printf 'server-tls %s:%s -group %s -exclude-default-group -host-ip %s\n' "${host}" "${port}" "${grp}" "${target_ip}" >> "${sc_stage_file}"
+						grp_srv=$((grp_srv + 1))
+					elif [ -z "${host}" ] && [ -n "${addr}" ]; then
+						printf 'server-tls %s -group %s -exclude-default-group\n' "${raw#tls://}" "${grp}" >> "${sc_stage_file}"
+						grp_srv=$((grp_srv + 1))
+					fi
+					;;
+				quic)
+					if [ -n "${target_ip}" ]; then
+						printf 'server-quic %s -group %s -exclude-default-group -host-ip %s\n' "${raw}" "${grp}" "${target_ip}" >> "${sc_stage_file}"
+						grp_srv=$((grp_srv + 1))
+					elif [ -z "${host}" ]; then
+						printf 'server-quic %s -group %s -exclude-default-group\n' "${raw}" "${grp}" >> "${sc_stage_file}"
+						grp_srv=$((grp_srv + 1))
+					fi
+					;;
+				tcp)
+					if [ -n "${host}" ]; then
+						if [ -n "${target_ip}" ]; then
+							printf 'server-tcp %s -group %s -exclude-default-group\n' "$(smartdns_format_addr "${target_ip}" "${port}")" "${grp}" >> "${sc_stage_file}"
+							grp_srv=$((grp_srv + 1))
+						fi
+					elif [ -n "${addr}" ]; then
+						printf 'server-tcp %s -group %s -exclude-default-group\n' "$(smartdns_format_addr "${addr}" "${port}")" "${grp}" >> "${sc_stage_file}"
+						grp_srv=$((grp_srv + 1))
+					fi
+					;;
+				udp)
+					if [ -n "${host}" ]; then
+						if [ -n "${target_ip}" ]; then
+							printf 'server %s -group %s -exclude-default-group\n' "$(smartdns_format_addr "${target_ip}" "${port}")" "${grp}" >> "${sc_stage_file}"
+							grp_srv=$((grp_srv + 1))
+						fi
+					elif [ -n "${addr}" ]; then
+						printf 'server %s -group %s -exclude-default-group\n' "$(smartdns_format_addr "${addr}" "${port}")" "${grp}" >> "${sc_stage_file}"
+						grp_srv=$((grp_srv + 1))
+					fi
+					;;
+				esac
+			done <<-EOF
+			$(fss_airport_runtime_iter_dns_items_tsv_from_file "${urls_file}" 2>/dev/null)
+			EOF
+			if [ "${grp_srv}" -eq 0 ]; then
+				echo_date "⚠️ 机场【${airport_label:-${airport_identity}}】（${target_id}）专属 DNS 上游引导失败（无可用 IPv4 上游地址），拒绝静默丢弃该专属组，请检查网络或专属 DNS 上游配置后重试。"
+				rm -rf "${stage_dir}"
+				return 1
+			fi
+		done <<-EOF
+		${targets}
+		EOF
+		if [ -s "${FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE}" ]; then
+			printf 'ℹ️检测到 %s 组机场/域名专属 DNS 策略，启动统一旁路 smartdns（127.0.0.1:%s）以避免超过 chinadns-ng 自定义组上限。\n' "${target_count}" "${sidecar_port}" >> "${log_list}"
+			printf 'smartdns_airport_sidecar_all.conf\n' >> "${sidecar_list}"
+			cat >> "${tmp_blocks}" <<-EOF
+				# 机场及域名策略专属节点域名（统一旁路 smartdns）
+				group airport_1
+				group-dnl ${FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE}
+				group-upstream udp://127.0.0.1#${sidecar_port}
+				group-ipset ignlist,ignlist6
+
+			EOF
+		fi
+	else
+		while IFS="${sep}" read -r target_id airport_identity airport_label airport_plan airport_domain_file urls_file
+		do
+			[ -n "${target_id}" ] && [ -s "${airport_domain_file}" ] || continue
+			if [ ! -s "${urls_file}" ]; then
+				echo_date "⚠️ 机场【${airport_label:-${airport_identity}}】（${target_id}）专属 DNS 缺少上游配置，拒绝静默丢弃该专属组，请检查配置后重试。"
+				rm -rf "${stage_dir}"
+				return 1
+			fi
+			idx=$((idx + 1))
+
+			local native_list=""
+			local sc_name_i="smartdns_airport_sidecar_${idx}.conf"
+			local sc_stage_i="${stage_dir}/${sc_name_i}"
+			local sidecar_has=0
+			local proto="" raw="" addr="" port="" host="" host_ip=""
+			local target_ip="" entry="" req_path="" no_scheme=""
+
+			while IFS="${sep}" read -r proto raw addr port host host_ip
+			do
+				[ -n "${proto}" ] || continue
+				entry=""
+				case "${proto}" in
+				https)
+					no_scheme="${raw#*://}"
+					case "${no_scheme}" in
+					*/*) req_path="/${no_scheme#*/}" ;;
+					*) req_path="/dns-query" ;;
+					esac
+					if [ -n "${host}" ]; then
+						target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
+						[ -n "${target_ip}" ] && entry="https://${host}@${target_ip}#${port}${req_path}"
+					elif [ -n "${addr}" ]; then
+						entry="https://${addr}#${port}${req_path}"
+					fi
+					;;
+				tls)
+					if [ -n "${host_ip}" ] && [ -n "${host}" ]; then
+						entry="tls://${host}@${host_ip}#${port}"
+					elif [ -n "${host}" ]; then
+						target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
+						[ -n "${target_ip}" ] && entry="tls://${host}@${target_ip}#${port}"
+					elif [ -n "${addr}" ]; then
+						entry="tls://${addr}#${port}"
+					fi
+					;;
+				tcp|udp)
+					if [ -n "${host}" ]; then
+						target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
+						[ -n "${target_ip}" ] && entry="${proto}://${target_ip}#${port}"
+					elif [ -n "${addr}" ]; then
+						entry="${proto}://${addr}#${port}"
+					fi
+					;;
+				quic)
+					target_ip=""
+					[ -n "${host}" ] && target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
+					if [ -z "${host}" ] || [ -n "${target_ip}" ]; then
+						if [ "${sidecar_has}" = "0" ]; then
+							cat > "${sc_stage_i}" <<-EOF
+								bind 127.0.0.1:${sidecar_port}
+								cache-size 256
+								prefetch-domain no
+								speed-check-mode none
+							EOF
+							[ "${ss_basic_node_ipv4_only}" = "1" ] && echo "force-AAAA-SOA yes" >> "${sc_stage_i}"
+							sidecar_has=1
+						fi
+						if [ -n "${target_ip}" ]; then
+							printf 'server-quic %s -host-ip %s\n' "${raw}" "${target_ip}" >> "${sc_stage_i}"
+						else
+							printf 'server-quic %s\n' "${raw}" >> "${sc_stage_i}"
+						fi
+					fi
+					;;
+				esac
+				if [ -n "${entry}" ]; then
+					if [ -n "${native_list}" ]; then
+						native_list="${native_list},${entry}"
+					else
+						native_list="${entry}"
+					fi
+				fi
+			done <<-EOF
+			$(fss_airport_runtime_iter_dns_items_tsv_from_file "${urls_file}" 2>/dev/null)
+			EOF
+
+			if [ -n "${native_list}" ]; then
+				rm -f "${sc_stage_i}" >/dev/null 2>&1
+				printf 'ℹ️机场【%s】（%s）专属 DNS 由 chinadns-ng 原生接管，无需启动 smartdns。\n' "${airport_label:-${airport_identity}}" "${target_id}" >> "${log_list}"
+				cat >> "${tmp_blocks}" <<-EOF
+					# 机场【${airport_label:-${airport_identity}}】（${target_id}）专属节点域名（chinadns-ng 原生）
+					group airport_${idx}
+					group-dnl ${airport_domain_file}
+					group-upstream ${native_list}
+					group-ipset ignlist,ignlist6
+
+				EOF
+			elif [ "${sidecar_has}" = "1" ] && [ -s "${sc_stage_i}" ]; then
+				printf 'ℹ️机场【%s】（%s）专属 DNS 暂无法由 chinadns-ng 原生覆盖，启动极简旁路 smartdns（127.0.0.1:%s）。\n' "${airport_label:-${airport_identity}}" "${target_id}" "${sidecar_port}" >> "${log_list}"
+				printf '%s\n' "${sc_name_i}" >> "${sidecar_list}"
+				cat >> "${tmp_blocks}" <<-EOF
+					# 机场【${airport_label:-${airport_identity}}】（${target_id}）专属节点域名（极简旁路 smartdns）
+					group airport_${idx}
+					group-dnl ${airport_domain_file}
+					group-upstream udp://127.0.0.1#${sidecar_port}
+					group-ipset ignlist,ignlist6
+
+				EOF
+				sidecar_port=$((sidecar_port + 1))
+			else
+				echo_date "⚠️ 机场【${airport_label:-${airport_identity}}】（${target_id}）专属 DNS 上游引导失败（无可用 IPv4 上游地址），拒绝静默丢弃该专属组，请检查网络或专属 DNS 上游配置后重试。"
+				rm -rf "${stage_dir}"
+				return 1
+			fi
+		done <<-EOF
+		${targets}
+		EOF
+	fi
+
+	if [ "${dry_run}" = "1" ]; then
+		rm -rf "${stage_dir}"
+		return 0
+	fi
+
+	# Commit staged sidecars and append validated group blocks only after all groups succeed.
+	local _stale_sc_pids=""
+	_stale_sc_pids="$(ps w 2>/dev/null | awk '/[s]martdns.*smartdns_airport_sidecar_/{print $1}')"
+	[ -n "${_stale_sc_pids}" ] && kill ${_stale_sc_pids} >/dev/null 2>&1 || true
+	rm -f "${sc_dir}"/smartdns_airport_sidecar_*.conf >/dev/null 2>&1
+
+	while IFS= read -r msg; do
+		[ -n "${msg}" ] && echo_date "${msg}"
+	done < "${log_list}"
+
+	while IFS= read -r sc_name; do
+		[ -n "${sc_name}" ] && [ -s "${stage_dir}/${sc_name}" ] || continue
+		mv -f "${stage_dir}/${sc_name}" "${sc_dir}/${sc_name}" || { rm -rf "${stage_dir}"; return 1; }
+		run_bg smartdns -f -p - -c "${sc_dir}/${sc_name}"
+	done < "${sidecar_list}"
+
+	if [ -s "${tmp_blocks}" ]; then
+		cat "${tmp_blocks}" >> "${outfile}" || { rm -rf "${stage_dir}"; return 1; }
+	fi
+	rm -rf "${stage_dir}"
+	return 0
+}
+
 chinadns_generate_runtime_conf(){
 	local chng_conf="${1:-/tmp/chinadns_ng.conf}"
 	# 0. set default var
@@ -686,226 +1007,6 @@ chinadns_generate_runtime_conf(){
 	cat >>"${chng_conf}" <<-EOF
 		# 当前节点服务器域名直连解析
 	EOF
-chinadns_resolve_airport_host_ip() {
-	local host="$1"
-	local dns_srv=""
-	local resolved=""
-	[ -n "${host}" ] || return 1
-	for dns_srv in "${ISP_DNS1:-}" "223.5.5.5" "119.29.29.29"; do
-		[ -n "${dns_srv}" ] || continue
-		resolved="$(run dnsclient -4 -t 2 -i 0 "@${dns_srv}" "${host}" 2>/dev/null | head -n1)"
-		if fss_dns_is_ip_literal "${resolved}" 2>/dev/null; then
-			printf '%s\n' "${resolved}"
-			return 0
-		fi
-	done
-	return 1
-}
-
-chinadns_append_airport_groups() {
-	local outfile="$1"
-	local cdns_line="$2"
-	local targets=""
-	local sep="$(printf '\037')"
-	local idx=0
-	local target_count=0
-	local sidecar_port=7914
-	local target_id="" airport_identity="" airport_label="" airport_plan=""
-	local airport_domain_file="" urls_file=""
-
-	[ "${AIRPORT_DNS_ACTIVE}" = "1" ] || return 0
-	targets="$(fss_airport_runtime_iter_targets_tsv 2>/dev/null)" || return 0
-	[ -n "${targets}" ] || return 0
-	rm -f /tmp/smartdns_airport_sidecar_*.conf >/dev/null 2>&1
-	local _stale_sc_pids=""
-	_stale_sc_pids="$(ps w 2>/dev/null | awk '/[s]martdns.*smartdns_airport_sidecar_/{print $1}')"
-	[ -n "${_stale_sc_pids}" ] && kill ${_stale_sc_pids} >/dev/null 2>&1 || true
-
-	target_count="$(printf '%s\n' "${targets}" | sed '/^[[:space:]]*$/d' | wc -l | tr -d ' ')"
-
-	# ChinaDNS-NG supports up to 20 custom groups (node/white/black/router/null use up to 5).
-	# Up to 12 airport/policy strategy groups run natively in ChinaDNS-NG; above 12, consolidate into one lightweight smartdns sidecar.
-	if [ "${target_count}" -gt 12 ]; then
-		fss_require_dns_smartdns || return 1
-	local sidecar_file="/tmp/smartdns_airport_sidecar_all.conf"
-		cat > "${sidecar_file}" <<-EOF
-			bind 127.0.0.1:${sidecar_port}
-			cache-size 256
-			prefetch-domain no
-			speed-check-mode none
-			ca-file /etc/ssl/certs/ca-certificates.crt
-		EOF
-		[ "${ss_basic_node_ipv4_only}" = "1" ] && echo "force-AAAA-SOA yes" >> "${sidecar_file}"
-		local proto="" raw="" addr="" port="" host="" host_ip="" target_ip="" grp=""
-		while IFS="${sep}" read -r target_id airport_identity airport_label airport_plan airport_domain_file urls_file
-		do
-			[ -n "${target_id}" ] && [ -s "${airport_domain_file}" ] && [ -s "${urls_file}" ] || continue
-			grp="$(smartdns_airport_group_name "${target_id}" 2>/dev/null)" || continue
-			printf 'domain-set -name %s -file %s\n' "${grp}" "${airport_domain_file}" >> "${sidecar_file}"
-			printf 'domain-rules /domain-set:%s/ -c none -n %s\n' "${grp}" "${grp}" >> "${sidecar_file}"
-			while IFS="${sep}" read -r proto raw addr port host host_ip
-			do
-				[ -n "${proto}" ] || continue
-				target_ip=""
-				if [ -n "${host_ip}" ]; then
-					target_ip="${host_ip}"
-				elif [ -n "${host}" ]; then
-					target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
-				fi
-				case "${proto}" in
-				https)
-					if [ -n "${target_ip}" ]; then
-						printf 'server-https %s -group %s -exclude-default-group -host-ip %s\n' "${raw}" "${grp}" "${target_ip}" >> "${sidecar_file}"
-					else
-						printf 'server-https %s -group %s -exclude-default-group\n' "${raw}" "${grp}" >> "${sidecar_file}"
-					fi
-					;;
-				tls)
-					if [ -n "${target_ip}" ] && [ -n "${host}" ]; then
-						printf 'server-tls %s:%s -group %s -exclude-default-group -host-ip %s\n' "${host}" "${port}" "${grp}" "${target_ip}" >> "${sidecar_file}"
-					else
-						printf 'server-tls %s -group %s -exclude-default-group\n' "${raw#tls://}" "${grp}" >> "${sidecar_file}"
-					fi
-					;;
-				quic)
-					if [ -n "${target_ip}" ]; then
-						printf 'server-quic %s -group %s -exclude-default-group -host-ip %s\n' "${raw}" "${grp}" "${target_ip}" >> "${sidecar_file}"
-					else
-						printf 'server-quic %s -group %s -exclude-default-group\n' "${raw}" "${grp}" >> "${sidecar_file}"
-					fi
-					;;
-				tcp)
-					[ -n "${addr}" ] && printf 'server-tcp %s -group %s -exclude-default-group\n' "$(smartdns_format_addr "${addr}" "${port}")" "${grp}" >> "${sidecar_file}"
-					;;
-				udp)
-					[ -n "${addr}" ] && printf 'server %s -group %s -exclude-default-group\n' "$(smartdns_format_addr "${addr}" "${port}")" "${grp}" >> "${sidecar_file}"
-					;;
-				esac
-			done <<-EOF
-			$(fss_airport_runtime_iter_dns_items_tsv_from_file "${urls_file}" 2>/dev/null)
-			EOF
-		done <<-EOF
-		${targets}
-		EOF
-		if [ -s "${FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE}" ]; then
-			echo_date "ℹ️检测到 ${target_count} 组机场/域名专属 DNS 策略，启动统一旁路 smartdns（127.0.0.1:${sidecar_port}）以避免超过 chinadns-ng 自定义组上限。"
-			run_bg smartdns -f -p - -c "${sidecar_file}"
-			cat >> "${outfile}" <<-EOF
-				# 机场及域名策略专属节点域名（统一旁路 smartdns）
-				group airport_1
-				group-dnl ${FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE}
-				group-upstream udp://127.0.0.1#${sidecar_port}
-				group-ipset ignlist,ignlist6
-
-			EOF
-		fi
-		return 0
-	fi
-
-	while IFS="${sep}" read -r target_id airport_identity airport_label airport_plan airport_domain_file urls_file
-	do
-		[ -n "${target_id}" ] && [ -s "${airport_domain_file}" ] && [ -s "${urls_file}" ] || continue
-		idx=$((idx + 1))
-
-		local native_list=""
-		local sidecar_file="/tmp/smartdns_airport_sidecar_${idx}.conf"
-		local sidecar_has=0
-		local proto="" raw="" addr="" port="" host="" host_ip=""
-		local target_ip="" entry="" req_path="" no_scheme=""
-
-		while IFS="${sep}" read -r proto raw addr port host host_ip
-		do
-			[ -n "${proto}" ] || continue
-			entry=""
-			case "${proto}" in
-			https)
-				no_scheme="${raw#*://}"
-				case "${no_scheme}" in
-				*/*) req_path="/${no_scheme#*/}" ;;
-				*) req_path="/dns-query" ;;
-				esac
-				if [ -n "${host}" ]; then
-					target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
-					[ -n "${target_ip}" ] && entry="https://${host}@${target_ip}#${port}${req_path}"
-				elif [ -n "${addr}" ]; then
-					entry="https://${addr}#${port}${req_path}"
-				fi
-				;;
-			tls)
-				if [ -n "${host_ip}" ] && [ -n "${host}" ]; then
-					entry="tls://${host}@${host_ip}#${port}"
-				elif [ -n "${host}" ]; then
-					target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
-					[ -n "${target_ip}" ] && entry="tls://${host}@${target_ip}#${port}"
-				elif [ -n "${addr}" ]; then
-					entry="tls://${addr}#${port}"
-				fi
-				;;
-			tcp|udp)
-				if [ -n "${addr}" ]; then
-					entry="${proto}://${addr}#${port}"
-				fi
-				;;
-			quic)
-				if [ "${sidecar_has}" = "0" ]; then
-					cat > "${sidecar_file}" <<-EOF
-						bind 127.0.0.1:${sidecar_port}
-						cache-size 256
-						prefetch-domain no
-						speed-check-mode none
-					EOF
-					[ "${ss_basic_node_ipv4_only}" = "1" ] && echo "force-AAAA-SOA yes" >> "${sidecar_file}"
-					sidecar_has=1
-				fi
-				target_ip=""
-				[ -n "${host}" ] && target_ip="$(chinadns_resolve_airport_host_ip "${host}" 2>/dev/null || true)"
-				if [ -n "${target_ip}" ]; then
-					printf 'server-quic %s -host-ip %s\n' "${raw}" "${target_ip}" >> "${sidecar_file}"
-				else
-					printf 'server-quic %s\n' "${raw}" >> "${sidecar_file}"
-				fi
-				;;
-			esac
-			if [ -n "${entry}" ]; then
-				if [ -n "${native_list}" ]; then
-					native_list="${native_list},${entry}"
-				else
-					native_list="${entry}"
-				fi
-			fi
-		done <<-EOF
-		$(fss_airport_runtime_iter_dns_items_tsv_from_file "${urls_file}" 2>/dev/null)
-		EOF
-
-		if [ -n "${native_list}" ]; then
-			rm -f "${sidecar_file}" >/dev/null 2>&1
-			echo_date "ℹ️机场【${airport_label:-${airport_identity}}】（${target_id}）专属 DNS 由 chinadns-ng 原生接管，无需启动 smartdns。"
-			cat >> "${outfile}" <<-EOF
-				# 机场【${airport_label:-${airport_identity}}】（${target_id}）专属节点域名（chinadns-ng 原生）
-				group airport_${idx}
-				group-dnl ${airport_domain_file}
-				group-upstream ${native_list}
-				group-ipset ignlist,ignlist6
-
-			EOF
-		elif [ "${sidecar_has}" = "1" ] && [ -s "${sidecar_file}" ]; then
-			echo_date "ℹ️机场【${airport_label:-${airport_identity}}】（${target_id}）专属 DNS 暂无法由 chinadns-ng 原生覆盖，启动极简旁路 smartdns（127.0.0.1:${sidecar_port}）。"
-			run_bg smartdns -f -p - -c "${sidecar_file}"
-			cat >> "${outfile}" <<-EOF
-				# 机场【${airport_label:-${airport_identity}}】（${target_id}）专属节点域名（极简旁路 smartdns）
-				group airport_${idx}
-				group-dnl ${airport_domain_file}
-				group-upstream udp://127.0.0.1#${sidecar_port}
-				group-ipset ignlist,ignlist6
-
-			EOF
-			sidecar_port=$((sidecar_port + 1))
-		fi
-	done <<-EOF
-	${targets}
-	EOF
-}
-
 	# 机场专属 DNS 域名引导文件并入 group node（均走国内直连上游，节省 chinadns-ng 自定义组配额）
 	local node_dnl_list=""
 	[ -s /tmp/ss_node_domains.txt ] && node_dnl_list="/tmp/ss_node_domains.txt"
@@ -935,7 +1036,10 @@ chinadns_append_airport_groups() {
 
 		EOF
 	fi
-	chinadns_append_airport_groups "${chng_conf}" "${CDNS_LINE}"
+	chinadns_append_airport_groups "${chng_conf}" "${CDNS_LINE}" || {
+		rm -f "${chng_conf}"
+		return 1
+	}
 
 	cat >>"${chng_conf}" <<-EOF
 		# 域名白名单
@@ -1055,7 +1159,16 @@ chinadns_append_airport_groups() {
 }
 
 start_chinadns_ng(){
-	chinadns_generate_runtime_conf "/tmp/chinadns_ng.conf" || return 1
+	local chng_conf="/tmp/chinadns_ng.conf"
+	local chng_tmp="${chng_conf}.$$"
+	chinadns_generate_runtime_conf "${chng_tmp}" || {
+		rm -f "${chng_tmp}"
+		return 1
+	}
+	mv -f "${chng_tmp}" "${chng_conf}" || {
+		rm -f "${chng_tmp}"
+		return 1
+	}
 	echo_date "🆗 chinadns-ng配置文件生成完毕，位于/tmp/chinadns_ng.conf"
 	echo_date "⚡️ 开启chinadns-ng，用于所有域名的DNS解析..."
 	rm -rf /tmp/chinadns@cache.db >/dev/null 2>&1
@@ -1096,17 +1209,40 @@ start_chinadns_ng(){
 	echo_date "---------------------------------------------------------"
 }
 
+chinadns_wait_tcp_udp_ready() {
+	local wait_port="$1" watch_pid="${2:-}"
+	if [ -n "${watch_pid}" ]; then
+		fss_wait_service --bin chinadns-ng --port "${wait_port}" --proto udp --pid "${watch_pid}" --soft >/dev/null 2>&1 || return $?
+		fss_wait_service --bin chinadns-ng --port "${wait_port}" --proto tcp --pid "${watch_pid}" --soft >/dev/null 2>&1 || return $?
+	else
+		fss_wait_service --bin chinadns-ng --port "${wait_port}" --proto udp --soft >/dev/null 2>&1 || return $?
+		fss_wait_service --bin chinadns-ng --port "${wait_port}" --proto tcp --soft >/dev/null 2>&1 || return $?
+	fi
+	return 0
+}
+
 reload_chinadns_cache() {
 	local op="${1:-apply}"
 	local target_domain="${2:-}"
-	local conf="/tmp/chinadns_ng.conf"
-	local pids="" i=0 dm_pids="" dns_plan=""
+	local conf="${FSS_CHINADNS_CONF:-/tmp/chinadns_ng.conf}"
+	local cache_db="${FSS_CHINADNS_CACHE_DB:-/tmp/chinadns_cache.db}"
+	local cache_db_dump="${FSS_CHINADNS_CACHE_DUMP:-/tmp/chinadns@cache.db}"
+	local verdict_db="${FSS_CHINADNS_VERDICT_DB:-/tmp/chinadns_verdict_cache.db}"
+	local verdict_db_dump="${FSS_CHINADNS_VERDICT_DUMP:-/tmp/chinadns@verdict-cache.db}"
+	local cache_mgr="${FSS_DNS_CACHE_MGR:-/koolshare/bin/dns_cache_mgr}"
+	local cache_dir="${cache_db%/*}"
+	local bak_conf="${conf}.cachebak.$$"
+	local new_conf="${conf}.cachenext.$$"
+	local bak_cache_dir="${cache_dir}/.fss_chng_cachebak.$$"
+	local pids="" dm_pids="" dns_plan="" _f="" _chng_pid="" _rb_pid=""
+	local _chng_wait_port="7913"
+	[ "${ss_basic_dns_serverx}" = "1" ] && _chng_wait_port="53"
 
 	dns_plan="$(dbus get ss_basic_dns_plan 2>/dev/null)"
 	[ -n "${dns_plan}" ] || dns_plan="1"
 	if [ "$(dbus get ss_basic_enable 2>/dev/null)" != "1" ] || [ "${dns_plan}" = "2" ] || ! pidof chinadns-ng >/dev/null 2>&1 || [ ! -r "${conf}" ]; then
 		if [ "${op}" = "flush" ]; then
-			rm -f /tmp/chinadns_cache.db /tmp/chinadns@cache.db /tmp/chinadns_verdict_cache.db /tmp/chinadns@verdict-cache.db
+			rm -f "${cache_db}" "${cache_db_dump}" "${verdict_db}" "${verdict_db_dump}"
 		fi
 		echo "CHINADNS_SAVED_IDLE"
 		return 0
@@ -1114,9 +1250,19 @@ reload_chinadns_cache() {
 
 	chinadns_load_cache_cfg
 
+	if [ "${op}" = "remove" ] && [ -z "${target_domain}" ]; then
+		echo "missing domain" >&2
+		return 1
+	fi
+
+	cp -f "${conf}" "${bak_conf}" 2>/dev/null || {
+		echo "备份 chinadns-ng 原配置失败" >&2
+		return 1
+	}
+
+	local have_staged_conf=0
 	if [ "${op}" = "apply" ]; then
-		local block_file="/tmp/chinadns_cache_block.$$"
-		local new_conf="${conf}.$$"
+		local block_file="${cache_dir}/chinadns_cache_block.$$"
 		chinadns_write_cache_block > "${block_file}"
 		if grep -q '^# === FANCYSS_CHNG_CACHE_BEGIN ===' "${conf}" 2>/dev/null; then
 			awk -v bf="${block_file}" '
@@ -1141,75 +1287,129 @@ reload_chinadns_cache() {
 			' "${conf}" > "${new_conf}"
 		fi
 		rm -f "${block_file}"
-		if [ -s "${new_conf}" ]; then
-			mv -f "${new_conf}" "${conf}"
-		else
-			rm -f "${new_conf}"
+		if [ ! -s "${new_conf}" ]; then
+			rm -f "${new_conf}" "${bak_conf}"
+			echo "生成 chinadns-ng 缓存配置失败，已保留原运行状态" >&2
 			return 1
 		fi
-	fi
-
-	if [ "${op}" = "remove" ]; then
-		if [ -z "${target_domain}" ]; then
-			echo "missing domain" >&2
-			return 1
-		fi
+		have_staged_conf=1
+	elif [ "${op}" = "remove" ]; then
 		# Ensure cache-db is present so SIGTERM dumps and restart reloads remaining entries.
 		if ! grep -q '^cache-db ' "${conf}" 2>/dev/null; then
 			pids=$(pidof chinadns-ng 2>/dev/null || true)
 			[ -n "${pids}" ] && kill -USR1 ${pids} >/dev/null 2>&1 || true
 			usleep 120000 2>/dev/null || sleep 1
-			[ -s /tmp/chinadns@cache.db ] && mv -f /tmp/chinadns@cache.db /tmp/chinadns_cache.db 2>/dev/null || true
-			sed -i 's/^[ \t]*#cache-db /cache-db /' "${conf}" 2>/dev/null || true
-			grep -q '^cache-db ' "${conf}" 2>/dev/null || echo "cache-db /tmp/chinadns_cache.db" >> "${conf}"
+			[ -s "${cache_db_dump}" ] && mv -f "${cache_db_dump}" "${cache_db}" 2>/dev/null || true
+			cp -f "${conf}" "${new_conf}" 2>/dev/null || {
+				rm -f "${bak_conf}"
+				return 1
+			}
+			sed -i 's/^[ \t]*#cache-db /cache-db /' "${new_conf}" 2>/dev/null || true
+			grep -q '^cache-db ' "${new_conf}" 2>/dev/null || echo "cache-db ${cache_db}" >> "${new_conf}"
+			have_staged_conf=1
 		fi
 	fi
 
 	fss_stop_proc_graceful chinadns-ng 3500 3000
 
+	# Snapshot existing cache DB files so a failed remove or startup can roll back cleanly.
+	mkdir -p "${bak_cache_dir}" 2>/dev/null || true
+	for _f in "${cache_db}" "${cache_db_dump}" "${verdict_db}" "${verdict_db_dump}"; do
+		[ -e "${_f}" ] && cp -f "${_f}" "${bak_cache_dir}/" 2>/dev/null || true
+	done
+
+	local op_err=""
 	if [ "${op}" = "flush" ]; then
-		rm -f /tmp/chinadns_cache.db /tmp/chinadns@cache.db /tmp/chinadns_verdict_cache.db /tmp/chinadns@verdict-cache.db
+		rm -f "${cache_db}" "${cache_db_dump}" "${verdict_db}" "${verdict_db_dump}"
 	elif [ "${op}" = "remove" ]; then
-		if [ -s /tmp/chinadns_cache.db ] && [ -x /koolshare/bin/dns_cache_mgr ]; then
-			/koolshare/bin/dns_cache_mgr -f /tmp/chinadns_cache.db -r "${target_domain}" >/dev/null 2>&1 || true
+		local _removed_any=0
+		if [ -s "${cache_db}" ]; then
+			if [ ! -x "${cache_mgr}" ]; then
+				op_err="缺少 dns_cache_mgr，无法删除 DNS 缓存条目"
+			elif ! "${cache_mgr}" -f "${cache_db}" -r "${target_domain}" >/dev/null 2>&1; then
+				op_err="删除 DNS 缓存条目失败：${target_domain}"
+			else
+				_removed_any=1
+			fi
 		fi
-		if [ -s /tmp/chinadns_verdict_cache.db ]; then
-			awk -v tgt="$(printf '%s' "${target_domain}" | tr 'A-Z' 'a-z')" '
+		if [ -z "${op_err}" ] && [ -s "${verdict_db}" ]; then
+			if awk -v tgt="$(printf '%s' "${target_domain}" | tr 'A-Z' 'a-z')" '
 				{
 					d = tolower($2)
 					n = length(d); m = length(tgt)
 					if (d == tgt || (n > m && substr(d, n - m) == "." tgt)) next
 					print
 				}
-			' /tmp/chinadns_verdict_cache.db > /tmp/chinadns_verdict_cache.db.$$ && mv -f /tmp/chinadns_verdict_cache.db.$$ /tmp/chinadns_verdict_cache.db
+			' "${verdict_db}" > "${verdict_db}.$$" && mv -f "${verdict_db}.$$" "${verdict_db}"; then
+				_removed_any=1
+			else
+				rm -f "${verdict_db}.$$"
+				op_err="删除判决缓存条目失败：${target_domain}"
+			fi
+		fi
+		if [ -z "${op_err}" ] && [ "${_removed_any}" != "1" ]; then
+			op_err="未找到可操作的 chinadns-ng 缓存文件"
 		fi
 	else
 		# apply: clear db unless persist=1; if persist=1, purge any newly ignored domains from existing db
 		if [ "${CHNG_CACHE_PERSIST}" != "1" ] || [ "${CHNG_CACHE_ENABLE}" = "0" ] || [ "${CHNG_CACHE_SIZE}" = "0" ]; then
-			rm -f /tmp/chinadns_cache.db /tmp/chinadns@cache.db
-		elif [ -s /tmp/chinadns_cache.db ] && [ -x /koolshare/bin/dns_cache_mgr ]; then
+			rm -f "${cache_db}" "${cache_db_dump}"
+		elif [ -s "${cache_db}" ] && [ -x "${cache_mgr}" ]; then
 			local _ig=""
 			for _ig in $(chinadns_emit_nocache_domains); do
-				/koolshare/bin/dns_cache_mgr -f /tmp/chinadns_cache.db -r "${_ig}" >/dev/null 2>&1 || true
+				"${cache_mgr}" -f "${cache_db}" -r "${_ig}" >/dev/null 2>&1 || true
 			done
 		fi
 		if [ "${CHNG_VERDICT_PERSIST}" != "1" ] || [ "${CHNG_VERDICT_ENABLE}" = "0" ] || [ "${CHNG_VERDICT_SIZE}" = "0" ]; then
-			rm -f /tmp/chinadns_verdict_cache.db /tmp/chinadns@verdict-cache.db
+			rm -f "${verdict_db}" "${verdict_db_dump}"
 		fi
 	fi
 
-	env -i PATH=${PATH} chinadns-ng -C "${conf}" </dev/null >/dev/null 2>&1 &
-	local _chng_pid=$!
-	local _chng_wait_port="7913"
-	[ "${ss_basic_dns_serverx}" = "1" ] && _chng_wait_port="53"
-	fss_wait_service --bin chinadns-ng --port "${_chng_wait_port}" --proto udp --pid "${_chng_pid}" --soft >/dev/null 2>&1 || true
-	dm_pids=$(pidof dnsmasq 2>/dev/null || true)
-	[ -z "${dm_pids}" ] || kill -HUP ${dm_pids} >/dev/null 2>&1 || true
-	if [ "${op}" = "remove" ]; then
-		echo "CHINADNS_REMOVED"
-	else
-		acknowledge_dns_settings >/dev/null 2>&1 || true
-		echo "CHINADNS_RELOADED"
+	if [ -z "${op_err}" ]; then
+		if [ "${have_staged_conf}" = "1" ] && ! mv -f "${new_conf}" "${conf}"; then
+			op_err="替换 chinadns-ng 配置文件失败"
+		fi
 	fi
-	return 0
+
+	if [ -z "${op_err}" ]; then
+		env -i PATH=${PATH} chinadns-ng -C "${conf}" </dev/null >/dev/null 2>&1 &
+		_chng_pid=$!
+		if chinadns_wait_tcp_udp_ready "${_chng_wait_port}" "${_chng_pid}"; then
+			rm -rf "${bak_conf}" "${new_conf}" "${bak_cache_dir}"
+			dm_pids=$(pidof dnsmasq 2>/dev/null || true)
+			[ -z "${dm_pids}" ] || kill -HUP ${dm_pids} >/dev/null 2>&1 || true
+			if [ "${op}" = "remove" ]; then
+				echo "CHINADNS_REMOVED"
+			else
+				acknowledge_dns_settings >/dev/null 2>&1 || true
+				echo "CHINADNS_RELOADED"
+			fi
+			return 0
+		fi
+		[ -n "${_chng_pid}" ] && kill "${_chng_pid}" >/dev/null 2>&1 || true
+		fss_stop_proc_graceful chinadns-ng 3500 3000
+		op_err="chinadns-ng 重载启动失败（端口 ${_chng_wait_port} UDP/TCP 未就绪）"
+	fi
+
+	# Rollback: restore previous config & cache files and restart the original resolver.
+	rm -f "${new_conf}"
+	if [ -d "${bak_cache_dir}" ]; then
+		rm -f "${cache_db}" "${cache_db_dump}" "${verdict_db}" "${verdict_db_dump}"
+		for _f in "${bak_cache_dir}"/*; do
+			[ -e "${_f}" ] && mv -f "${_f}" "${cache_dir}/" 2>/dev/null || true
+		done
+		rm -rf "${bak_cache_dir}"
+	fi
+	if [ -s "${bak_conf}" ] && mv -f "${bak_conf}" "${conf}"; then
+		env -i PATH=${PATH} chinadns-ng -C "${conf}" </dev/null >/dev/null 2>&1 &
+		_rb_pid=$!
+		if chinadns_wait_tcp_udp_ready "${_chng_wait_port}" "${_rb_pid}"; then
+			echo "${op_err}，已自动回滚并恢复原 chinadns-ng 服务" >&2
+			return 1
+		fi
+		[ -n "${_rb_pid}" ] && kill "${_rb_pid}" >/dev/null 2>&1 || true
+	fi
+	rm -f "${bak_conf}"
+	echo "${op_err}，且自动回滚恢复 chinadns-ng 失败，请重启插件" >&2
+	return 2
 }

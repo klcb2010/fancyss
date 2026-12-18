@@ -64,6 +64,7 @@ FSS_NODE_DIRECT_RUNTIME_FILE="/tmp/ss_node_domains.txt"
 FSS_NODE_DIRECT_RUNTIME_OTHER_FILE="/tmp/ss_node_domains_other.txt"
 FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE="/tmp/ss_node_domains_airport.txt"
 FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE="/tmp/ss_node_domains_airport_dns.txt"
+FSS_NODE_DIRECT_RETRY_FILE="/tmp/.fss_node_direct_dns.pending"
 FSS_NODE_DIRECT_CACHE_META_FILE="/koolshare/configs/fancyss/node_direct_domains.meta"
 FSS_NODE_JSON_CACHE_DIR="/koolshare/configs/fancyss/node_json_cache"
 FSS_NODE_JSON_CACHE_META_FILE="/koolshare/configs/fancyss/node_json_cache.meta"
@@ -96,8 +97,8 @@ def hard_retired_reason:
 	| (.[$p+"kcp_seed"] // "" | tostring) as $kcp_s
 	| if ($t != "3" and $t != "4") then ""
 	  elif $uj == "1" then
-		(.[$p+"json"] // "" | tostring) as $jb64
-		| (try ($jb64 | @base64d) catch "") as $jtxt
+		(.[$p+"json"] // "" | tostring) as $jraw
+		| (if ($jraw | test("^[[:space:]]*\\{")) then $jraw else (try ($jraw | @base64d) catch "") end) as $jtxt
 		| if ($jtxt != "" and ($jtxt | test("\"allowInsecure\"[[:space:]]*:[[:space:]]*true"))) then
 			"自定义 JSON 中包含 allowInsecure: true。Xray-core 新版本已于 2026-06-01 彻底移除该不安全参数（此为 Xray-core 上游安全策略，并非 fancyss 插件故障）；请升级服务端使用正规证书，或改用 pinnedPeerCertSha256 / verifyPeerCertByName"
 		  else "" end
@@ -132,6 +133,8 @@ def allow_insecure_flag_reason:
 	  elif (($t == "3" or $t == "4") and $uj != "1" and $sec == "tls" and ((.[$p+"network_security_ai"] // "" | tostring) == "1")
 	        and ($t == "3" or ($net != "xdrive" and ((.xray_prot // "" | tostring | ascii_downcase) as $xp | $xp != "socks" and $xp != "socks5")))) then
 		"开启了已移除的跳过证书验证 (allowInsecure)。Xray-core 新版本已于 2026-06-01 彻底移除该不安全参数（此为 Xray-core 上游安全策略，并非 fancyss 插件故障）；请取消勾选“跳过证书验证 (AllowInsecure)”，升级服务端使用正规证书，或改用 pinnedPeerCertSha256 / verifyPeerCertByName"
+	  elif ($t == "4" and $uj != "1" and $net == "xhttp" and ((.xray_xhttp_extra // "" | tostring) | test("\"allowInsecure\"[[:space:]]*:[[:space:]]*true"))) then
+		"xhttp extra / downloadSettings 中开启了已移除的跳过证书验证 (allowInsecure)。Xray-core 新版本已于 2026-06-01 彻底移除该不安全参数（此为 Xray-core 上游安全策略，并非 fancyss 插件故障）；请在订阅中开启「强制安全」或移除 downloadSettings.tlsSettings.allowInsecure"
 	  else "" end;
 def retired_reason:
 	hard_retired_reason as $h | if $h != "" then $h else allow_insecure_flag_reason end;
@@ -159,6 +162,26 @@ FSS_REFERENCE_NOTICE_DBUS_KEY_LEGACY="fss_reference_notice"
 FSS_REFERENCE_NOTICE_TS_DBUS_KEY_LEGACY="fss_reference_notice_ts"
 FSS_AIRPORT_PROFILE_FILE="/koolshare/ss/rules/airport-profile.json"
 FSS_AIRPORT_SPECIAL_INDEX_FILE="/koolshare/configs/fancyss/airport_special.list"
+
+fss_decode_json_field_plain() {
+	local raw="$1"
+	[ -n "${raw}" ] || return 1
+	case "${raw}" in
+	\{*) printf '%s' "${raw}"; return 0 ;;
+	*\{*)
+		if [ "$(printf '%s' "${raw}" | tr -d ' \t\r\n' | cut -c1)" = "{" ]; then
+			printf '%s' "${raw}"
+			return 0
+		fi ;;
+	esac
+	fss_b64_decode "${raw}" 2>/dev/null
+}
+
+fss_json_field_has_allow_insecure() {
+	local txt=""
+	txt="$(fss_decode_json_field_plain "$1")" || return 1
+	[ -n "${txt}" ] && printf '%s' "${txt}" | grep -Eq '"allowInsecure"[[:space:]]*:[[:space:]]*true'
+}
 
 fss_pick_node_tool() {
 	if [ -n "${FSS_NODE_TOOL_PICKED:-}" ]; then
@@ -1324,6 +1347,7 @@ fss_clear_v2_nodes() {
 		"${FSS_NODE_DIRECT_RUNTIME_AIRPORT_FILE}" \
 		"${FSS_NODE_DIRECT_RUNTIME_OTHER_FILE}" \
 		"${FSS_NODE_DIRECT_RUNTIME_AIRPORT_DNS_FILE}" \
+		"${FSS_NODE_DIRECT_RETRY_FILE}" \
 		"${FSS_NODE_DIRECT_CACHE_META_FILE}" >/dev/null 2>&1
 	fss_clear_airport_special_confs >/dev/null 2>&1 || true
 	dbus list fss_node_ | while IFS= read -r line
@@ -1339,6 +1363,7 @@ fss_clear_v2_nodes() {
 	dbus remove "${FSS_CURRENT_NODE_IDENTITY_DBUS_KEY_LEGACY}"
 	dbus remove "${FSS_FAILOVER_NODE_IDENTITY_DBUS_KEY_LEGACY}"
 	fss_clear_reference_notice
+	dbus remove fss_data_airport_dns_conflicts >/dev/null 2>&1 || true
 	dbus remove fss_node_next_id
 	dbus remove fss_data_schema
 	fss_set_storage_schema_cache 1
@@ -2563,6 +2588,8 @@ fss_node_direct_cache_differs_from_runtime() {
 	local runtime_exists="0"
 	local airport_exists="0"
 	local tmp_cache="" tmp_runtime="" rc=0
+
+	[ -n "${FSS_NODE_DIRECT_RETRY_FILE:-}" ] && [ -f "${FSS_NODE_DIRECT_RETRY_FILE}" ] && return 0
 
 	[ -s "${FSS_NODE_DIRECT_CACHE_FILE}" ] && cache_exists="1"
 	[ -s "${FSS_NODE_DIRECT_RUNTIME_FILE}" ] && runtime_exists="1"

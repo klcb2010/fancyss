@@ -97,18 +97,39 @@ hot_resolver_pids() {
 }
 
 hot_sync_dns() (
+	local dns_dir="${FSS_DNS_TMP_DIR:-/tmp}"
 	local next="${HOT_STATE_DIR}/black_list.next" pending="${HOT_STATE_DIR}/dns.pending"
-	local bin=chinadns-ng conf=/tmp/chinadns_ng.conf flag=-C pids port cache ip set i
-	local static_set="fss_hot_bl_$$"
+	local noipset_file="${dns_dir}/smartdns_chnlist_noipset.txt"
+	local noipset_stamp="${dns_dir}/.fss_smartdns_noipset.stamp"
+	local noipset_next="${HOT_STATE_DIR}/chnlist_noipset.next.$$"
+	local conf_next="${HOT_STATE_DIR}/smartdns_fancyss.conf.next.$$"
+	local bin=chinadns-ng conf="${dns_dir}/chinadns_ng.conf" flag=-C pids port cache ip set i
+	local static_set="fss_hot_bl_$$" static_set6="fss_hot_bl6_$$" has_bl6=0
+	local noipset_stale="0" _cur_ns_sig="" _saved_ns_sig="" _new_ns_sig="" _bl_same="0"
 	fss_write_black_domains "${FSS_SHUNT_RUNTIME_PROXY_FILE}" > "$next" || return 1
-	if [ ! -f "$pending" ] && cmp -s "$next" /tmp/black_list.txt; then
-		rm -f "$next"
-		return 0
+	if cmp -s "$next" "${dns_dir}/black_list.txt"; then
+		_bl_same="1"
+	fi
+	if [ ! -f "$pending" ] && [ "${_bl_same}" = "1" ]; then
+		if [ "$ss_basic_dns_plan" = "2" ] && [ -s "${dns_dir}/chnlist.txt" ]; then
+			if [ ! -r "${noipset_file}" ] || [ ! -r "${noipset_stamp}" ]; then
+				noipset_stale="1"
+			elif type smartdns_chnlist_noipset_sig >/dev/null 2>&1 || [ -r /koolshare/scripts/ss_dns_smartdns.sh ]; then
+				type smartdns_chnlist_noipset_sig >/dev/null 2>&1 || . /koolshare/scripts/ss_dns_smartdns.sh
+				_cur_ns_sig="$(smartdns_chnlist_noipset_sig "${FSS_SHUNT_RUNTIME_PROXY_FILE}" 2>/dev/null || true)"
+				read -r _saved_ns_sig < "${noipset_stamp}" 2>/dev/null || _saved_ns_sig=""
+				[ -n "${_cur_ns_sig}" ] && [ "${_cur_ns_sig}" != "${_saved_ns_sig}" ] && noipset_stale="1"
+			fi
+		fi
+		if [ "${noipset_stale}" = "0" ]; then
+			rm -f "$next"
+			return 0
+		fi
 	fi
 	apply_progress shunt "同步 DNS 域名规则"
 	pids=$(hot_resolver_pids "$bin" "$conf")
 	if [ -z "$pids" ] && [ "$ss_basic_dns_plan" = 2 ]; then
-		bin=smartdns; conf=/tmp/smartdns_fancyss.conf; flag=-c
+		bin=smartdns; conf="${dns_dir}/smartdns_fancyss.conf"; flag=-c
 		pids=$(hot_resolver_pids "$bin" "$conf")
 	fi
 	[ -r "$conf" ] && { [ -n "$pids" ] || [ -f "$pending" ]; } || return 1
@@ -116,19 +137,48 @@ hot_sync_dns() (
 		grep -Fqx "domain-set -name shunt_proxy -file ${FSS_SHUNT_RUNTIME_PROXY_FILE}" "$conf" || return 1
 		[ -f "${FSS_SHUNT_RUNTIME_PROXY_FILE}" ] || : > "${FSS_SHUNT_RUNTIME_PROXY_FILE}" || return 1
 		cache=$(awk '$1=="cache-file"{print $2;exit}' "$conf")
-		case "$cache" in /tmp/smartdns_*.cache) [ "${cache%/*}" = /tmp ] || return 1 ;; *) return 1 ;; esac
+		case "$cache" in "${dns_dir}"/smartdns_*.cache) [ "${cache%/*}" = "${dns_dir}" ] || return 1 ;; *) return 1 ;; esac
 		port=$(awk '$1=="bind"{p=$2;sub(/^.*:/,"",p);print p;exit}' "$conf")
+		if ! type smartdns_write_chnlist_noipset_domains >/dev/null 2>&1 || ! type smartdns_sync_chnlist_noipset_conf >/dev/null 2>&1; then
+			. /koolshare/scripts/ss_dns_smartdns.sh || return 1
+		fi
 	else
 		port=$(awk '$1=="bind-port"{p=$2;sub(/@.*/,"",p);print p;exit}' "$conf")
 	fi
 	case "$port" in 53|7913) ;; *) return 1 ;; esac
 
-	# black_list also holds user CIDRs and the static service ranges. Prepare
-	# their replacement before invalidating any answers learned by the old DNS.
+	# black_list and black_list6 hold user CIDRs and static service ranges. Prepare
+	# both replacement sets atomically before invalidating any live DNS answers or sets.
 	ipset create "$static_set" nethash || return 1
-	trap 'ipset destroy "fss_hot_bl_$$" >/dev/null 2>&1 || :' EXIT
-	fss_blacklist_ipv4_entries | awk -v s="$static_set" 'NF{print "add " s " " $1}' | ipset -! -R || return 1
-	touch "$pending" && mv -f "$next" /tmp/black_list.txt || return 1
+	trap "ipset destroy \"${static_set}\" >/dev/null 2>&1 || :; ipset destroy \"${static_set6}\" >/dev/null 2>&1 || :; rm -f \"${dns_dir}/fss_hot_bl_$$.ipset\" \"${dns_dir}/fss_hot_bl6_$$.ipset\" \"${noipset_next}\" \"${conf_next}\" >/dev/null 2>&1 || :" EXIT
+	fss_blacklist_ipv4_entries | awk -v s="$static_set" 'NF{print "add " s " " $1}' > "${dns_dir}/fss_hot_bl_$$.ipset" || return 1
+	ipset -! -R < "${dns_dir}/fss_hot_bl_$$.ipset" >/dev/null 2>&1 || return 1
+	if ipset list -t black_list6 >/dev/null 2>&1; then
+		has_bl6=1
+		ipset create "$static_set6" hash:net family inet6 || return 1
+		if type fss_blacklist_ipv6_entries >/dev/null 2>&1; then
+			fss_blacklist_ipv6_entries | awk -v s="$static_set6" 'NF{print "add " s " " $1}' > "${dns_dir}/fss_hot_bl6_$$.ipset" || return 1
+			if [ -s "${dns_dir}/fss_hot_bl6_$$.ipset" ]; then
+				ipset -! -R < "${dns_dir}/fss_hot_bl6_$$.ipset" >/dev/null 2>&1 || return 1
+			fi
+		fi
+	fi
+	if [ "$bin" = smartdns ]; then
+		# Stage derived chnlist_noipset domain list and conditional config lines before touching live files.
+		smartdns_write_chnlist_noipset_domains "$noipset_next" "${FSS_SHUNT_RUNTIME_PROXY_FILE}" "$next" || return 1
+		smartdns_sync_chnlist_noipset_conf "$conf" "$noipset_next" "${FSS_SHUNT_RUNTIME_PROXY_FILE}" "$conf_next" "$noipset_file" || return 1
+	fi
+	touch "$pending" && mv -f "$next" "${dns_dir}/black_list.txt" || return 1
+	if [ "$bin" = smartdns ]; then
+		mv -f "$noipset_next" "$noipset_file" || return 1
+		if [ -s "${dns_dir}/chnlist.txt" ]; then
+			_new_ns_sig="$(smartdns_chnlist_noipset_sig "${FSS_SHUNT_RUNTIME_PROXY_FILE}" 2>/dev/null || true)"
+			[ -n "${_new_ns_sig}" ] && printf '%s\n' "${_new_ns_sig}" > "${noipset_stamp}" 2>/dev/null || true
+		else
+			rm -f "${noipset_stamp}" 2>/dev/null || true
+		fi
+		mv -f "$conf_next" "$conf" || return 1
+	fi
 	if [ -n "$pids" ]; then
 		kill $pids || return 1
 		i=0
@@ -144,15 +194,18 @@ hot_sync_dns() (
 		[ -z "$(hot_resolver_pids "$bin" "$conf")" ] || return 1
 	fi
 	ipset swap "$static_set" black_list || return 1
-	for set in black_list6 gfwlist gfwlist6; do
+	if [ "$has_bl6" = "1" ]; then
+		ipset swap "$static_set6" black_list6 || return 1
+	fi
+	for set in gfwlist gfwlist6; do
 		ipset flush "$set" || return 1
 	done
 	if [ "$bin" = smartdns ]; then
 		rm -f "$cache" || return 1
 	else
-		rm -f /tmp/chinadns_cache.db /tmp/chinadns_verdict_cache.db || return 1
+		rm -f "${dns_dir}/chinadns_cache.db" "${dns_dir}/chinadns_verdict_cache.db" || return 1
 	fi
-	run_bg "/koolshare/bin/$bin" "$flag" "$conf" 8>&-
+	run_bg "${FSS_HOT_BIN_DIR:-/koolshare/bin}/$bin" "$flag" "$conf" 8>&-
 	if [ -x /koolshare/bin/proc-tool ]; then
 		/koolshare/bin/proc-tool wait --bin "$bin" --port "$port" --proto udp --timeout-ms 5000 >/dev/null 2>&1 || return 1
 	else
@@ -171,13 +224,56 @@ hot_sync_dns() (
 	hot_log "代理域名清单已由 $bin 重新加载。"
 )
 
+hot_proc_start_time() {
+	local pid="$1"
+	[ -r "/proc/$pid/stat" ] || return 1
+	awk '{s=$0; sub(/^.*\) /, "", s); split(s, a, " "); if (a[20] ~ /^[0-9]+$/) print a[20]}' "/proc/$pid/stat" 2>/dev/null
+}
+
 hot_stop_helpers() {
-	local pid started
+	local pid started proto id
 	[ -f "$1" ] || return 0
-	while read -r pid started; do
+	while read -r pid started proto id; do
 		case "$pid" in ''|*[!0-9]*) continue ;; esac
-		[ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null)" != "$started" ] || kill "$pid" 2>/dev/null || :
+		[ "$(hot_proc_start_time "$pid")" != "$started" ] || kill "$pid" 2>/dev/null || :
+		case "$proto:$id" in
+		tuic:[0-9]*|ssr:[0-9]*)
+			rm -f "${FSS_SHUNT_SIDECAR_DIR}/${proto}_${id}.pid" 2>/dev/null || : ;;
+		esac
 	done <"$1"
+}
+
+hot_prune_unused_helpers() {
+	local helpers_file="$1" keep_ids_file="$2" want_obfs="${3:-0}"
+	local pid started proto id keep_file="${helpers_file}.keep.$$" keep=0
+	[ -s "$helpers_file" ] || return 0
+	: >"$keep_file"
+	while read -r pid started proto id; do
+		case "$pid" in ''|*[!0-9]*) continue ;; esac
+		keep=0
+		if [ -n "$id" ]; then
+			if [ -f "$keep_ids_file" ] && grep -Fxq "$id" "$keep_ids_file" 2>/dev/null; then
+				keep=1
+			fi
+		elif [ "$want_obfs" = "1" ]; then
+			# Legacy 2-column entry without proto/id belonged to obfs-local.
+			keep=1
+		fi
+		if [ "$keep" = "1" ]; then
+			printf '%s %s %s %s\n' "$pid" "$started" "$proto" "$id" >>"$keep_file"
+		else
+			[ "$(hot_proc_start_time "$pid")" != "$started" ] || kill "$pid" 2>/dev/null || :
+			case "$proto:$id" in
+			tuic:[0-9]*|ssr:[0-9]*)
+				rm -f "${FSS_SHUNT_SIDECAR_DIR}/${proto}_${id}.pid" 2>/dev/null || : ;;
+			esac
+		fi
+	done <"$helpers_file"
+	if [ -s "$keep_file" ]; then
+		mv -f "$keep_file" "$helpers_file"
+	else
+		rm -f "$keep_file" "$helpers_file"
+	fi
 }
 
 hot_save_fields() (
@@ -437,7 +533,7 @@ hot_write_candidate_config() {
 }
 
 hot_add_outbounds() {
-	local id tag artifact="$HOT_WORK/artifacts" port pid dependency
+	local id tag artifact="$HOT_WORK/artifacts" port pid started dependency
 	while IFS= read -r id; do
 		tag="proxy$id"
 		local stamp
@@ -456,12 +552,14 @@ hot_add_outbounds() {
 				[ -x /koolshare/bin/tuic-client ] && [ -s "$artifact/nodes/${id}_tuic.json" ] || return 1
 				fss_shunt_start_one_sidecar tuic "$id" "$port" "$artifact/nodes/${id}_tuic.json" || return 1
 				pid=$(cat "${FSS_SHUNT_SIDECAR_DIR}/tuic_${id}.pid" 2>/dev/null || true)
-				[ -n "$pid" ] && [ -r "/proc/$pid/stat" ] && awk '{print $1, $22}' "/proc/$pid/stat" >>"$HOT_WORK/helpers" || true
+				[ -n "$pid" ] && started=$(hot_proc_start_time "$pid" || true) && [ -n "$started" ] &&
+					printf '%s %s tuic %s\n' "$pid" "$started" "$id" >>"$HOT_WORK/helpers" || true
 			elif grep -qx 'node_type=1' "$artifact/meta/$id.meta"; then
 				[ -x /koolshare/bin/rss-local ] && [ -s "$artifact/nodes/${id}_ssr.json" ] || return 1
 				fss_shunt_start_one_sidecar ssr "$id" "$port" "$artifact/nodes/${id}_ssr.json" || return 1
 				pid=$(cat "${FSS_SHUNT_SIDECAR_DIR}/ssr_${id}.pid" 2>/dev/null || true)
-				[ -n "$pid" ] && [ -r "/proc/$pid/stat" ] && awk '{print $1, $22}' "/proc/$pid/stat" >>"$HOT_WORK/helpers" || true
+				[ -n "$pid" ] && started=$(hot_proc_start_time "$pid" || true) && [ -n "$started" ] &&
+					printf '%s %s ssr %s\n' "$pid" "$started" "$id" >>"$HOT_WORK/helpers" || true
 			else
 				[ -z "$(fss_listener_inodes tcp "$port")" ] || return 1
 				# The shared builder emits a wt-obfs command. Give the live shunt
@@ -473,7 +571,8 @@ hot_add_outbounds() {
 				WT_RUNTIME_ROOT="$artifact" sh "$artifact/nodes/${id}_start.sh" 8>&- || return 1
 				pid=$(fss_listener_owners tcp "$port" all | awk 'NR==1{print $2}') || return 1
 				[ -n "$pid" ] && [ "/proc/$pid/exe" -ef "$HOT_STATE_DIR/shunt-obfs" ] || return 1
-				awk '{print $1, $22}' "/proc/$pid/stat" >>"$HOT_WORK/helpers" || { kill "$pid"; return 1; }
+				started=$(hot_proc_start_time "$pid") && [ -n "$started" ] &&
+					printf '%s %s obfs %s\n' "$pid" "$started" "$id" >>"$HOT_WORK/helpers" || { kill "$pid"; return 1; }
 			fi
 		fi
 		# Record intent before RPC: the server may accept it even if the response is lost.
@@ -520,7 +619,7 @@ hot_copy() {
 }
 
 hot_ensure_ignlist_ips() {
-	local id="" addr=""
+	local id="" addr="" fam_rc=2 setname=""
 	[ -s "$HOT_WORK/wanted.ids" ] || return 0
 	while IFS= read -r id; do
 		[ -n "$id" ] || continue
@@ -529,32 +628,70 @@ hot_ensure_ignlist_ips() {
 				(.settings.vnext[0].address // .settings.servers[0].address // .settings.address // empty))
 		' "$HOT_WORK/next.json" 2>/dev/null || true)"
 		[ -n "$addr" ] || continue
+		case "$addr" in \[*\]) addr="${addr#\[}"; addr="${addr%\]}" ;; esac
 		case "$addr" in 127.*|::1|localhost) continue ;; esac
-		if fss_valid_ip4 "$addr" 2>/dev/null; then
-			ipset -! add ignlist "$addr" >/dev/null 2>&1 || true
-		elif fss_valid_ip46 "$addr" >/dev/null 2>&1; then
-			ipset -! add ignlist6 "$addr" >/dev/null 2>&1 || true
+		fam_rc=0
+		fss_valid_ip46 "$addr" >/dev/null 2>&1 || fam_rc=$?
+		case "$fam_rc" in
+		0) setname="ignlist" ;;
+		1) setname="ignlist6" ;;
+		*) continue ;;
+		esac
+		if ipset test "$setname" "$addr" >/dev/null 2>&1; then
+			continue
+		fi
+		if ipset -! add "$setname" "$addr" >/dev/null 2>&1; then
+			printf '%s %s\n' "$setname" "$addr" >>"$HOT_WORK/added.ignlist"
 		fi
 	done <"$HOT_WORK/wanted.ids"
+}
+
+hot_rollback_ignlist_ips() {
+	local setname="" addr=""
+	[ -s "$HOT_WORK/added.ignlist" ] || return 0
+	while read -r setname addr; do
+		[ -n "$setname" ] && [ -n "$addr" ] || continue
+		ipset -! del "$setname" "$addr" >/dev/null 2>&1 || true
+	done <"$HOT_WORK/added.ignlist"
+	rm -f "$HOT_WORK/added.ignlist" >/dev/null 2>&1 || true
+}
+
+hot_remove_outbound_confirmed() {
+	local tag="$1" live_file="$HOT_WORK/prune_live.tags"
+	if [ -n "${XAPI_TOOL_BIN:-}" ]; then
+		run "$XAPI_TOOL_BIN" handler-remove-outbound --server "$XRAY_API_SERVER" --tag "$tag" >/dev/null 2>&1 || true
+	elif [ -n "${XRAY_BIN:-}" ]; then
+		run env "xray.location.asset=$(fss_shunt_xray_asset_dir)" "$XRAY_BIN" api rmo --server="$XRAY_API_SERVER" "$tag" >/dev/null 2>&1 || true
+	else
+		return 1
+	fi
+	hot_list_outbounds "$live_file" || return 1
+	if grep -Fxq "$tag" "$live_file" 2>/dev/null; then
+		return 1
+	fi
+	return 0
 }
 
 hot_prune_single_mode_old_outbounds() {
 	local tag="" old_id="" want_anytls=0 want_obfs=0 ntype="" obfs_mode="" pid=""
 	[ -s "$HOT_WORK/wanted.ids" ] || return 0
+	cp -f "$HOT_WORK/wanted.ids" "$HOT_WORK/keep.ids" 2>/dev/null || return 0
 	while IFS= read -r tag; do
 		case "$tag" in proxy[0-9]*) ;; *) continue ;; esac
 		old_id="${tag#proxy}"
 		grep -Fxq "$old_id" "$HOT_WORK/wanted.ids" 2>/dev/null && continue
-		if [ -n "${XAPI_TOOL_BIN:-}" ]; then
-			run "$XAPI_TOOL_BIN" handler-remove-outbound --server "$XRAY_API_SERVER" --tag "$tag" >/dev/null 2>&1 || true
-		fi
-		sed -i "/^${tag} /d" "$HOT_WORK/new.stamps" 2>/dev/null || true
-		if jq --arg t "$tag" '.outbounds = [.outbounds[] | select(.tag != $t)]' "$XRAY_CONFIG" >"$HOT_WORK/pruned.json" 2>/dev/null; then
-			hot_copy "$HOT_WORK/pruned.json" "$XRAY_CONFIG" || true
+		if hot_remove_outbound_confirmed "$tag"; then
+			sed -i "/^${tag} /d" "$HOT_WORK/new.stamps" 2>/dev/null || true
+			if jq --arg t "$tag" '.outbounds = [.outbounds[] | select(.tag != $t)]' "$XRAY_CONFIG" >"$HOT_WORK/pruned.json" 2>/dev/null; then
+				hot_copy "$HOT_WORK/pruned.json" "$XRAY_CONFIG" || true
+			fi
+		else
+			hot_log "移除旧出站 $tag 未获确认，保留其磁盘记录与辅助进程待下次重试。"
+			grep -Fxq "$old_id" "$HOT_WORK/keep.ids" 2>/dev/null || printf '%s\n' "$old_id" >>"$HOT_WORK/keep.ids"
 		fi
 	done <"$HOT_WORK/before.tags"
 
-	# Determine if any active single-mode node (or chain relay) still needs anytls or obfs-local.
+	# Determine if any kept outbound (wanted or failed-to-remove) still needs anytls or obfs-local.
 	while IFS= read -r old_id; do
 		[ -n "$old_id" ] || continue
 		if [ "$(fss_detect_storage_schema)" = "2" ]; then
@@ -568,7 +705,7 @@ hot_prune_single_mode_old_outbounds() {
 		fi
 		[ "$ntype" = "9" ] && want_anytls=1
 		[ "$ntype" = "0" ] && [ "$obfs_mode" = "tls" ] && want_obfs=1
-	done <"$HOT_WORK/wanted.ids"
+	done <"$HOT_WORK/keep.ids"
 
 	if [ "$want_anytls" = "0" ] && [ -s /var/run/anytls_shunt.pid ]; then
 		read -r pid </var/run/anytls_shunt.pid 2>/dev/null || true
@@ -581,10 +718,9 @@ hot_prune_single_mode_old_outbounds() {
 			[ -n "$pid" ] && kill "$pid" >/dev/null 2>&1 || true
 			rm -f /var/run/obfs_local.pid /koolshare/ss/start-obfs.sh >/dev/null 2>&1
 		fi
-		if [ -s "$HOT_STATE_DIR/helpers" ]; then
-			hot_stop_helpers "$HOT_STATE_DIR/helpers"
-			rm -f "$HOT_STATE_DIR/helpers"
-		fi
+	fi
+	if [ -s "$HOT_STATE_DIR/helpers" ]; then
+		hot_prune_unused_helpers "$HOT_STATE_DIR/helpers" "$HOT_WORK/keep.ids" "$want_obfs"
 	fi
 	# Clear stale cached single-node server IP so status view stays accurate.
 	dbus remove ss_basic_server_ip >/dev/null 2>&1 || true
@@ -654,6 +790,7 @@ hot_rollback() {
 	if [ "$rc" = 0 ]; then
 		hot_remove_added && hot_stop_helpers "$HOT_WORK/helpers" || rc=1
 	fi
+	hot_rollback_ignlist_ips
 	if [ -f "$HOT_WORK/publishing" ]; then
 		if hot_mode_is_shunt; then
 			hot_publish "$HOT_WORK/old" && hot_sync_dns || rc=1
@@ -732,22 +869,24 @@ hot_apply_transaction() {
 		hot_prune_single_mode_old_outbounds
 	fi
 	if [ -d "${FSS_SHUNT_SIDECAR_DIR}" ] && [ -f "$HOT_WORK/wanted.ids" ]; then
-		local _pf="" _base="" _proto="" _sid="" _stag=""
+		local _pf="" _base="" _proto="" _sid="" _stag="" _keep_ids="$HOT_WORK/wanted.ids"
+		[ -f "$HOT_WORK/keep.ids" ] && _keep_ids="$HOT_WORK/keep.ids"
 		for _pf in "${FSS_SHUNT_SIDECAR_DIR}"/*.pid; do
 			[ -f "$_pf" ] || continue
 			_base="${_pf##*/}"
 			_base="${_base%.pid}"
 			_proto="${_base%%_*}"
 			_sid="${_base#*_}"
-			if ! grep -Fxq "$_sid" "$HOT_WORK/wanted.ids" 2>/dev/null; then
+			if ! grep -Fxq "$_sid" "$_keep_ids" 2>/dev/null; then
 				_stag="proxy${_sid}"
-				if [ -n "${XAPI_TOOL_BIN:-}" ]; then
-					run "$XAPI_TOOL_BIN" handler-remove-outbound --server "$XRAY_API_SERVER" --tag "$_stag" >/dev/null 2>&1 || true
-				fi
-				fss_shunt_stop_one_sidecar "$_proto" "$_sid"
-				sed -i "/^${_stag} /d" "$HOT_WORK/new.stamps" 2>/dev/null || true
-				if jq --arg t "$_stag" '.outbounds = [.outbounds[] | select(.tag != $t)]' "$XRAY_CONFIG" >"$HOT_WORK/pruned.json" 2>/dev/null; then
-					hot_copy "$HOT_WORK/pruned.json" "$XRAY_CONFIG" || true
+				if hot_remove_outbound_confirmed "$_stag"; then
+					fss_shunt_stop_one_sidecar "$_proto" "$_sid"
+					sed -i "/^${_stag} /d" "$HOT_WORK/new.stamps" 2>/dev/null || true
+					if jq --arg t "$_stag" '.outbounds = [.outbounds[] | select(.tag != $t)]' "$XRAY_CONFIG" >"$HOT_WORK/pruned.json" 2>/dev/null; then
+						hot_copy "$HOT_WORK/pruned.json" "$XRAY_CONFIG" || true
+					fi
+				else
+					hot_log "移除旁路出站 $_stag 未获确认，保留其磁盘记录与旁路进程待下次重试。"
 				fi
 			fi
 		done
