@@ -337,21 +337,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y jq
 
-      # binaries/naive 与 binaries/smartdns 的刷新脚本会调用 upx-5.0.2 / upx-4.2.4
-      # 压缩目标架构二进制；runner 镜像不预装这两个命令，因此在此单独安装。
-      # 下载失败不阻断构建，脚本侧已降级为「保留未压缩二进制」。
+      # binaries/naive 与 binaries/smartdns 使用固定版本 UPX。
+      # 先复用 actions/cache 恢复的可执行文件，缓存未命中才下载。
       - name: Install upx
         if: steps.build_decision.outputs.needs_build == 'true'
         run: |
           set -uo pipefail
           mkdir -p "$HOME/.local/bin"
           for v in 5.0.2 4.2.4; do
+            target="$HOME/.local/bin/upx-${v}"
+            if [ -x "$target" ]; then
+              echo "cache hit: upx-${v}"
+              continue
+            fi
             base="upx-${v}-amd64_linux"
             if curl -fsSL --retry 3 --retry-delay 2 \
               "https://github.com/upx/upx/releases/download/v${v}/${base}.tar.xz" \
               -o "/tmp/${base}.tar.xz"; then
               tar -xJf "/tmp/${base}.tar.xz" -C /tmp
-              install -m 755 "/tmp/${base}/upx" "$HOME/.local/bin/upx-${v}" && echo "installed upx-${v}"
+              install -m 755 "/tmp/${base}/upx" "$target" && echo "installed upx-${v}"
             else
               echo "WARNING: failed to download upx-${v}; binaries will stay uncompressed"
             fi
@@ -559,20 +563,24 @@ jobs:
           print("Patch success: async heartbeat ACK preserved; duplicate refresh guarded")
           PY
       # =========================
-      # 11.9 restore Go caches
+      # 8.5 restore build dependency caches
       # =========================
-      # 每次运行使用新缓存键：先恢复最近一次缓存，再把本次新增依赖保存回缓存。
-      # 避免固定键导致缓存命中后无法更新，也避免每次从零下载 Go modules。
-      - name: Restore Go module and build cache
+      # 采用 run_id 唯一键 + 前缀回退：恢复最近一次缓存，并在本次构建后保存新增内容。
+      # NaiveProxy / SmartDNS 按版本目录缓存；脚本仍查询最新版本，但目录已存在时跳过下载。
+      # Xray、ipt2socks 和 rules_ng2 源文件已随仓库版本管理，不重复缓存。
+      - name: Restore Go modules, binaries and UPX cache
         if: steps.build_decision.outputs.needs_build == 'true'
         uses: actions/cache@v4
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: fancyss-go-${{ runner.os }}-${{ github.run_id }}
+            ~/.local/bin/upx-*
+            binaries/naive/v*
+            binaries/smartdns/v*
+          key: fancyss-build-cache-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
-            fancyss-go-${{ runner.os }}-
+            fancyss-build-cache-${{ runner.os }}-
 
       # =========================
       # 12. build
