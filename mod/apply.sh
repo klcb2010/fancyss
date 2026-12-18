@@ -288,6 +288,11 @@ python3 "${MOD_DIR}/patch_config_fix.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_admin_hint.py" "${REPO_ROOT}"
 
 # ---------------------------------------------------------------
+# 8a) NaiveProxy 原始 release 压缩包缓存（保留 tar.xz 供 Actions cache 复用）
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_naive_cache.py" "${REPO_ROOT}"
+
+# ---------------------------------------------------------------
 # 9) build-custom.sh：不要再把旧 anytls-go 单节点客户端覆盖成 anytls-zig
 #    （3.6.2 起测速改用 anytls-zig -c 批量模式，覆盖后全部节点 failed）
 # ---------------------------------------------------------------
