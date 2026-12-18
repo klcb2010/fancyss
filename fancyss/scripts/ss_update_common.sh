@@ -41,15 +41,15 @@ update_verify() {
 }
 
 update_fetch_try() {
-	local url="$1" dest="$2" curl_bin="$3" opts="$4" tmp="${dest}.part.$"
+	local url="$1" dest="$2" curl_bin="$3" bundle="$4" mode="$5" tmp="${dest}.part.$$"
 	rm -f "$tmp"
-	if [ "$opts" = proxy ]; then
+	if [ "$mode" = proxy ]; then
 		env -i PATH="$PATH" "$curl_bin" -q -4fsSL --proto '=https' --proto-redir '=https' \
-			--connect-timeout 8 --max-time 120 --retry 1 \
+			--connect-timeout 8 --max-time 120 --retry 1 ${bundle:+--cacert "$bundle"} \
 			-x socks5h://127.0.0.1:23456 -o "$tmp" "$url"
 	else
 		env -i PATH="$PATH" "$curl_bin" -q -4fsSL --proto '=https' --proto-redir '=https' \
-			--connect-timeout 8 --max-time 120 --retry 1 -o "$tmp" "$url"
+			--connect-timeout 8 --max-time 120 --retry 1 ${bundle:+--cacert "$bundle"} -o "$tmp" "$url"
 	fi
 	local rc=$?
 	if [ "$rc" = 0 ] && [ -s "$tmp" ]; then
@@ -60,37 +60,41 @@ update_fetch_try() {
 	return "${rc:-1}"
 }
 
-update_fetch() {
-	local url="$1" dest="$2" curl_bin=/koolshare/bin/curl-fancyss bundle mirror
-	local -a urls
-	[ -x "$curl_bin" ] || curl_bin=curl
-
-	# Release assets may be inaccessible from mainland networks. Keep the
-	# canonical GitHub URL first, then try two HTTPS GitHub proxy mirrors.
-	urls[0]="$url"
-	case "$url" in
-		https://github.com/*/releases/download/*)
-			urls[1]="https://ghproxy.net/$url"
-			urls[2]="https://gh-proxy.com/$url"
-			;;
-	esac
-
-	for mirror in "${urls[@]}"; do
-		[ -n "$mirror" ] || continue
-		update_log "尝试下载线路：$mirror"
-		if [ "$update_proxy" = 1 ]; then
-			if update_fetch_try "$mirror" "$dest" "$curl_bin" proxy; then
-				update_log "下载成功。"
-				return 0
-			fi
-			update_log "代理线路失败，尝试直连当前线路。"
-		fi
-		if update_fetch_try "$mirror" "$dest" "$curl_bin" direct; then
-			update_log "下载成功。"
+update_fetch_route() {
+	local url="$1" dest="$2" curl_bin="$3" bundle="$4"
+	update_log "尝试下载线路：$url"
+	if [ "$update_proxy" = 1 ]; then
+		if update_fetch_try "$url" "$dest" "$curl_bin" "$bundle" proxy; then
+			update_log "代理下载成功。"
 			return 0
 		fi
-		update_log "当前线路下载失败，切换下一线路。"
+		update_log "代理线路失败，尝试直连当前线路。"
+	fi
+	if update_fetch_try "$url" "$dest" "$curl_bin" "$bundle" direct; then
+		update_log "下载成功。"
+		return 0
+	fi
+	update_log "当前线路下载失败。"
+	return 1
+}
+
+update_fetch() {
+	local url="$1" dest="$2" curl_bin=/koolshare/bin/curl-fancyss bundle=""
+	[ -x "$curl_bin" ] || curl_bin=curl
+	for bundle in /etc/ssl/certs/ca-certificates.crt /rom/etc/ssl/certs/ca-certificates.crt; do
+		[ -s "$bundle" ] && break
 	done
+	[ -s "$bundle" ] || bundle=""
+
+	# Try the canonical URL first. Only GitHub Release assets get mirror
+	# fallbacks; raw manifest URLs keep their original trusted endpoint.
+	if update_fetch_route "$url" "$dest" "$curl_bin" "$bundle"; then return 0; fi
+	case "$url" in
+		https://github.com/*/releases/download/*)
+			if update_fetch_route "https://ghproxy.net/$url" "$dest" "$curl_bin" "$bundle"; then return 0; fi
+			if update_fetch_route "https://gh-proxy.com/$url" "$dest" "$curl_bin" "$bundle"; then return 0; fi
+			;;
+	esac
 	update_log "所有 HTTPS 下载线路均失败，请检查网络、系统时间及 CA 证书。"
 	return 1
 }
