@@ -1,5 +1,9 @@
 fancyss Changelog
 
+3.6.10.6（20261218）
+   - update	兼容 detect_running_status 合并 local 声明
+   - update	修复 detect_running_status 上游兼容判断
+
 3.6.10.5（20261218）
    - update	修复 detect_running_status 上游兼容判断
    - update	管理页版本接口改为正式 Release API
