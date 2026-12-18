@@ -2058,6 +2058,9 @@ body .fss-apply-toast .layui-layer-content {
 body .layui-layer-shade.fss-notice-shade-busy {-webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px);}
 body .layui-layer-shade.fss-notice-shade-done {-webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px); pointer-events:none;}
 .fss-notice-detail code {color:inherit; background:none; padding:0; font:600 12px/1.5 ui-monospace,monospace;}
+.ss-switch-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-height:42px;}
+.ss-switch-toolbar>div{position:static!important;display:flex!important;float:none!important;align-items:center;margin:0!important;padding:5.5px 0!important;white-space:nowrap;}
+.ss-switch-toolbar #ss_version_show{white-space:nowrap;}
 </style>
 <script language="JavaScript" type="text/javascript" src="/js/jquery.js"></script>
 <script language="JavaScript" type="text/javascript" src="/res/layer/layer.js"></script>
@@ -25033,29 +25036,29 @@ function toggleKeyMask(o, show){
 													<tr>
 														<th id="ss_switch">科学上网开关</th>
 														<td colspan="2">
-															<div class="switch_field" style="display:table-cell;float: left;">
-																<label for="ss_basic_enable">
-																	<input id="ss_basic_enable" class="switch" type="checkbox" style="display: none;">
-																	<div class="switch_container" >
-																		<div class="switch_bar"></div>
-																		<div class="switch_circle transition_style">
-																			<div></div>
-																		</div>
-																	</div>
-																</label>
-															</div>
-															<div id="update_button" style="display:table-cell;float: left;position: absolute;margin-left:70px;padding: 5.5px 0px;">
-																<a id="updateBtn" type="button" class="ss_btn" style="cursor:pointer" onclick="update_ss()">检查并更新</a>
-															</div>
-															<div id="ss_version_show" style="display:table-cell;float: left;position: absolute;margin-left:170px;padding: 5.5px 0px;">
-																<a><i>当前版本：</i></a>
-															</div>
-															<div style="display:table-cell;float: left;margin-left:270px;position: absolute;padding: 5.5px 0px;">
-																<a type="button" class="ss_btn" target="_blank" href="https://github.com/hq450/fancyss/blob/3.0/Changelog.txt">更新日志</a>
-															</div>
-															<div style="display:table-cell;float: left;margin-left:350px;position: absolute;padding: 5.5px 0px;">
-																<a type="button" class="ss_btn" href="javascript:void(0);" onclick="pop_help()">插件帮助</a>
-															</div>
+											<div class="ss-switch-toolbar">
+												<div class="switch_field">
+													<label for="ss_basic_enable">
+														<input id="ss_basic_enable" class="switch" type="checkbox" style="display: none;">
+														<div class="switch_container">
+															<div class="switch_bar"></div>
+															<div class="switch_circle transition_style"><div></div></div>
+														</div>
+													</label>
+												</div>
+												<div id="update_button">
+													<a id="updateBtn" type="button" class="ss_btn" style="cursor:pointer;white-space:nowrap" onclick="update_ss()">检查并更新</a>
+												</div>
+												<div id="ss_version_show">
+													<a style="white-space:nowrap"><i>当前版本：</i></a>
+												</div>
+												<div>
+													<a type="button" class="ss_btn" target="_blank" href="https://github.com/hq450/fancyss/blob/3.0/Changelog.txt">更新日志</a>
+												</div>
+												<div>
+													<a type="button" class="ss_btn" href="javascript:void(0);" onclick="pop_help()">插件帮助</a>
+												</div>
+											</div>
 														</td>
 													</tr>
 													<tr id="ss_state">
