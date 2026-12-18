@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.6.10.2（20261218）
+   - update	仅调整升级日志时区为北京时间
+   - update	修正在线升级日志为北京时间
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	chore(release): build fancyss 3.6.10 packages
+   - update	Merge remote-tracking branch 'origin/3.0' into 3.0
+
 3.6.10.1（20261218）
    - update	sync upstream + auto patch
    - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
