@@ -54,6 +54,22 @@ ss_basic_status=0
 assert_rejected "plugin is not running"
 ss_basic_status=1
 
+# The full-start path may begin with a stale shell snapshot (status=0);
+# saving must refresh the DBus state after apply_ss has set it to 1.
+DBUS_STATUS=1
+DBUS_WAIT=0
+dbus() {
+	[ "$1" = get ] || return 1
+	case "$2" in
+		ss_basic_status) echo "$DBUS_STATUS" ;;
+		ss_basic_wait) echo "$DBUS_WAIT" ;;
+		*) return 1 ;;
+	esac
+}
+ss_basic_status=0
+fss_wan_guard_save
+[ "$ss_basic_status" = "1" ]
+
 # A new successful full start establishes the new baseline atomically.
 WAN_SIGNATURE=wan-B
 CONFIG_SIGNATURE=config-B

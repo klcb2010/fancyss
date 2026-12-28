@@ -69,6 +69,15 @@ fss_wan_guard_can_reuse() {
 fss_wan_guard_save() {
 	local current tmp
 	fss_wan_guard_load || return 1
+	# apply_ss may have changed these DBus values in a pipeline subshell.
+	# Refresh the exported snapshot before the post-start health check.
+	if type dbus >/dev/null 2>&1; then
+		local current_status current_wait
+		current_status="$(dbus get ss_basic_status 2>/dev/null)"
+		current_wait="$(dbus get ss_basic_wait 2>/dev/null)"
+		[ -z "$current_status" ] || ss_basic_status="$current_status"
+		ss_basic_wait="$current_wait"
+	fi
 	wan_services_ready || return 1
 	current="$(fss_wan_guard_snapshot)" || return 1
 	umask 077
