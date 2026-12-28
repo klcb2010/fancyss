@@ -312,6 +312,13 @@ python3 "${MOD_DIR}/patch_anytls_runtime.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_detect_running_status.py" "${REPO_ROOT}"
 
 # ---------------------------------------------------------------
+# 11a) WAN-start：WAN/配置未变化且代理服务健康时只刷新防火墙
+# ---------------------------------------------------------------
+python3 "${MOD_DIR}/patch_wan_start_guard.py" "${REPO_ROOT}"
+sh -n "${REPO_ROOT}/fancyss/ss/ssconfig.sh"
+sh "${REPO_ROOT}/scripts/tests/wan-start-guard.sh"
+
+# ---------------------------------------------------------------
 # 12) 规则自动更新：仅修改管理页分组标题（通过 mod 注入，避免上游同步覆盖）
 # ---------------------------------------------------------------
 python3 - "${REPO_ROOT}/${WEB_ASP}" <<'PY_RULE_TITLE'

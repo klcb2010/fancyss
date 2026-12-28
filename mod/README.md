@@ -60,6 +60,17 @@ bash mod/apply.sh
 请求链路：页面 → `/ _api/`（method=`ss_admin.sh`，params=`["run,update-plugin"]`）→ `ss_admin.sh` → `ss_update.sh update`。
 
 
+## WAN-start 防重复全量重启
+
+`mod/patch_wan_start_guard.py` 在构建前给 `fancyss/ss/ssconfig.sh` 注入 WAN-start 保护，
+并由 `mod/files/fancyss/scripts/ss_wan_start_guard.sh` 提供运行时判断：
+
+- 复用现有 `ss_partial_apply.sh` 的 `wan_services_ready()`，检查代理 SOCKS 监听、DNS 监听、dnsmasq 和 Shadowsocks TLS 辅助进程。
+- 同时比较 WAN 签名（接口、地址、网关、DNS、IPv6 路径）与插件配置签名；任一变化、基线缺失或健康检查失败，都回退到原有完整启动。
+- 只有 WAN/配置签名一致且服务健康时，WAN-start 才调用原有 `apply_ss_by_nat` 刷新防火墙，不停止或重启代理/DNS进程。
+- 完整启动/手动重启成功且健康检查通过后，才原子写入 `/var/run/fancyss-wan-start.state`。该文件位于运行时目录，路由器重启后自然失效，首次启动仍走完整流程。
+- `scripts/tests/wan-start-guard.sh` 覆盖基线缺失、WAN变化、配置变化、服务异常和健康状态等路径；`mod/apply.sh` 注入后自动执行语法及回归检查。
+
 ## 改东西的规矩
 
 - 要改上面任何一个文件：改 `mod/files/` 下的副本，**不要**改仓库同名路径。
