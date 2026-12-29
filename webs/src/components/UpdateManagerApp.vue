@@ -118,7 +118,11 @@ const subPromoAd = computed(() => {
 const ruleSchedulePreview = computed(() => buildRuleSchedulePreview(ruleSched.value));
 const showRuleWeek = computed(() => ruleSched.value.mode === '2');
 const showRuleDay = computed(() => ruleSched.value.mode === '3');
-const showRuleHour = computed(() => ['1', '2', '3'].includes(ruleSched.value.mode));
+const showRuleInter = computed(() => ruleSched.value.mode === '4');
+const showRuleInterHour = computed(() => ruleSched.value.mode === '4' && ruleSched.value.interPre === '2');
+const showRuleInterDay = computed(() => ruleSched.value.mode === '4' && ruleSched.value.interPre === '3');
+const showRuleCustom = computed(() => ruleSched.value.mode === '5');
+const showRuleHour = computed(() => ['1', '2', '3'].includes(ruleSched.value.mode) || (ruleSched.value.mode === '4' && ruleSched.value.interPre === '3'));
 const showRuleMin = computed(() => ruleSched.value.mode !== '0');
 
 const geositeStats = computed(() => {
@@ -517,6 +521,8 @@ function executeDangerDelete(action) {
               <option value="1">每天</option>
               <option value="2">每周</option>
               <option value="3">每月</option>
+              <option value="4">每隔</option>
+              <option value="5">自定义小时</option>
             </select>
             <select v-if="showRuleWeek" v-model="ruleSched.week" class="fss-select fss-sched-sel" aria-label="选择星期">
               <option v-for="w in [['1','周一'],['2','周二'],['3','周三'],['4','周四'],['5','周五'],['6','周六'],['7','周日']]" :key="w[0]" :value="w[0]">{{ w[1] }}</option>
@@ -524,6 +530,28 @@ function executeDangerDelete(action) {
             <select v-if="showRuleDay" v-model="ruleSched.day" class="fss-select fss-sched-sel" aria-label="选择日期">
               <option v-for="d in 31" :key="d" :value="String(d)">{{ d }} 日</option>
             </select>
+            <select v-if="showRuleInterHour" v-model="ruleSched.interHour" class="fss-select fss-sched-sel" aria-label="间隔小时">
+              <option v-for="h in ['1','2','3','4','6','8','12']" :key="h" :value="h">{{ h }}</option>
+            </select>
+            <select v-if="showRuleInterDay" v-model="ruleSched.interDay" class="fss-select fss-sched-sel" aria-label="间隔天数">
+              <option v-for="d in 30" :key="d" :value="String(d)">{{ d }}</option>
+            </select>
+            <select v-if="showRuleInter" v-model="ruleSched.interPre" class="fss-select fss-sched-sel" aria-label="间隔单位">
+              <option value="2">小时</option>
+              <option value="3">天</option>
+            </select>
+            <input
+              v-if="showRuleCustom"
+              v-model="ruleSched.custom"
+              type="text"
+              class="fss-input fss-mono fss-sched-custom"
+              placeholder="5,17"
+              aria-label="自定义更新小时"
+              autocomplete="off"
+              data-1p-ignore="true"
+              data-lpignore="true"
+              data-bwignore="true"
+            />
             <select v-if="showRuleHour" v-model="ruleSched.hour" class="fss-select fss-sched-sel" aria-label="选择小时">
               <option v-for="h in 24" :key="h - 1" :value="String(h - 1)">{{ String(h - 1).padStart(2, '0') }} 时</option>
             </select>
