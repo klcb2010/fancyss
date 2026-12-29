@@ -210,9 +210,11 @@ jobs:
 
             echo "检测到 merge 冲突，按文件类型自动选择冲突版本..."
 
-            # 不对冲突路径执行 checkout：子模块 gitlink 在未初始化时无法 checkout，
-            # 直接通过 index 写入 stage 2/3 的对象，普通文件和子模块均可处理。
-            git diff --name-only --diff-filter=U -z | while IFS= read -r -d '' path; do
+            # 先收集所有冲突项，再一次性更新 index。
+            # 逐项调用 git update-index 会反复创建 index.lock，在部分 runner 上发生锁竞争。
+            index_info="$(mktemp)"
+            trap 'rm -f "$index_info"' EXIT
+            while IFS= read -r -d '' path; do
               case "$path" in
                 .github/workflows/*|cron_task.txt|build-custom.sh|README.md|Changelog.txt|fancyss/ss/ssconfig.sh|white_list.txt|black_list.txt|fancyss/scripts/ss_xray.sh|clear.py)
                   preferred=2
@@ -223,9 +225,11 @@ jobs:
               esac
 
               entry="$(git ls-files -u -- "$path" | awk -v stage="$preferred" '$3 == stage { print $1 " " $2; exit }')"
+              selected_stage="$preferred"
               if [ -z "$entry" ]; then
                 fallback=$((preferred == 2 ? 3 : 2))
                 entry="$(git ls-files -u -- "$path" | awk -v stage="$fallback" '$3 == stage { print $1 " " $2; exit }')"
+                selected_stage="$fallback"
               fi
               if [ -z "$entry" ]; then
                 echo "ERROR: 无法解析冲突索引：$path"
@@ -233,9 +237,13 @@ jobs:
               fi
 
               read -r mode object <<< "$entry"
-              echo "resolve: $path (stage $preferred, mode $mode)"
-              git update-index --add --cacheinfo "$mode" "$object" "$path"
-            done
+              printf 'resolve: %s (stage %s, mode %s)\\n' "$path" "$selected_stage" "$mode"
+              printf '%s %s\\t%s\\0' "$mode" "$object" "$path" >> "$index_info"
+            done < <(git diff --name-only --diff-filter=U -z)
+
+            if [ -s "$index_info" ]; then
+              git update-index -z --index-info < "$index_info"
+            fi
 
             if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
               echo "ERROR: 仍存在未解决的冲突"
