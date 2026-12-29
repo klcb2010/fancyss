@@ -33,8 +33,10 @@ def warn(msg):
 # 1) Web UI
 # --------------------------------------------------------------------------
 asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
-if asp.exists():
+if asp.exists() and "fss_app_v2" not in read(asp):
     s = read(asp)
+elif asp.exists():
+    print("    web ui: upstream uses the new shunt-v2 UI; legacy auto-update controls skipped")
     if MARK in s:
         print("    web ui: already patched")
     else:
