@@ -238,7 +238,7 @@ jobs:
 
               read -r mode object <<< "$entry"
               printf 'resolve: %s (stage %s, mode %s)\\n' "$path" "$selected_stage" "$mode"
-              printf '%s %s\\t%s\\0' "$mode" "$object" "$path" >> "$index_info"
+              printf '%s %s\t%s\0' "$mode" "$object" "$path" >> "$index_info"
             done < <(git diff --name-only --diff-filter=U -z)
 
             if [ -s "$index_info" ]; then
