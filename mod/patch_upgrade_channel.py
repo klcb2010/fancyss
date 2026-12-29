@@ -114,3 +114,59 @@ if asp.exists():
         print("    web ui: patched" if changed == 2 else "    web ui: partially patched")
 else:
     warn("fancyss/webs/Module_shadowsocks.asp not found")
+
+# ---------------------------------------------------------------- Vue 3 host
+host = ROOT / "webs/src/runtime/host.js"
+if host.exists():
+    hs = read(host)
+    anchor = "  if (script === 'ss_config.sh' && typeof w.fssAdminControl === 'function') {\\n    w.fssAdminControl(id, [arg], obj, success);\\n    return;\\n  }"
+    block = anchor + """
+  if (script === 'ss_update.sh' && typeof w.fssAdminControl === 'function') {
+    const action = arg === 'update-stable' ? 'update-plugin-stable'
+      : (arg === 'update-prerelease' ? 'update-plugin-prerelease' : 'update-plugin');
+    w.fssAdminControl(id, [action], obj, success);
+    return;
+  }"""
+    if "update-plugin-stable" in hs and "script === 'ss_update.sh'" in hs:
+        print("    Vue host: update RPC already patched")
+    elif hs.count(anchor) == 1:
+        write(host, hs.replace(anchor, block, 1))
+        print("    Vue host: update RPC patched")
+    else:
+        warn("Vue host: push_data admin-control anchor not found")
+else:
+    warn("Vue host: webs/src/runtime/host.js not found")
+
+# Ensure policy permits all three explicitly selected update channels.
+if policy.exists():
+    s = read(policy)
+    old = "\\t1:update-plugin|1:start|1:restart|1:stop|1:ack-heartbeat|"
+    new = "\\t1:update-plugin|1:update-plugin-stable|1:update-plugin-prerelease|1:start|1:restart|1:stop|1:ack-heartbeat|"
+    if new not in s and old in s:
+        write(policy, s.replace(old, new, 1))
+        print("    ss_admin_policy.sh: stable/prerelease update actions added")
+    elif new in s:
+        print("    ss_admin_policy.sh: update actions already complete")
+    else:
+        warn("ss_admin_policy.sh: update action policy anchor not found")
+
+# The admin RPC dispatches to ss_update.sh with the request ID required by update_rpc().
+if admin.exists():
+    s = read(admin)
+    dispatch = """\\tupdate-plugin|update-plugin-stable|update-plugin-prerelease)
+\\t\\t[ "$mode" = run ] || deny
+\\t\\tchannel=update
+\\t\\tcase "$1" in
+\\t\\tupdate-plugin-stable) channel=update-stable ;;
+\\t\\tupdate-plugin-prerelease) channel=update-prerelease ;;
+\\t\\tesac
+\\t\\texec /bin/sh /koolshare/scripts/ss_update.sh "$rpc_id" "$channel" ;;
+"""
+    anchor = "\\tack-heartbeat)\\n"
+    if "update-plugin-stable|update-plugin-prerelease" in s:
+        print("    ss_admin.sh: update channel dispatch already patched")
+    elif s.count(anchor) == 1:
+        write(admin, s.replace(anchor, dispatch + anchor, 1))
+        print("    ss_admin.sh: authenticated update channel dispatch patched")
+    else:
+        warn("ss_admin.sh: update dispatch anchor not found")
