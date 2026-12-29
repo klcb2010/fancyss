@@ -131,7 +131,7 @@ if asp.exists():
                 '\t\tdbus_post["ss_basic_auto_update_min"] = E("ss_basic_auto_update_min").value;\n'
                 '\t\tdbus_post["ss_basic_auto_update_week"] = E("ss_basic_auto_update_week").value;\n'
                 '\t\tdbus_post["ss_basic_auto_update_day"] = E("ss_basic_auto_update_day").value;\n'
-                '\t\tpush_data("ss_update.sh", "cron", dbus_post);\n'
+                '\t\tpush_data("ss_config.sh", "start", dbus_post);\n'
                 "\t\treturn;\n"
                 "\t}\n"
             )
