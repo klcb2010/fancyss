@@ -79,6 +79,7 @@ fi
 # 3) 更新管理页：插件自动更新开关（默认开启）
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_auto_update.py" "${REPO_ROOT}"
+python3 "${MOD_DIR}/patch_v2_update_manager.py" "${REPO_ROOT}"
 
 if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
