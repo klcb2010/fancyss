@@ -131,7 +131,7 @@ if asp.exists():
                 '\t\tdbus_post["ss_basic_auto_update_min"] = E("ss_basic_auto_update_min").value;\n'
                 '\t\tdbus_post["ss_basic_auto_update_week"] = E("ss_basic_auto_update_week").value;\n'
                 '\t\tdbus_post["ss_basic_auto_update_day"] = E("ss_basic_auto_update_day").value;\n'
-                '\t\tpush_data("ss_config.sh", "start", dbus_post);\n'
+                '\t\tpush_data("ss_rule_update.sh", 3, dbus_post);\n'
                 "\t\treturn;\n"
                 "\t}\n"
             )
@@ -215,7 +215,7 @@ CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体
 \tesac
 \tif [ -n "$auto_update_schedule" ]; then
 \t\techo_date "⏰️fancyss自动更新任务启用，${auto_update_desc}${auto_update_hour}:$(printf '%02d' "$auto_update_min")检测新版本."
-\t\tcru a ssautoupdate "$auto_update_schedule /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
+\t\tcru a ssautoupdate "$auto_update_schedule /bin/sh /koolshare/scripts/ss_update.sh 0 scheduled >> /tmp/upload/ss_auto_update.log 2>&1"
 \telse
 \t\techo_date "❎️fancyss自动更新任务未启用！"
 \tfi
@@ -244,7 +244,7 @@ CRON_BLOCK_CRON = """\t# 定时检查并更新 fancyss 本体
 \t\t*) auto_update_schedule="" ;;
 \tesac
 \tif [ -n "$auto_update_schedule" ]; then
-\t\tcru a ssautoupdate "$auto_update_schedule /bin/sh /koolshare/scripts/ss_update.sh update >> /tmp/upload/ss_auto_update.log 2>&1"
+\t\tcru a ssautoupdate "$auto_update_schedule /bin/sh /koolshare/scripts/ss_update.sh 0 scheduled >> /tmp/upload/ss_auto_update.log 2>&1"
 \tfi
 
 """
@@ -323,3 +323,119 @@ if partial.exists():
             print("    ss_partial_apply.sh: patched")
         else:
             warn("ss_partial_apply.sh: cron field regex not found")
+
+
+# --------------------------------------------------------------------------
+# 4) Dedicated cron-only save action; never restart the proxy for schedule edits.
+# --------------------------------------------------------------------------
+AUTO_CRU_FUNCTION = """# [fss_auto_update_cru] Apply only the plugin auto-update cron entry.
+auto_update_cron_expr() {
+\tlocal mode="\${ss_basic_auto_update:-1}"
+\tlocal hour="\${ss_basic_auto_update_time:-4}"
+\tlocal min="\${ss_basic_auto_update_min:-30}"
+\tlocal week="\${ss_basic_auto_update_week:-1}"
+\tlocal day="\${ss_basic_auto_update_day:-1}"
+\trule_update_uint_in_range "$hour" 0 23 || return 1
+\trule_update_uint_in_range "$min" 0 59 || return 1
+\thour=$(rule_update_strip_zeros "$hour")
+\tmin=$(rule_update_strip_zeros "$min")
+\tcase "$mode" in
+\t1) printf '%s %s * * *\\\\n' "$min" "$hour" ;;
+\t2)
+\t\trule_update_uint_in_range "$week" 1 7 || return 1
+\t\tweek=$(rule_update_strip_zeros "$week")
+\t\t[ "$week" -ne 7 ] || week=0
+\t\tprintf '%s %s * * %s\\\\n' "$min" "$hour" "$week"
+\t\t;;
+\t3)
+\t\trule_update_uint_in_range "$day" 1 31 || return 1
+\t\tday=$(rule_update_strip_zeros "$day")
+\t\tprintf '%s %s %s * *\\\\n' "$min" "$hour" "$day"
+\t\t;;
+\t0) return 2 ;;
+\t*) return 1 ;;
+\tesac
+}
+
+change_auto_cru() {
+\tlocal schedule rc
+\tread_cron_settings || return 1
+\tcru d ssautoupdate >/dev/null 2>&1 || :
+\tif [ "\${ss_basic_auto_update:-1}" = "0" ]; then
+\t\tupdate_log "插件自动更新已关闭。"
+\t\treturn 0
+\tfi
+\tschedule=$(auto_update_cron_expr) || {
+\t\tupdate_log "插件自动更新时间设置无效，请检查周期、日期和时间。"
+\t\treturn 1
+\t}
+\tcru a ssautoupdate "$schedule /bin/sh /koolshare/scripts/ss_update.sh 0 scheduled" || return 1
+\tupdate_log "插件自动更新计划已保存（cron: $schedule）。"
+}
+"""
+cron_lib = ROOT / "fancyss/scripts/ss_cron.sh"
+if cron_lib.exists():
+    s = read(cron_lib)
+    if "[fss_auto_update_cru]" in s:
+        print("    ss_cron.sh: dedicated auto-update cron action already patched")
+    else:
+        anchor = "write_cron_job() {\\\\n"
+        if s.count(anchor) == 1:
+            write(cron_lib, s.replace(anchor, AUTO_CRU_FUNCTION + "\\\\n" + anchor, 1))
+            print("    ss_cron.sh: dedicated auto-update cron action patched")
+        else:
+            warn("ss_cron.sh: write_cron_job anchor not found")
+
+rule_script = ROOT / "fancyss/scripts/ss_rule_update.sh"
+if rule_script.exists():
+    s = read(rule_script)
+    case_old = """2:*:1|2:*:2)
+\tcase "$1" in ''|*[!0-9]*) exit 1 ;; esac
+\taction=update; [ "$2" != 1 ] || action=settings ;;
+"""
+    case_new = """2:*:1|2:*:2)
+\tcase "$1" in ''|*[!0-9]*) exit 1 ;; esac
+\taction=update; [ "$2" != 1 ] || action=settings ;;
+2:*:3)
+\tcase "$1" in ''|*[!0-9]*) exit 1 ;; esac
+\taction=auto_settings ;;
+"""
+    if "2:*:3)" not in s:
+        if s.count(case_old) == 1:
+            s = s.replace(case_old, case_new, 1)
+        else:
+            warn("ss_rule_update.sh: settings action anchor not found")
+    tail_old = 'if [ "$action" = settings ]; then change_cru; else rule_worker "$action"; fi'
+    tail_new = 'if [ "$action" = settings ]; then change_cru; elif [ "$action" = auto_settings ]; then change_auto_cru; else rule_worker "$action"; fi'
+    if tail_old in s:
+        s = s.replace(tail_old, tail_new, 1)
+        write(rule_script, s)
+        print("    ss_rule_update.sh: auto-update cron-only action patched")
+    elif "change_auto_cru" in s:
+        print("    ss_rule_update.sh: auto-update cron-only action already patched")
+    else:
+        warn("ss_rule_update.sh: action dispatch anchor not found")
+else:
+    warn("ss_rule_update.sh not found")
+
+update_script = ROOT / "fancyss/scripts/ss_update.sh"
+if update_script.exists():
+    s = read(update_script)
+    if "*:scheduled)" in s:
+        print("    ss_update.sh: scheduled update entry already patched")
+    else:
+        anchor = """*:update-prerelease)
+\tupdate_rpc "$1" update_ss prerelease
+\t;;
+"""
+        block = anchor + """*:scheduled)
+\tupdate_rpc "$1" update_ss auto
+\t;;
+"""
+        if s.count(anchor) == 1:
+            write(update_script, s.replace(anchor, block, 1))
+            print("    ss_update.sh: scheduled update entry patched")
+        else:
+            warn("ss_update.sh: scheduled entry anchor not found")
+else:
+    warn("ss_update.sh not found")
