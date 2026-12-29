@@ -6149,7 +6149,7 @@ function buildPagesHostBridge() {
         ss_basic_auto_update_day: day,
       };
       Object.assign(db_ss, dbus_post);
-      push_data('ss_update.sh', 'cron', dbus_post);
+      push_data('ss_config.sh', 'start', dbus_post);
       return Promise.resolve({ ok: true });
     },
     updateRulesNow() {
