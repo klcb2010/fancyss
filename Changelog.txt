@@ -1,5 +1,11 @@
 fancyss Changelog
 
+3.7.1.9（20261229）
+   - update	mod: validate patched shell and admin JavaScript syntax
+   - update	mod: use v-prefixed fork release tags in legacy fallback
+   - update	mod: apply fork release source and four-part backend version patch
+   - update	mod: target fork release assets and compare four-part versions
+
 3.7.1.8（20261229）
    - update	mod: correct Vue bundle cache regex
    - update	mod: bust shunt-v2 bundle cache after UI migration
