@@ -381,7 +381,7 @@ if cron_lib.exists():
     else:
         anchor = "write_cron_job() {\\\\n"
         if s.count(anchor) == 1:
-            write(cron_lib, s.replace(anchor, AUTO_CRU_FUNCTION + "\\\\n" + anchor, 1))
+            write(cron_lib, s.replace(anchor, AUTO_CRU_FUNCTION + "\n" + anchor, 1))
             print("    ss_cron.sh: dedicated auto-update cron action patched")
         else:
             warn("ss_cron.sh: write_cron_job anchor not found")
