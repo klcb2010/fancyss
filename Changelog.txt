@@ -1,5 +1,15 @@
 fancyss Changelog
 
+3.7.1.6（20261229）
+   - update	mod: fix cron function insertion anchors
+   - update	mod: persist cron-only auto-update save route in Vue injection
+   - update	mod: save plugin auto-update schedule without restarting proxy
+   - update	mod: make plugin auto-update cron executable and save without restart
+   - update	mod: apply Vue update manager migration after upstream sync
+   - update	mod: add shunt-v2 update schedule migration
+   - update	mod: correct admin script cache regex
+   - update	mod: support versioned shunt-v2 admin script cache
+
 3.7.1.5（20261229）
    - update	mod: route legacy auto-update schedule through config RPC
    - update	mod: apply plugin auto-update schedule through config RPC
