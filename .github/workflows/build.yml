@@ -208,30 +208,42 @@ jobs:
 
           if ! git merge upstream/3.0 -X theirs --no-edit --allow-unrelated-histories; then
 
-            echo "检测到 merge 冲突，自动处理..."
+            echo "检测到 merge 冲突，按文件类型自动选择冲突版本..."
 
-            # 先全部使用上游版本（解决 smartdns/dnsclient 等二进制冲突）
-            git checkout --theirs . || true
+            # 不对冲突路径执行 checkout：子模块 gitlink 在未初始化时无法 checkout，
+            # 直接通过 index 写入 stage 2/3 的对象，普通文件和子模块均可处理。
+            git diff --name-only --diff-filter=U -z | while IFS= read -r -d '' path; do
+              case "$path" in
+                .github/workflows/*|cron_task.txt|build-custom.sh|README.md|Changelog.txt|fancyss/ss/ssconfig.sh|white_list.txt|black_list.txt|fancyss/scripts/ss_xray.sh|clear.py)
+                  preferred=2
+                  ;;
+                *)
+                  preferred=3
+                  ;;
+              esac
 
-            # 再恢复自己的自定义文件
-            git checkout --ours \
-              .github/workflows \
-              cron_task.txt \
-              build-custom.sh \
-              README.md \
-              Changelog.txt \
-              fancyss/ss/ssconfig.sh \
-              white_list.txt \
-              black_list.txt \
-              fancyss/scripts/ss_xray.sh \
-              clear.py || true
+              entry="$(git ls-files -u -- "$path" | awk -v stage="$preferred" '$3 == stage { print $1 " " $2; exit }')"
+              if [ -z "$entry" ]; then
+                fallback=$((preferred == 2 ? 3 : 2))
+                entry="$(git ls-files -u -- "$path" | awk -v stage="$fallback" '$3 == stage { print $1 " " $2; exit }')"
+              fi
+              if [ -z "$entry" ]; then
+                echo "ERROR: 无法解析冲突索引：$path"
+                exit 1
+              fi
 
-            # add 全部
-            git add -A
+              read -r mode object <<< "$entry"
+              echo "resolve: $path (stage $preferred, mode $mode)"
+              git update-index --add --cacheinfo "$mode" "$object" "$path"
+            done
 
-            # 提交冲突解决
+            if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+              echo "ERROR: 仍存在未解决的冲突"
+              git diff --name-only --diff-filter=U
+              exit 1
+            fi
+
             git commit -m "auto resolve merge conflicts"
-
           fi
 
           # merge 后恢复自定义文件（防止被上游覆盖）
