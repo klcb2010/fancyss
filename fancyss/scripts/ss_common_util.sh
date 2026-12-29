@@ -146,27 +146,44 @@ fss_dbus_set_if_diff() {
 	fi
 }
 
-# Lightweight fingerprint for SmartDNS chnlist_noipset derived list.
-# Reuses .fss_base_rules.stamp (geosite/geoip md5) when available to avoid re-hashing
-# 1.5MB+ of chnlist/gfwlist/rotlist on every restart or shunt hot-reload.
-smartdns_chnlist_noipset_sig() {
-	local shunt_proxy_file="${1:-}"
-	local dns_dir="${FSS_DNS_TMP_DIR:-/tmp}"
-	local base_stamp="" out="" sum="" path="" sig=""
-	if [ -s "${dns_dir}/.fss_base_rules.stamp" ] && [ -s "${dns_dir}/chnlist.txt" ] && [ -s "${dns_dir}/gfwlist.txt" ] && [ -s "${dns_dir}/rotlist.txt" ]; then
-		read -r base_stamp < "${dns_dir}/.fss_base_rules.stamp" 2>/dev/null || base_stamp=""
+# Lightweight cached Xray capability check (~1ms on cache hit via realpath + size:mtime).
+# Prints 3 tab-separated fields: <caps>\t<version>\t<build>
+#   caps = "fancyss-vnode:v2" (supports fancyss dual-track virtual nodes & event logs)
+#        | "upstream"         (official/third-party or legacy Xray without fancyss-vnode:v2)
+#        | "missing"          (binary missing or unexecutable)
+# Exit code: 0 if fancyss-vnode:v2, non-zero otherwise.
+fss_xray_probe_caps() {
+	local bin="${1:-/koolshare/bin/xray}" cache="/tmp/fancyss-xray-caps.cache"
+	local real="" meta="" c_real="" c_meta="" c_caps="" c_ver="" c_bld=""
+	local out="" ver="" bld="" caps="upstream"
+	if [ ! -x "$bin" ]; then
+		printf 'missing\t\t\n'
+		return 1
 	fi
-	if [ -n "${base_stamp}" ]; then
-		out="$(md5sum "${dns_dir}/black_list.txt" "${dns_dir}/white_list.txt" ${shunt_proxy_file:+"${shunt_proxy_file}"} 2>/dev/null || true)"
-		sig="v2:${base_stamp}"
-	else
-		out="$(md5sum "${dns_dir}/chnlist.txt" "${dns_dir}/gfwlist.txt" "${dns_dir}/black_list.txt" "${dns_dir}/rotlist.txt" "${dns_dir}/white_list.txt" ${shunt_proxy_file:+"${shunt_proxy_file}"} 2>/dev/null || true)"
-		sig="v2:raw"
+	real=$(readlink -f "$bin" 2>/dev/null || printf '%s' "$bin")
+	meta=$(stat -c '%i:%s:%Y' "$real" 2>/dev/null || ls -liL "$real" 2>/dev/null | awk '{print $1 ":" $6 ":" $7 "-" $8 "-" $9}')
+	if [ -n "$meta" ] && [ -r "$cache" ]; then
+		IFS='	' read -r c_real c_meta c_caps c_ver c_bld <"$cache" 2>/dev/null || true
+		if [ "$c_real" = "$real" ] && [ "$c_meta" = "$meta" ] && [ -n "$c_caps" ]; then
+			printf '%s\t%s\t%s\n' "$c_caps" "$c_ver" "$c_bld"
+			[ "$c_caps" = "fancyss-vnode:v2" ]
+			return $?
+		fi
 	fi
-	while read -r sum path; do
-		[ -n "${sum}" ] && sig="${sig}|${path##*/}=${sum}"
-	done <<-EOF
-	${out}
-	EOF
-	printf '%s\n' "${sig}"
+	out=$(env -i PATH="/koolshare/bin:/bin:/sbin:/usr/bin:/usr/sbin" "$real" version 2>/dev/null || true)
+	if [ -z "$out" ]; then
+		printf 'missing\t\t\n'
+		return 1
+	fi
+	ver=$(printf '%s\n' "$out" | awk 'NR==1 && $1=="Xray"{print $2; exit}')
+	bld=$(printf '%s\n' "$out" | awk 'NR==1 && $1=="Xray"{for(i=3;i<NF;i++) if($i ~ /^[0-9a-f]+$/ && $(i+1) ~ /^\(go/) {print $i; exit}}')
+	case "$out" in
+	*'[fancyss-vnode:v2]'*) caps="fancyss-vnode:v2" ;;
+	*) caps="upstream" ;;
+	esac
+	if [ -n "$meta" ]; then
+		(umask 077; printf '%s\t%s\t%s\t%s\t%s\n' "$real" "$meta" "$caps" "$ver" "$bld" >"$cache.tmp.$$" && mv -f "$cache.tmp.$$" "$cache") 2>/dev/null || :
+	fi
+	printf '%s\t%s\t%s\n' "$caps" "$ver" "$bld"
+	[ "$caps" = "fancyss-vnode:v2" ]
 }

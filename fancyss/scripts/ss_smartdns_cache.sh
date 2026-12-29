@@ -26,11 +26,16 @@ smartdns_is_running() {
 }
 
 smartdns_active_cache_file() {
-	local conf="/tmp/smartdns_fancyss.conf" f=""
-	if [ -r "${conf}" ]; then
-		f=$(awk '$1=="cache-file"{print $2; exit}' "${conf}" 2>/dev/null)
+	local conf="" slot="" f=""
+	if [ -s /tmp/fancyss-host/active ]; then
+		read -r slot </tmp/fancyss-host/active 2>/dev/null || slot=""
+		if [ -n "${slot}" ] && [ -f "/tmp/fancyss-host/${slot}/smart" ] && [ -r "/tmp/fancyss-host/${slot}/dns.conf" ]; then
+			conf="/tmp/fancyss-host/${slot}/dns.conf"
+		fi
 	fi
-	if [ -n "${f}" ] && [ -f "${f}" ]; then
+	[ -n "${conf}" ] && [ -r "${conf}" ] || return 1
+	f=$(awk '$1=="cache-file"{print $2; exit}' "${conf}" 2>/dev/null)
+	if [ -n "${f}" ]; then
 		printf '%s\n' "${f}"
 		return 0
 	fi
@@ -134,6 +139,8 @@ emit_view_json() {
 
 	# 2. Snapshot view (exact remaining TTL via smartdns --cache-print)
 	live_cache=$(smartdns_active_cache_file 2>/dev/null || true)
+	# Never present the previous policy's snapshot after an OD rule change.
+	case "$live_cache" in *_od_*.cache) snap_file="$live_cache.snapshot" ;; esac
 	if [ -s "${snap_file}" ]; then
 		snap_source="${snap_file}"
 	elif [ -n "${live_cache}" ] && [ -s "${live_cache}" ]; then

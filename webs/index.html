@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>fancyss 3.7.1 全站 Vue 3 · 本地预览与验收台</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 12px;
+        background: #2f3a3e;
+        color: #e2e8f0;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+        transition: background 0.18s ease;
+      }
+      body[data-preview-skin="ASUSWRT"] { background: #3b464a; }
+      body[data-preview-skin="ROG"] { background: radial-gradient(circle at 20% 0%, #240914 0%, #0b070e 65%); }
+      body[data-preview-skin="TUF"] { background: radial-gradient(circle at 20% 0%, #201a11 0%, #0e0e10 65%); }
+      body[data-preview-skin="TS"],
+      body[data-preview-skin="TX"] { background: #060c10; }
+      .preview-stage {
+        margin: 0 auto;
+        max-width: 100%;
+        border-radius: 0;
+        transition: width 0.18s ease, background 0.18s ease;
+      }
+      body[data-preview-skin="ASUSWRT"] .preview-stage { background: #4d595d; border-radius: 12px; }
+      body[data-preview-skin="ROG"] .preview-stage { background: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 0; }
+      body[data-preview-skin="TUF"] .preview-stage { background: transparent; border: 1px solid rgba(255, 158, 27, 0.20); border-radius: 0; }
+      body[data-preview-skin="TS"] .preview-stage,
+      body[data-preview-skin="TX"] .preview-stage { background: rgba(11, 17, 20, 0.91); border: 1px solid rgba(46, 217, 195, 0.24); border-radius: 0; }
+      .preview-bar {
+        max-width: 960px;
+        margin: 0 auto 12px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: #17212b;
+        border: 1px solid rgba(148, 184, 206, 0.28);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 10px;
+        font-size: 12px;
+      }
+      .preview-bar label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .preview-bar select {
+        height: 26px;
+        padding: 0 7px;
+        border-radius: 5px;
+        border: 1px solid rgba(148, 184, 206, 0.32);
+        background: #0f1720;
+        color: #f1f5f9;
+        cursor: pointer;
+        font-size: 11.5px;
+      }
+      .preview-badge {
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(56, 189, 248, 0.14);
+        border: 1px solid rgba(56, 189, 248, 0.36);
+        color: #7dd3fc;
+        font-size: 10.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="preview-bar">
+      <strong>fancyss 3.7.1 全站 Vue 3</strong>
+      <span class="preview-badge">Mock 预览台</span>
+      <label>
+        皮肤
+        <select id="skinSel">
+          <option value="ASUSWRT">ASUSWRT</option>
+          <option value="ROG">ROG</option>
+          <option value="TUF">TUF</option>
+          <option value="TS">TS</option>
+        </select>
+      </label>
+      <label>
+        主模式
+        <select id="modeSel">
+          <option value="7">7 - Xray 分流</option>
+          <option value="2">2 - 大陆白名单</option>
+          <option value="1">1 - GFWList</option>
+          <option value="3">3 - 游戏模式</option>
+          <option value="5">5 - 全局模式</option>
+          <option value="6">6 - 回国模式</option>
+        </select>
+      </label>
+      <label>
+        IPv6
+        <select id="ipv6Sel">
+          <option value="1" selected>开启 (双栈)</option>
+          <option value="0">关闭 (仅 IPv4)</option>
+        </select>
+      </label>
+      <label>
+        容器宽
+        <select id="widthSel">
+          <option value="760px" selected>760px (路由器主栏)</option>
+          <option value="680px">680px</option>
+          <option value="600px">600px</option>
+          <option value="560px">560px</option>
+          <option value="520px">520px</option>
+          <option value="480px">480px</option>
+          <option value="428px">428px</option>
+          <option value="390px">390px (手机)</option>
+          <option value="360px">360px</option>
+          <option value="320px">320px</option>
+          <option value="100%">100% 全宽</option>
+        </select>
+      </label>
+      <label>
+        主控背景
+        <select id="heroBgSel">
+          <option value="globe" selected>旋转星球 (默认)</option>
+          <option value="radar">战术雷达 (D3-D 保留)</option>
+          <option value="none">关闭动效</option>
+        </select>
+      </label>
+      <label>
+        模拟场景
+        <select id="simSel">
+          <option value="normal">正常响应</option>
+          <option value="empty">无节点初始引导</option>
+          <option value="delay">延迟响应 (1.2s)</option>
+          <option value="fail_rollback">应用失败 (已回滚)</option>
+          <option value="fail_rollback_error">应用失败 (回滚异常)</option>
+          <option value="conflict">并发编辑冲突</option>
+          <option value="load_error">加载失败 (只读保护)</option>
+          <option value="future_schema">未来版本 (只读保护)</option>
+          <option value="stress">压力场景 (多设备/长名称)</option>
+          <option value="reset">重置默认演示数据</option>
+        </select>
+      </label>
+    </div>
+    <div id="stage" class="preview-stage" style="width: 760px">
+      <div id="fss_app_v2"></div>
+    </div>
+    <script type="module" src="/src/preview/main.js"></script>
+  </body>
+</html>

@@ -7,7 +7,9 @@ type fss_prepare_jq >/dev/null 2>&1 || . "$KSROOT/scripts/ss_jq.sh"
 [ -f "${KSROOT}/scripts/base.sh" ] && source ${KSROOT}/scripts/base.sh
 . "${FSS_INSTALL_SCRIPTS:-$KSROOT/scripts}/ss_log.sh"
 
-FSS_WEBTEST_CACHE_GEN_REV="20261216_no_global_tfo"
+[ ! -f "${KSROOT}/scripts/ss_shunt_catalog.sh" ] || . "${KSROOT}/scripts/ss_shunt_catalog.sh"
+FSS_WEBTEST_CACHE_GEN_REV="20261228_xray_flat_settings"
+FSS_SHUNT_CACHE_GEN_REV="20261228_xray_flat_settings"
 
 # simple-obfs HTTP requires an Upgrade request even though the payload is a
 # Shadowsocks TCP stream. This is Xray's HTTP header, not a WebSocket transport.
@@ -231,7 +233,7 @@ fss_run_node_tool() {
 	local node_tool="$1"
 	shift
 	if [ "${FSS_NODE_TOOL_CLEAN_ENV:-}" = "1" ];then
-		env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" "${node_tool}" "$@"
+		env -i PATH="/koolshare/bin:/bin:/sbin:/usr/bin:/usr/sbin" "${node_tool}" "$@"
 		return "$?"
 	fi
 	"${node_tool}" "$@"
@@ -244,7 +246,7 @@ fss_run_node_tool_with_clean_retry() {
 	fss_run_node_tool "${node_tool}" "$@" > "${output_file}" 2>&1
 	local node_tool_rc="$?"
 	if [ "${node_tool_rc}" = "127" ];then
-		env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" "${node_tool}" "$@" > "${output_file}" 2>&1
+		env -i PATH="/koolshare/bin:/bin:/sbin:/usr/bin:/usr/sbin" "${node_tool}" "$@" > "${output_file}" 2>&1
 		node_tool_rc="$?"
 	fi
 	return "${node_tool_rc}"
@@ -254,6 +256,27 @@ fss_airport_special_conf_path() {
 	local airport_identity="$1"
 	[ -n "${airport_identity}" ] || return 1
 	printf '%s/%s.conf\n' "/koolshare/configs/fancyss" "${airport_identity}"
+}
+
+fss_sync_airport_special_dbus() {
+	local index_file="${FSS_AIRPORT_SPECIAL_INDEX_FILE}"
+	local aid="" conf_path="" joined="" cur=""
+	type dbus >/dev/null 2>&1 || return 0
+	if [ -s "${index_file}" ];then
+		joined="$(while IFS= read -r aid
+		do
+			[ -n "${aid}" ] || continue
+			conf_path="$(fss_airport_special_conf_path "${aid}" 2>/dev/null)" || continue
+			[ -s "${conf_path}" ] || continue
+			printf '%s\n' "${aid}"
+		done < "${index_file}" | tr 'A-Z' 'a-z' | sort -u | awk 'NF { out = (out ? out "," $0 : $0) } END { print out }')"
+	fi
+	cur="$(dbus get fss_data_airport_special_ids 2>/dev/null)"
+	if [ -n "${joined}" ];then
+		[ "${cur}" = "${joined}" ] || dbus set fss_data_airport_special_ids="${joined}" >/dev/null 2>&1 || true
+	else
+		[ -z "${cur}" ] || dbus remove fss_data_airport_special_ids >/dev/null 2>&1 || true
+	fi
 }
 
 fss_airport_special_conf_register() {
@@ -271,6 +294,7 @@ fss_airport_special_conf_register() {
 		return 1
 	}
 	mv -f "${tmp_file}" "${index_file}"
+	fss_sync_airport_special_dbus >/dev/null 2>&1 || true
 }
 
 fss_airport_special_conf_unregister() {
@@ -278,13 +302,17 @@ fss_airport_special_conf_unregister() {
 	local index_file="${FSS_AIRPORT_SPECIAL_INDEX_FILE}"
 	local tmp_file="${index_file}.tmp.$$"
 	[ -n "${airport_identity}" ] || return 1
-	[ -f "${index_file}" ] || return 0
+	[ -f "${index_file}" ] || {
+		fss_sync_airport_special_dbus >/dev/null 2>&1 || true
+		return 0
+	}
 	grep -Fvx "${airport_identity}" "${index_file}" > "${tmp_file}" 2>/dev/null || true
 	if [ -s "${tmp_file}" ];then
 		mv -f "${tmp_file}" "${index_file}"
 	else
 		rm -f "${tmp_file}" "${index_file}"
 	fi
+	fss_sync_airport_special_dbus >/dev/null 2>&1 || true
 }
 
 fss_remove_airport_special_conf() {
@@ -327,6 +355,7 @@ fss_clear_airport_special_confs() {
 		done < "${index_file}"
 	fi
 	rm -f "${index_file}" >/dev/null 2>&1
+	fss_sync_airport_special_dbus >/dev/null 2>&1 || true
 }
 
 # Hysteria and Xray both use whole seconds, with a five-second minimum.
@@ -582,7 +611,7 @@ fss_clear_node_env_cache_artifacts() {
 }
 
 fss_schedule_webtest_cache_warm() {
-	local warm_log="${2:-/tmp/upload/ss_log.txt}"
+	local warm_log="${2:-/tmp/upload/ss_webtest_cache.log}"
 	local ignore_pid="$1"
 	local webtest_pids=""
 
@@ -594,7 +623,11 @@ fss_schedule_webtest_cache_warm() {
 		return 0
 	fi
 	mkdir -p /tmp/upload >/dev/null 2>&1
-	sh "${KSROOT}/scripts/ss_webtest.sh" warm_cache >> "${warm_log}" 2>&1 &
+	if [ "${warm_log}" = "/tmp/upload/ss_log.txt" ]; then
+		sh "${KSROOT}/scripts/ss_webtest.sh" warm_cache >> "${warm_log}" 2>&1 &
+	else
+		sh "${KSROOT}/scripts/ss_webtest.sh" warm_cache > "${warm_log}" 2>&1 &
+	fi
 }
 
 fss_get_acl_default_ports_value() {
@@ -1191,7 +1224,7 @@ fss_prune_node_json() {
 				$k == "anytls_server"
 				or $k == "anytls_port"
 				or $k == "anytls_pass"
-				or $k == "anytls_sni" or $k == "anytls_no_reuse" or $k == "anytls_dial_timeout" or $k == "anytls_idle_check" or $k == "anytls_idle_timeout" or $k == "anytls_min_idle"
+				or $k == "anytls_sni" or $k == "anytls_pcs" or $k == "anytls_no_reuse" or $k == "anytls_dial_timeout" or $k == "anytls_idle_check" or $k == "anytls_idle_timeout" or $k == "anytls_min_idle"
 				or $k == "anytls_ai"
 			elif $type == "10" then
 				$k == "chain_relay_id"
@@ -1510,7 +1543,8 @@ fss_compact_json_value() {
 }
 
 fss_export_global_json() {
-	dbus list ss | grep -v '^ssconf_basic_' | grep -v '^ss_acl_' | grep -v '^ssid_' | grep -v '^ss_failover_s4_3=' | fss_emit_kv_lines | fss_kv_lines_to_json
+	type fss_owned_settings >/dev/null 2>&1 || . "${FSS_INSTALL_SCRIPTS:-${KSROOT:-/koolshare}/scripts}/ss_lifecycle.sh" || return 1
+	dbus list ss | fss_owned_settings | grep -v '^ssconf_basic_' | grep -v '^ss_acl_' | grep -v '^ssid_' | grep -v '^ss_failover_s4_3=' | fss_emit_kv_lines | fss_kv_lines_to_json
 }
 
 fss_export_acl_json() {
@@ -1685,7 +1719,8 @@ fss_resolve_reference_node_id() {
 	local resolved_id=""
 
 	[ -n "${allow_blank}" ] || allow_blank="0"
-	if [ -n "${node_id}" ] && fss_node_id_exists "${node_id}"; then
+	if [ -n "${node_id}" ] && fss_node_id_exists "${node_id}" &&
+		{ [ -z "$node_identity" ] || [ "$(fss_get_node_identity_by_id "$node_id")" = "$node_identity" ]; }; then
 		printf '%s' "${node_id}"
 		return 0
 	fi
@@ -1695,6 +1730,7 @@ fss_resolve_reference_node_id() {
 			printf '%s' "${resolved_id}"
 			return 0
 		fi
+		return 1
 	fi
 	if [ "${allow_blank}" = "1" ]; then
 		return 1
@@ -1773,13 +1809,10 @@ fss_resolve_current_node_id() {
 	schema=$(fss_detect_storage_schema)
 	if [ "${schema}" = "2" ];then
 		current_id=$(dbus get fss_node_current)
-		if [ -n "${current_id}" ] && fss_node_id_exists "${current_id}"; then
-			FSS_CURRENT_NODE_ID_RESULT="${current_id}"
-			return 0
-		fi
 		current_identity=$(dbus get "${FSS_CURRENT_NODE_IDENTITY_DBUS_KEY}")
 		[ -n "${current_identity}" ] || current_identity=$(dbus get "${FSS_CURRENT_NODE_IDENTITY_DBUS_KEY_LEGACY}")
 		resolved_id=$(fss_resolve_reference_node_id "${current_id}" "${current_identity}" "0" 2>/dev/null)
+		[ -n "$resolved_id" ] || [ -z "$current_identity" ] || return 1
 		[ -n "${resolved_id}" ] || resolved_id=$(fss_get_first_node_id)
 		if [ "${FSS_NODE_READONLY:-0}" != 1 ]; then
 			if [ -n "${resolved_id}" ] && [ "${resolved_id}" != "${current_id}" ]; then
@@ -1808,13 +1841,10 @@ fss_resolve_failover_node_id() {
 	schema=$(fss_detect_storage_schema)
 	if [ "${schema}" = "2" ];then
 		failover_id=$(dbus get fss_node_failover_backup)
-		if [ -n "${failover_id}" ] && fss_node_id_exists "${failover_id}"; then
-			FSS_FAILOVER_NODE_ID_RESULT="${failover_id}"
-			return 0
-		fi
 		failover_identity=$(dbus get "${FSS_FAILOVER_NODE_IDENTITY_DBUS_KEY}")
 		[ -n "${failover_identity}" ] || failover_identity=$(dbus get "${FSS_FAILOVER_NODE_IDENTITY_DBUS_KEY_LEGACY}")
 		resolved_id=$(fss_resolve_reference_node_id "${failover_id}" "${failover_identity}" "1" 2>/dev/null)
+		[ -n "$resolved_id" ] || [ -z "$failover_identity" ] || return 1
 		if [ -n "${resolved_id}" ]; then
 			if [ "${FSS_NODE_READONLY:-0}" != 1 ] && [ "${resolved_id}" != "${failover_id}" ]; then
 				fss_set_schema2_reference_node_id "fss_node_failover_backup" "${FSS_FAILOVER_NODE_IDENTITY_DBUS_KEY}" "${resolved_id}" >/dev/null 2>&1
@@ -1950,7 +1980,7 @@ fss_find_node_id_by_identity() {
 	if [ "${schema}" = "2" ]; then
 		node_tool="$(fss_pick_node_tool 2>/dev/null || true)"
 		if [ -n "${node_tool}" ]; then
-			node_id="$("${node_tool}" list --format jsonl 2>/dev/null | jq -r --arg identity "${identity}" 'select((.identity // "") == $identity) | .id // empty' 2>/dev/null | sed -n '1p')"
+			node_id="$("${node_tool}" list --format jsonl 2>/dev/null | jq -r --arg identity "${identity}" 'select((.identity // "") == $identity) | .id // empty' 2>/dev/null | awk 'NF {id=$0; n++} END {if (n==1) print id}')"
 			if [ -n "${node_id}" ]; then
 				printf '%s' "${node_id}"
 				return 0
@@ -1969,7 +1999,7 @@ fss_find_node_id_by_identity() {
 					printf '\n'
 					;;
 				esac
-			done | jq -r --arg identity "${identity}" 'select((._identity // "") == $identity) | ._id // empty' 2>/dev/null | sed -n '1p'
+			done | jq -r --arg identity "${identity}" 'select((._identity // "") == $identity) | ._id // empty' 2>/dev/null | awk 'NF {id=$0; n++} END {if (n==1) print id}'
 		)
 		if [ -n "${node_id}" ];then
 			printf '%s' "${node_id}"
@@ -2160,14 +2190,14 @@ fss_extract_xray_like_server_field_from_json_text() {
 		(.outbound // (.outbounds[0] // {})) as $ob
 		| ($ob.protocol // "") as $protocol
 		| (if ($protocol == "vmess" or $protocol == "vless") then
-			[text($ob.settings.vnext[0].address), text($ob.settings.vnext[0].port)] as $hp
+			[text($ob.settings.address // $ob.settings.vnext[0].address), text($ob.settings.port // $ob.settings.vnext[0].port)] as $hp
 			| if is_loopback($hp[0]) and (($ob.streamSettings.network // "") == "xdrive" or (($ob.streamSettings.xdriveSettings | type) == "object")) then
 				xdrive_primary_host_port($ob) as $xdhp
 				| if $xdhp[0] != "" then [$xdhp[0], (if $xdhp[1] != "" then $xdhp[1] else $hp[1] end)] else $hp end
 			  else $hp
 			  end
-		   elif ($protocol == "socks" or $protocol == "shadowsocks" or $protocol == "trojan") then
-			[text($ob.settings.servers[0].address), text($ob.settings.servers[0].port)]
+		   elif ($protocol == "socks" or $protocol == "shadowsocks" or $protocol == "trojan" or $protocol == "http") then
+			[text($ob.settings.address // $ob.settings.servers[0].address), text($ob.settings.port // $ob.settings.servers[0].port)]
 		   elif ($protocol == "hysteria") then
 			[text($ob.settings.address), text($ob.settings.port)]
 		   elif ($protocol == "wireguard") then
@@ -2245,8 +2275,8 @@ fss_node_json_server_host_port() {
 			| ($ob.protocol // "") as $protocol
 			| if ($protocol == "vmess" or $protocol == "vless") then
 				[
-					text($ob.settings.vnext[0].address),
-					text($ob.settings.vnext[0].port)
+					text($ob.settings.address // $ob.settings.vnext[0].address),
+					text($ob.settings.port // $ob.settings.vnext[0].port)
 				] as $hp
 				| if is_loopback($hp[0]) and (($ob.streamSettings.network // "") == "xdrive" or (($ob.streamSettings.xdriveSettings | type) == "object")) then
 					xdrive_primary_host_port($ob) as $xdhp
@@ -2254,10 +2284,10 @@ fss_node_json_server_host_port() {
 				  else
 					$hp
 				  end
-			elif ($protocol == "socks" or $protocol == "shadowsocks" or $protocol == "trojan") then
+			elif ($protocol == "socks" or $protocol == "shadowsocks" or $protocol == "trojan" or $protocol == "http") then
 				[
-					text($ob.settings.servers[0].address),
-					text($ob.settings.servers[0].port)
+					text($ob.settings.address // $ob.settings.servers[0].address),
+					text($ob.settings.port // $ob.settings.servers[0].port)
 				]
 			elif ($protocol == "hysteria") then
 				[
@@ -2471,6 +2501,7 @@ fss_refresh_node_direct_cache() {
 	local catalog_ts="0"
 	local node_tool=""
 
+	fss_sync_airport_special_dbus >/dev/null 2>&1 || true
 	if [ "$(fss_detect_storage_schema)" = "2" ] && fss_node_direct_cache_is_fresh; then
 		return 0
 	fi
@@ -2978,7 +3009,7 @@ fss_chain_resolve_target_id() {
 				return 0
 			fi
 			cur_identity="$(printf '%s' "${node_json}" | jq -r '._identity // ""' 2>/dev/null)"
-			if [ -z "${cur_identity}" ] || [ "${cur_identity}" = "${target_identity}" ]; then
+			if [ "${cur_identity}" = "${target_identity}" ]; then
 				printf '%s' "${target_id}"
 				return 0
 			fi
@@ -3135,7 +3166,7 @@ fss_chain_sync_identity_shadows() {
 			' 2>/dev/null)"
 			new_r_ident="${r_ident}"
 			new_l_ident="${l_ident}"
-			if [ -n "${saved_ids}" ]; then
+			if [ -n "${saved_ids}" ] && [ "${2:-}" = manual ]; then
 				case " ${saved_ids} " in *" ${r_id} "*)
 					val="$(awk -F '\t' -v id="${r_id}" '$1 == id { print $3; exit }' "${map_file}")"
 					[ -n "${val}" ] && new_r_ident="${val}"
@@ -3154,14 +3185,14 @@ fss_chain_sync_identity_shadows() {
 				new_l_ident="$(awk -F '\t' -v id="${l_id}" '$1 == id { print $3; exit }' "${map_file}")"
 			fi
 			new_r_id="$(awk -F '\t' -v tid="${r_id}" -v tident="${new_r_ident}" '
-				$1 == tid && tid != "" && (tident == "" || $3 == "" || $3 == tident) { print $1; found=1; exit }
-				tident != "" && $3 == tident && fallback == "" { fallback=$1 }
-				END { if (!found) print (fallback != "" ? fallback : tid) }
+				$1 == tid && tid != "" && (tident == "" || $3 == tident) { print $1; found=1; exit }
+				tident != "" && $3 == tident { fallback=$1; count++ }
+				END { if (!found) print (count==1 ? fallback : tid) }
 			' "${map_file}")"
 			new_l_id="$(awk -F '\t' -v tid="${l_id}" -v tident="${new_l_ident}" '
-				$1 == tid && tid != "" && (tident == "" || $3 == "" || $3 == tident) { print $1; found=1; exit }
-				tident != "" && $3 == tident && fallback == "" { fallback=$1 }
-				END { if (!found) print (fallback != "" ? fallback : tid) }
+				$1 == tid && tid != "" && (tident == "" || $3 == tident) { print $1; found=1; exit }
+				tident != "" && $3 == tident { fallback=$1; count++ }
+				END { if (!found) print (count==1 ? fallback : tid) }
 			' "${map_file}")"
 			if [ "${new_r_id}" != "${r_id}" ] || [ "${new_l_id}" != "${l_id}" ] || [ "${new_r_ident}" != "${r_ident}" ] || [ "${new_l_ident}" != "${l_ident}" ]; then
 				updated="$(printf '%s' "${node_json}" | jq -c \
@@ -3202,7 +3233,7 @@ fss_chain_sync_identity_shadows() {
 		new_l_id="${l_id}"
 		new_r_ident="${r_ident}"
 		new_l_ident="${l_ident}"
-		if [ -n "${saved_ids}" ]; then
+		if [ -n "${saved_ids}" ] && [ "${2:-}" = manual ]; then
 			case " ${saved_ids} " in *" ${r_id} "*) new_r_ident="$(fss_get_node_identity_by_id "${r_id}" 2>/dev/null || printf '%s' "${r_ident}")" ;; esac
 			case " ${saved_ids} " in *" ${l_id} "*) new_l_ident="$(fss_get_node_identity_by_id "${l_id}" 2>/dev/null || printf '%s' "${l_ident}")" ;; esac
 		fi

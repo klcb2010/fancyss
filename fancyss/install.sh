@@ -15,6 +15,11 @@ FSS_INSTALL_SCRIPTS="$DIR/scripts"
 [ -f "${DIR}/scripts/ss_node_common.sh" ] && source "${DIR}/scripts/ss_node_common.sh"
 [ -f "${DIR}/scripts/ss_subscribe_profile_lib.sh" ] && source "${DIR}/scripts/ss_subscribe_profile_lib.sh"
 . "$DIR/scripts/ss_log.sh"
+. "$DIR/scripts/ss_lifecycle.sh" || exit 1
+fss_checkpoint=""
+fss_stopped=0
+fss_activating=0
+fss_restored_install=0
 unset FSS_INSTALL_SCRIPTS
 module=${DIR##*/}
 LINUX_VER=$(uname -r|awk -F"." '{print $1$2}')
@@ -104,7 +109,7 @@ md5_file() {
 
 prepare_websocketd_package() {
 	local current="/koolshare/bin/websocketd"
-	local incoming="/tmp/shadowsocks/bin/websocketd"
+	local incoming="${DIR}/bin/websocketd"
 	local current_md5=""
 	local incoming_md5=""
 	rm -f /tmp/fancyss_websocketd_changed /tmp/fancyss_pending_websocketd_restart >/dev/null 2>&1 || true
@@ -117,56 +122,32 @@ prepare_websocketd_package() {
 		current_md5="$(md5_file "${current}")"
 		incoming_md5="$(md5_file "${incoming}")"
 		if [ -n "${current_md5}" ] && [ "${current_md5}" = "${incoming_md5}" ]; then
-			rm -f "${incoming}" >/dev/null 2>&1 || true
 			echo_date "websocketd 未变化，跳过二进制替换和进程重启。"
 			return 0
 		fi
-		echo_date "检测到 websocketd 二进制变化，将按安装场景安全切换。"
+		if is_fancyss_self_update_install; then
+			echo_date "检测到 websocketd 二进制变化，将先原子替换文件，待更新日志结束后后台静默重启。"
+		else
+			echo_date "检测到 websocketd 二进制变化，将先原子替换文件，安装完成后静默重启。"
+		fi
 	else
 		echo_date "当前未安装 websocketd，将安装并拉起 websocketd。"
 	fi
 	echo 1 >/tmp/fancyss_websocketd_changed
-	if is_fancyss_self_update_install; then
-		defer_websocketd_binary_for_self_update
-	fi
 }
 
-prepare_websocketd_for_copy() {
-	local incoming="/tmp/shadowsocks/bin/websocketd"
-	[ -f "/tmp/fancyss_websocketd_changed" ] || return 0
-	if ! is_fancyss_self_update_install && [ -f "${incoming}" ]; then
-		echo_date "准备切换 websocketd，先停止旧 websocketd 进程..."
-		stop_websocketd_for_install
+install_websocketd_for_legacy_copy() {
+	local incoming="${DIR}/bin/websocketd"
+	local ws_bytes=0 ws_kb=128
+	[ -f "${incoming}" ] || return 0
+	if [ -f "/tmp/fancyss_websocketd_changed" ] || [ ! -f "/koolshare/bin/websocketd" ]; then
+		ws_bytes=$(wc -c < "${incoming}" 2>/dev/null | awk '{print $1 + 0}')
+		ws_kb=$(((ws_bytes + 1023) / 1024))
+		[ "${ws_kb}" -gt 0 ] || ws_kb=128
+		atomic_install_file "${incoming}" "/koolshare/bin/websocketd" "755" "${ws_kb}" "/jffs" || return 1
 	fi
-}
-
-stop_websocketd_for_install() {
-	local pid=""
-	local WS_PIDFILE="/var/run/fancyss-websocketd.pid"
-	if [ -f "${WS_PIDFILE}" ]; then
-		pid="$(cat "${WS_PIDFILE}" 2>/dev/null)"
-		if [ -n "${pid}" ]; then
-			kill "${pid}" >/dev/null 2>&1 || true
-			sleep 1
-			kill -9 "${pid}" >/dev/null 2>&1 || true
-		fi
-	fi
-	killall websocketd >/dev/null 2>&1 || true
-	ps w | grep -F "/koolshare/bin/websocketd --port=803 /koolshare/ss/websocket" | grep -v grep | awk '{print $1}' | while read -r pid
-	do
-		[ -n "${pid}" ] || continue
-		kill "${pid}" >/dev/null 2>&1 || true
-		sleep 1
-		kill -9 "${pid}" >/dev/null 2>&1 || true
-	done
-	ps w | grep -F "/koolshare/ss/websocket" | grep -v grep | awk '{print $1}' | while read -r pid
-	do
-		[ -n "${pid}" ] || continue
-		kill "${pid}" >/dev/null 2>&1 || true
-		sleep 1
-		kill -9 "${pid}" >/dev/null 2>&1 || true
-	done
-	rm -f "${WS_PIDFILE}" >/dev/null 2>&1 || true
+	# Remove from staging dir so subsequent `cp -rf` never overwrites a running binary in place (ETXTBSY).
+	rm -f "${incoming}" >/dev/null 2>&1 || true
 }
 
 restart_websocketd_async() {
@@ -187,26 +168,26 @@ restart_websocketd_async() {
 				"${SSD}" -K -q -p "${WS_PIDFILE}" >/dev/null 2>&1 || true
 			fi
 			pid="$(cat "${WS_PIDFILE}" 2>/dev/null)"
-			if [ -n "${pid}" ]; then
+			if [ -n "${pid}" ] && [ "${pid}" != "$$" ] && kill -0 "${pid}" >/dev/null 2>&1; then
 				kill "${pid}" >/dev/null 2>&1 || true
-				sleep 1
+				kill -0 "${pid}" >/dev/null 2>&1 && sleep 1
 				kill -9 "${pid}" >/dev/null 2>&1 || true
 			fi
 		fi
 		killall websocketd >/dev/null 2>&1 || true
 		ps w | grep -F "/koolshare/ss/websocket" | grep -v grep | awk '{print $1}' | while read -r pid
 		do
-			[ -n "${pid}" ] || continue
+			[ -n "${pid}" ] && [ "${pid}" != "$$" ] || continue
 			kill "${pid}" >/dev/null 2>&1 || true
-			sleep 1
+			kill -0 "${pid}" >/dev/null 2>&1 && sleep 1
 			kill -9 "${pid}" >/dev/null 2>&1 || true
 		done
 		rm -f "${WS_PIDFILE}" >/dev/null 2>&1 || true
 		if [ -x "/koolshare/bin/websocketd" ] && [ -f "/koolshare/ss/websocket" ]; then
 			if [ -n "${SSD}" ]; then
-				"${SSD}" -S -q -b -m -p "${WS_PIDFILE}" -x /koolshare/bin/websocketd -- --port=803 /koolshare/ss/websocket >/tmp/upload/websocketd.log 2>&1
+				"${SSD}" -S -q -b -m -p "${WS_PIDFILE}" -x /koolshare/bin/websocketd -- --port=803 /koolshare/ss/websocket >/dev/null 2>&1
 			else
-				/koolshare/bin/websocketd --port=803 /koolshare/ss/websocket >/tmp/upload/websocketd.log 2>&1 &
+				/koolshare/bin/websocketd --port=803 /koolshare/ss/websocket >/dev/null 2>&1 &
 				echo $! > "${WS_PIDFILE}"
 			fi
 		fi
@@ -214,7 +195,7 @@ restart_websocketd_async() {
 		rm -f "$0" >/dev/null 2>&1
 	EOF
 	chmod +x "${helper}" >/dev/null 2>&1
-	sh "${helper}" >/dev/null 2>&1 &
+	sh "${helper}" </dev/null >/dev/null 2>&1 5>&- &
 }
 
 schedule_websocketd_after_self_update() {
@@ -237,48 +218,39 @@ schedule_websocketd_after_self_update() {
 			waited=$((waited + 1))
 		done
 		sleep 3
-		if [ -x "/tmp/fancyss_deferred_websocketd/websocketd" ]; then
-			tmp_ws="/koolshare/bin/websocketd.fancyss-new.$$"
-			if cp -f /tmp/fancyss_deferred_websocketd/websocketd "${tmp_ws}" >/dev/null 2>&1; then
-				chmod 755 "${tmp_ws}" >/dev/null 2>&1 || true
-				mv -f "${tmp_ws}" /koolshare/bin/websocketd >/dev/null 2>&1 || rm -f "${tmp_ws}" >/dev/null 2>&1 || true
-			fi
-			rm -rf /tmp/fancyss_deferred_websocketd >/dev/null 2>&1 || true
-		fi
 		if [ -f "${WS_PIDFILE}" ]; then
 			if [ -n "${SSD}" ]; then
 				"${SSD}" -K -q -p "${WS_PIDFILE}" >/dev/null 2>&1 || true
 			fi
 			pid="$(cat "${WS_PIDFILE}" 2>/dev/null)"
-			if [ -n "${pid}" ]; then
+			if [ -n "${pid}" ] && [ "${pid}" != "$$" ] && kill -0 "${pid}" >/dev/null 2>&1; then
 				kill "${pid}" >/dev/null 2>&1 || true
-				sleep 1
+				kill -0 "${pid}" >/dev/null 2>&1 && sleep 1
 				kill -9 "${pid}" >/dev/null 2>&1 || true
 			fi
 		fi
 		killall websocketd >/dev/null 2>&1 || true
 		ps w | grep -F "/koolshare/ss/websocket" | grep -v grep | awk '{print $1}' | while read -r pid
 		do
-			[ -n "${pid}" ] || continue
+			[ -n "${pid}" ] && [ "${pid}" != "$$" ] || continue
 			kill "${pid}" >/dev/null 2>&1 || true
-			sleep 1
+			kill -0 "${pid}" >/dev/null 2>&1 && sleep 1
 			kill -9 "${pid}" >/dev/null 2>&1 || true
 		done
-		rm -f "${WS_PIDFILE}" /tmp/fancyss_self_update_installing /tmp/fancyss_pending_websocketd_restart >/dev/null 2>&1 || true
+		rm -f "${WS_PIDFILE}" /tmp/fancyss_self_update_installing /tmp/fancyss_pending_websocketd_restart /tmp/fancyss_websocketd_changed >/dev/null 2>&1 || true
 		if [ -x "/koolshare/bin/websocketd" ] && [ -f "/koolshare/ss/websocket" ]; then
 			if [ -n "${SSD}" ]; then
-				"${SSD}" -S -q -b -m -p "${WS_PIDFILE}" -x /koolshare/bin/websocketd -- --port=803 /koolshare/ss/websocket >/tmp/upload/websocketd.log 2>&1
+				"${SSD}" -S -q -b -m -p "${WS_PIDFILE}" -x /koolshare/bin/websocketd -- --port=803 /koolshare/ss/websocket >/dev/null 2>&1
 			else
-				/koolshare/bin/websocketd --port=803 /koolshare/ss/websocket >/tmp/upload/websocketd.log 2>&1 &
+				/koolshare/bin/websocketd --port=803 /koolshare/ss/websocket >/dev/null 2>&1 &
 				echo $! > "${WS_PIDFILE}"
 			fi
 		fi
-		rm -f /tmp/fancyss_websocketd_changed >/dev/null 2>&1 || true
 		rm -f "$0" >/dev/null 2>&1
 	EOF
 	chmod +x "${helper}" >/dev/null 2>&1
 	date +%s 2>/dev/null > /tmp/fancyss_pending_websocketd_restart
-	sh "${helper}" >/dev/null 2>&1 &
+	sh "${helper}" </dev/null >/dev/null 2>&1 5>&- &
 }
 
 handle_websocketd_after_install() {
@@ -286,29 +258,20 @@ handle_websocketd_after_install() {
 		return 0
 	fi
 	if is_fancyss_self_update_install; then
-		if [ -x "/tmp/fancyss_deferred_websocketd/websocketd" ]; then
-			echo_date "检测到 fancyss 自更新场景，延后静默切换 websocketd，避免中断当前 WebSocket 日志。"
+		if [ -x "/koolshare/bin/websocketd" ]; then
+			echo_date "检测到 fancyss 自更新场景，新版 websocketd 已完成原子替换，将在更新日志结束后后台静默重启。"
 			schedule_websocketd_after_self_update
 		else
-			echo_date "检测到 fancyss 自更新场景，本次无需切换 websocketd。"
+			echo_date "检测到 fancyss 自更新场景，未找到可执行 websocketd，跳过重启。"
 		fi
 		return 0
 	fi
 	if is_softcenter_offline_install; then
-		echo_date "检测到软件中心离线安装场景，安装完成后拉起新的 websocketd。"
+		echo_date "检测到软件中心离线安装场景，新版 websocketd 已完成原子替换，安装完成后将静默重启。"
 	else
-		echo_date "websocketd 已变化，安装完成后拉起新的 websocketd。"
+		echo_date "websocketd 已完成原子替换，安装完成后将静默重启。"
 	fi
 	restart_websocketd_async
-}
-
-defer_websocketd_binary_for_self_update() {
-	[ -f "/tmp/shadowsocks/bin/websocketd" ] || return 0
-	mkdir -p /tmp/fancyss_deferred_websocketd >/dev/null 2>&1 || return 0
-	cp -f /tmp/shadowsocks/bin/websocketd /tmp/fancyss_deferred_websocketd/websocketd >/dev/null 2>&1 || return 0
-	chmod 755 /tmp/fancyss_deferred_websocketd/websocketd >/dev/null 2>&1 || true
-	rm -f /tmp/shadowsocks/bin/websocketd >/dev/null 2>&1 || true
-	echo_date "自更新日志通道仍由当前 websocketd 承载，新 websocketd 将在日志结束后静默替换。"
 }
 
 restart_status_runtime_async() {
@@ -318,14 +281,17 @@ restart_status_runtime_async() {
 		. /koolshare/scripts/ss_listeners.sh
 		. /koolshare/scripts/ss_log.sh
 		LOG_FILE="/tmp/upload/status-runtime-helper.log"
+		mkdir -p /tmp/upload
+		: > "${LOG_FILE}" 2>/dev/null
 		log_status_runtime() {
-			mkdir -p /tmp/upload
 			echo_date "$@" >> "${LOG_FILE}" 2>/dev/null
 		}
 		start_status_serve_direct() {
 			[ -x "/koolshare/bin/status-tool" ] || return 1
-			chn="$(dbus get ss_basic_curl)"
-			frn="$(dbus get ss_basic_furl)"
+			chn="$(dbus get ss_basic_status_curl)"
+			frn="$(dbus get ss_basic_status_furl)"
+			[ -n "${chn}" ] || chn="$(dbus get ss_basic_curl)"
+			[ -n "${frn}" ] || frn="$(dbus get ss_basic_furl)"
 			ipv6="$(dbus get ss_basic_proxy_ipv6)"
 			[ -n "${chn}" ] || chn="http://connectivitycheck.platform.hicloud.com/generate_204"
 			[ -n "${frn}" ] || frn="http://www.google.com/generate_204"
@@ -335,14 +301,14 @@ restart_status_runtime_async() {
 			done
 			rm -f /tmp/status-tool.sock /var/run/status-tool-serve.pid >/dev/null 2>&1
 			log_status_runtime "starting status-tool serve"
-			env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" /koolshare/bin/status-tool serve \
+			env -i PATH="/koolshare/bin:/bin:/sbin:/usr/bin:/usr/sbin" /koolshare/bin/status-tool serve \
 				--socket-path /tmp/status-tool.sock \
 				--china-url "${chn}" \
 				--foreign-url "${frn}" \
 				--proxy-ipv6 "${ipv6:-0}" \
 				--foreign-proxy "socks5://127.0.0.1:23456" \
 				--state-file /tmp/upload/ss_status_daemon.json \
-				--legacy-file /tmp/upload/ss_status_front.txt >/tmp/upload/status-tool-serve.log 2>&1 &
+				--legacy-file /tmp/upload/ss_status_front.txt >/dev/null 2>&1 &
 			echo "$!" >/var/run/status-tool-serve.pid
 			sleep 1
 			if [ -S /tmp/status-tool.sock ] && ps w | grep -E '(^| )/koolshare/bin/status-tool serve( |$)' | grep -v grep >/dev/null 2>&1; then
@@ -356,7 +322,7 @@ restart_status_runtime_async() {
 		}
 		should_start_status_serve() {
 			[ "$(dbus get ss_basic_enable)" = "1" ] || return 1
-			[ "$(dbus get ss_failover_enable)" != "1" ]
+			[ "$(dbus get ss_basic_status_bg)" != "1" ]
 		}
 		wait_status_preready() {
 			local waited=0
@@ -386,7 +352,7 @@ restart_status_runtime_async() {
 		rm -f "$0" >/dev/null 2>&1
 	EOF
 	chmod +x "${helper}" >/dev/null 2>&1
-	sh "${helper}" >/dev/null 2>&1 &
+	sh "${helper}" </dev/null >/dev/null 2>&1 5>&- &
 }
 
 report_install_migration_progress() {
@@ -717,6 +683,14 @@ platform_test(){
 						;;
 				esac
 				;;
+			"515")
+				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
+				if [ "${MODEL}" = "RT-BE92U" ] && [ "${ROT_ARCH}" = "aarch64" ]; then
+					echo_date "建议使用fancyss_hnd_v8_full或者fancyss_hnd_v8_lite！"
+					echo_date "下载地址：https://github.com/hq450/fancyss_history_package/tree/master/fancyss_hnd_v8"
+				fi
+				exit_install 1
+				;;
 			*)
 				echo_date "内核：${KEL_VERS}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
 				exit_install 1
@@ -781,6 +755,14 @@ platform_test(){
 						;;
 				esac
 				;;
+			"515")
+				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
+				if [ "${MODEL}" = "RT-BE92U" ] && [ "${ROT_ARCH}" = "aarch64" ]; then
+					echo_date "建议使用fancyss_hnd_v8_full或者fancyss_hnd_v8_lite！"
+					echo_date "下载地址：https://github.com/hq450/fancyss_history_package/tree/master/fancyss_hnd_v8"
+				fi
+				exit_install 1
+				;;
 			*)
 				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
 				exit_install 1
@@ -803,6 +785,14 @@ platform_test(){
 					echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，安装fancyss_${PKG_ARCH}_${PKG_TYPE}！"
 				else
 					echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该架构！退出！"
+					exit_install 1
+				fi
+				;;
+			"515")
+				if [ "${MODEL}" = "RT-BE92U" ] && [ "${ROT_ARCH}" = "aarch64" ]; then
+					echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，安装fancyss_${PKG_ARCH}_${PKG_TYPE}！"
+				else
+					echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，机型：${MODEL}，fancyss_${PKG_ARCH}_${PKG_TYPE}暂不支持该机型及架构组合！"
 					exit_install 1
 				fi
 				;;
@@ -901,6 +891,14 @@ platform_test(){
 						;;
 				esac
 				;;
+			"515")
+				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
+				if [ "${MODEL}" = "RT-BE92U" ] && [ "${ROT_ARCH}" = "aarch64" ]; then
+					echo_date "建议使用fancyss_hnd_v8_full或者fancyss_hnd_v8_lite！"
+					echo_date "下载地址：https://github.com/hq450/fancyss_history_package/tree/master/fancyss_hnd_v8"
+				fi
+				exit_install 1
+				;;
 			*)
 				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
 				exit_install 1
@@ -958,6 +956,14 @@ platform_test(){
 				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_hnd_${PKG_TYPE}不适用于该内核版本！"
 				echo_date "建议使用fancyss_qca_full或者fancyss_qca_lite！"
 				echo_date "下载地址：https://github.com/hq450/fancyss_history_package/tree/master/fancyss_qca"
+				exit_install 1
+				;;
+			"515")
+				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
+				if [ "${MODEL}" = "RT-BE92U" ] && [ "${ROT_ARCH}" = "aarch64" ]; then
+					echo_date "建议使用fancyss_hnd_v8_full或者fancyss_hnd_v8_lite！"
+					echo_date "下载地址：https://github.com/hq450/fancyss_history_package/tree/master/fancyss_hnd_v8"
+				fi
 				exit_install 1
 				;;
 			*)
@@ -1019,6 +1025,14 @@ platform_test(){
 				echo_date "下载地址：https://github.com/hq450/fancyss_history_package/tree/master/fancyss_qca"
 				exit_install 1
 				;;
+			"515")
+				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
+				if [ "${MODEL}" = "RT-BE92U" ] && [ "${ROT_ARCH}" = "aarch64" ]; then
+					echo_date "建议使用fancyss_hnd_v8_full或者fancyss_hnd_v8_lite！"
+					echo_date "下载地址：https://github.com/hq450/fancyss_history_package/tree/master/fancyss_hnd_v8"
+				fi
+				exit_install 1
+				;;
 			*)
 				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
 				exit_install 1
@@ -1078,6 +1092,14 @@ platform_test(){
 				echo_date "下载地址：https://github.com/hq450/fancyss_history_package/tree/master/fancyss_qca"
 				exit_install 1
 				;;
+			"515")
+				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
+				if [ "${MODEL}" = "RT-BE92U" ] && [ "${ROT_ARCH}" = "aarch64" ]; then
+					echo_date "建议使用fancyss_hnd_v8_full或者fancyss_hnd_v8_lite！"
+					echo_date "下载地址：https://github.com/hq450/fancyss_history_package/tree/master/fancyss_hnd_v8"
+				fi
+				exit_install 1
+				;;
 			*)
 				echo_date "内核：${KEL_VERS}，架构：${ROT_ARCH}，fancyss_${PKG_ARCH}_${PKG_TYPE}不适用于该内核版本！"
 				exit_install 1
@@ -1087,9 +1109,13 @@ platform_test(){
 }
 
 exit_install(){
-	local state=$1
+	local state="${1:-0}"
+	if [ -n "${fss_checkpoint:-}" ]; then
+		fss_checkpoint_end "$state" || state=1
+	elif [ "$state" = 1 ]; then
+		fss_recover_center
+	fi
 	local PKG_ARCH=$(cat ${DIR}/.valid)
-	cleanup_install_tmp
 	case $state in
 		1)
 			if [ -d /tmp/ss_backup ] && [ -n "$(ls /tmp/ss_backup/P*.sh 2>/dev/null)" ];then
@@ -1099,17 +1125,21 @@ exit_install(){
 			fi
 			if is_fancyss_self_update_install; then
 				rm -f /tmp/fancyss_self_update_installing /tmp/fancyss_pending_websocketd_restart >/dev/null 2>&1 || true
-				rm -rf /tmp/fancyss_deferred_websocketd >/dev/null 2>&1 || true
 			fi
 			rm -f /tmp/fancyss_websocketd_changed >/dev/null 2>&1 || true
 			rm -rf "/tmp/fss_install_plan.$$" >/dev/null 2>&1 || true
 			echo_date "fancyss项目地址：https://github.com/hq450/fancyss"
 			echo_date "退出安装！"
+			cleanup_install_tmp
+			# The software center clears the install flag on exit 1.
+			# A verified rollback is still an installation error.
+			[ "$fss_restored_install" != 1 ] || exit 2
 			exit 1
 			;;
 		0|*)
 			rm -f /tmp/fancyss_websocketd_changed >/dev/null 2>&1 || true
 			rm -rf "/tmp/fss_install_plan.$$" >/dev/null 2>&1 || true
+			cleanup_install_tmp
 			exit 0
 			;;
 	esac
@@ -1893,7 +1923,7 @@ plan_manifest_install() {
 
 	# Also catch legacy/dropped binaries & scripts when upgrading from <= 3.6.5 (without .installed_sizes) or full->lite.
 	for fpath in \
-		/koolshare/scripts/ss_* /koolshare/webs/Module_shadowsocks* \
+		/koolshare/webs/Module_shadowsocks.asp \
 		/koolshare/ss/rules/shunt /koolshare/ss/rules/gfwlist.gz /koolshare/ss/rules/chnlist.gz \
 		/koolshare/ss/rules/adslist.gz /koolshare/ss/rules/chnroute.txt /koolshare/ss/rules/chnroute6.txt \
 		/koolshare/ss/rules/apple_china.txt /koolshare/ss/rules/google_china.txt \
@@ -1920,7 +1950,20 @@ plan_manifest_install() {
 		/koolshare/bin/resolveip /koolshare/bin/ss-redir /koolshare/bin/ss-tunnel \
 		/koolshare/bin/ss-local /koolshare/bin/client_linux_arm* \
 		/koolshare/res/all.png /koolshare/res/gfw.png /koolshare/res/chn.png \
-		/koolshare/res/game.png /koolshare/res/shadowsocks.css /koolshare/res/arrow-up.gif
+		/koolshare/res/game.png /koolshare/res/shadowsocks.css /koolshare/res/arrow-up.gif \
+		/koolshare/res/arrow-down.gif /koolshare/res/arrow-top.gif \
+		/koolshare/res/accountadd.png /koolshare/res/accountdelete.png /koolshare/res/accountedit.png \
+		/koolshare/res/edit.png /koolshare/res/qrcode.png /koolshare/res/speed.png /koolshare/res/speed_blue.png \
+		/koolshare/res/ss-menu.js /koolshare/res/ss-xdrive.js /koolshare/res/fancyss.css \
+		/koolshare/res/tablednd.js /koolshare/res/qrcode.js /koolshare/res/layer.js \
+		/koolshare/scripts/ss_iptables.sh /koolshare/scripts/ss_node_cache.sh \
+		/koolshare/scripts/ss_node_shunt.sh /koolshare/scripts/ss_status_ws.sh \
+		/koolshare/ss/ss_shunt_trial.sh /koolshare/ss/ss_shunt_cold.sh \
+		/koolshare/ss/ss_shunt_launch.sh /koolshare/ss/ss_shunt_chinadns.sh \
+		/koolshare/ss/ss_shunt_smartdns.sh /koolshare/ss/ss_shunt_slots.sh \
+		/koolshare/ss/ss_shunt_tcp4.sh /koolshare/ss/ss_shunt_udp4.sh \
+		/koolshare/ss/ss_shunt_tiers.sh /koolshare/ss/ss_shunt_txn_lab.sh \
+		/koolshare/ss/ss_shunt_ondemand.sh
 	do
 		[ -e "${fpath}" ] || [ -L "${fpath}" ] || continue
 		case "${fpath}" in
@@ -2015,13 +2058,8 @@ verify_manifest_candidates() {
 		[ "${_m_act}" = "WRITE" ] || continue
 		_src="${pkg_dir}/${_m_rel}"
 		if [ ! -f "${_src}" ]; then
-			# Only confirmed deferred self-update websocketd may have been moved out already.
-			if [ "${_m_rel}" = "bin/websocketd" ] && [ -f /tmp/fancyss_pending_websocketd_restart ] && [ -f /tmp/fancyss_deferred_websocketd/websocketd ]; then
-				_src="/tmp/fancyss_deferred_websocketd/websocketd"
-			else
-				echo_date "安装包候选文件缺失：${_m_rel}，保留现有文件并退出安装！"
-				return 1
-			fi
+			echo_date "安装包候选文件缺失：${_m_rel}，保留现有文件并退出安装！"
+			return 1
 		fi
 		_sz=$(wc -c < "${_src}" 2>/dev/null | awk '{print $1}')
 		if [ -n "${_m_rawb}" ] && [ "${_sz}" != "${_m_rawb}" ]; then
@@ -2124,7 +2162,7 @@ estimate_reclaimable_jffs_kb() {
 	local path="" name=""
 	set --
 	[ -d /koolshare/ss ] && [ ! -L /koolshare/ss ] && set -- "$@" /koolshare/ss
-	for path in /koolshare/scripts/ss_* /koolshare/webs/Module_shadowsocks*; do
+	for path in /koolshare/webs/Module_shadowsocks.asp; do
 		[ -e "${path}" ] && [ ! -L "${path}" ] || continue
 		set -- "$@" "${path}"
 	done
@@ -2386,11 +2424,70 @@ install_now(){
 		fi
 	fi
 
+	# Protect both installation branches before the first migration write.
+	exec 5>/var/lock/fss-lifecycle.lock || exit_install 1
+	if ! flock -n 5; then
+		echo_date "检测到另一个插件安装或配置任务正在进行，保持原配置并退出安装。"
+		exit_install 1
+	fi
+	if ! fss_profile_idle /koolshare/configs/fancyss; then
+		local _pending_markers _recover_ok=0
+		_pending_markers=$(fss_profile_pending_markers /koolshare/configs/fancyss)
+		(
+			exec 6>/var/lock/fancyss.lock 7>/var/lock/fancyss-online-update.lock 8>/var/lock/koolss.lock 9>/var/lock/fss_shunt_hot_reload.lock || exit 1
+			flock -n 6 && flock -n 7 && flock -n 8 && flock -n 9 || exit 1
+			fss_profile_recover_offline /koolshare/configs/fancyss /koolshare/bin/node-tool "${jq_source}" ||
+				fss_profile_recover_offline /koolshare/configs/fancyss "${DIR}/bin/node-tool" "${jq_source}"
+		) && _recover_ok=1 || _recover_ok=0
+		if [ "${_recover_ok}" = "1" ]; then
+			echo_date "检测到上次中断遗留的分流事务（${_pending_markers}），已自动离线恢复。"
+		else
+			echo_date "检测到未完成的分流配置事务（${_pending_markers:-pending}），请先等待应用完成或重启插件恢复后再安装，保持原配置。"
+			exit_install 1
+		fi
+	fi
+	fss_checkpoint_begin || { echo_date "无法保存安装前的恢复副本（/tmp空间不足或配置读取异常），保持原配置。";exit_install 1; }
+	trap 'fss_checkpoint_end 1' EXIT
+	trap 'exit_install 1' HUP INT TERM
+
+	# Capture legacy webtest latency snapshot before stop/cache cleanup if legacy failover was enabled
+	local fss_failover_wt_bak="" fss_failover_mig_msg=""
+	if [ "$(dbus get ss_failover_enable 2>/dev/null)" = "1" ] && [ "$(dbus get fss_failover_migrated 2>/dev/null)" != "1" ]; then
+		if [ -s /tmp/upload/webtest_bakcup.txt ]; then
+			fss_failover_wt_bak="/tmp/fss_upgrade_webtest.$$.txt"
+			cp -f /tmp/upload/webtest_bakcup.txt "$fss_failover_wt_bak" 2>/dev/null || fss_failover_wt_bak=""
+		elif [ -s /tmp/upload/webtest.txt ]; then
+			fss_failover_wt_bak="/tmp/fss_upgrade_webtest.$$.txt"
+			cp -f /tmp/upload/webtest.txt "$fss_failover_wt_bak" 2>/dev/null || fss_failover_wt_bak=""
+		fi
+	fi
+
+	# Capture ACL and the old shared tree before stop or any defaults.
+	local archive_init archive_status
+	. "$DIR/scripts/ss_shunt_archive.sh" || exit_install 1
+	archive_init=$(fss_archive_install "$DIR/bin/node-tool" "$jq_source" "$DIR/ss/rules_ng2/meta/presets.json" /koolshare/configs) || {
+		[ -n "$fss_failover_wt_bak" ] && rm -f "$fss_failover_wt_bak" 2>/dev/null || true
+		echo_date "高级分流档案转换失败，已停止安装并保留原配置。"
+		exit_install 1
+	}
+	archive_status=$(printf '%s\n' "$archive_init" | "$jq_source" -er .status)
+	case "$archive_status" in
+	normalized) echo_date "已自动导入设备策略、分流规则与定制规则。" ;;
+	existing) echo_date "沿用高级分流档案，保留未应用的草稿。" ;;
+	*) [ -n "$fss_failover_wt_bak" ] && rm -f "$fss_failover_wt_bak" 2>/dev/null || true; echo_date "无法核实分流档案，已停止安装。"; exit_install 1 ;;
+	esac
+
+	# Migrate legacy failover to a Virtual Node only when user explicitly enabled failover before upgrade
+	fss_failover_mig_msg=$(fss_archive_migrate_legacy_failover "$DIR/bin/node-tool" "$jq_source" /koolshare/configs "$fss_failover_wt_bak" 2>/dev/null || true)
+	[ -n "$fss_failover_wt_bak" ] && rm -f "$fss_failover_wt_bak" 2>/dev/null || true
+	[ -n "$fss_failover_mig_msg" ] && echo_date "$fss_failover_mig_msg"
+
 	# stop first
 	local ENABLE=$(dbus get ss_basic_enable)
 	if [ "${ENABLE}" == "1" -a -f "/koolshare/ss/ssconfig.sh" ];then
 		echo_date "安装前先关闭${TITLE_OLD}插件，保证文件更新成功！"
-		sh /koolshare/ss/ssconfig.sh stop >/dev/null 2>&1
+		fss_stopped=1
+		sh /koolshare/ss/ssconfig.sh stop 5>&- >/dev/null 2>&1 || exit_install 1
 	fi
 
 	# backup some file first (only needed on legacy destructive cleanup)
@@ -2418,14 +2515,22 @@ install_now(){
 	# full → lite, backup nodes
 	if [ "${PKG_TYPE}" == "lite" -a "${OLD_TYPE}" == "full" ];then
 		echo_date "当前版本：full，即将安装：lite"
-		full2lite
+		if [ -f /koolshare/configs/fancyss/shunt-ledger/archive.json ]; then
+			"$DIR/bin/node-tool" node2json --format json | "$jq_source" -es '
+				length==1 and (.[0]|type=="array" and all(.[];(.type|tostring|IN("6","7"))|not))' >/dev/null || {
+				echo_date "存在 lite 不支持的 Naive 或 TUIC 节点，请先调整相关引用，已取消降级。"
+				exit_install 1
+			}
+		else
+			full2lite || exit_install 1
+		fi
 	fi
 	
 	# lite → full, restore nodes
 	if [ "${PKG_TYPE}" == "full" -a "${OLD_TYPE}" == "lite" ];then
 		# only restore backup node when upgrade fancyss from lite to full
 		echo_date "当前版本：lite，即将安装：full"
-		lite2full
+		lite2full || exit_install 1
 	fi
 
 	# lite 升级/重装时，自动恢复旧版 full→lite 遗留备份中的 AnyTLS 节点
@@ -2465,8 +2570,7 @@ install_now(){
 	else
 		echo_date "清理旧文件"
 		rm -rf /koolshare/ss/*
-		rm -rf /koolshare/scripts/ss_*
-		rm -rf /koolshare/webs/Module_shadowsocks*
+		rm -f /koolshare/webs/Module_shadowsocks.asp
 		rm -rf /koolshare/bin/rss-redir
 		rm -rf /koolshare/bin/rss-tunnel
 		rm -rf /koolshare/bin/rss-local
@@ -2486,12 +2590,17 @@ install_now(){
 		rm -rf /koolshare/res/icon-shadowsocks.png
 		rm -rf /koolshare/res/arrow-down.gif
 		rm -rf /koolshare/res/arrow-up.gif
+		rm -rf /koolshare/res/arrow-top.gif
+		rm -rf /koolshare/res/accountadd.png /koolshare/res/accountdelete.png /koolshare/res/accountedit.png
+		rm -rf /koolshare/res/edit.png /koolshare/res/qrcode.png /koolshare/res/speed.png /koolshare/res/speed_blue.png
 		rm -rf /koolshare/res/ss-menu.js
-		rm -f /koolshare/res/ss-admin.js /koolshare/res/ss-xdrive.js
+		rm -f /koolshare/res/ss-admin.js /koolshare/res/ss-xdrive.js /koolshare/res/layer.js
 		rm -rf /koolshare/res/qrcode.js
 		rm -rf /koolshare/res/tablednd.js
 		rm -rf /koolshare/res/shadowsocks.css
 		rm -rf /koolshare/res/fancyss.css
+		rm -f /koolshare/scripts/ss_iptables.sh /koolshare/scripts/ss_node_cache.sh \
+			/koolshare/scripts/ss_node_shunt.sh /koolshare/scripts/ss_status_ws.sh
 		find /koolshare/init.d/ -name "*shadowsocks.sh" | xargs rm -rf
 		find /koolshare/init.d/ -name "*socks5.sh" | xargs rm -rf
 		# optional file maybe exist should be removed, remove on install
@@ -2600,7 +2709,6 @@ install_now(){
 
 	if [ "${USE_MANIFEST_INSTALL}" = "1" ];then
 		# Manifest-driven incremental & atomic install (zero tar -cz, skips unchanged files)
-		prepare_websocketd_for_copy
 		echo_date "开始增量原子更新文件（跳过未变化${PLAN_KEEP_COUNT}个，更新${PLAN_WRITE_COUNT}个）..."
 		: > "${PLAN_DIR}/installed_actual.tsv"
 		local _m_mnt _m_act _m_rel _m_dst _m_tpath _m_rawb _m_md5 _m_fsb _m_fkb _m_mode _m_bin _m_written=0 _m_jfb=""
@@ -2634,13 +2742,6 @@ install_now(){
 					printf 'jffs\t%s\t%s\t%s\n' "${_m_tpath}" "${_m_rawb}" "${_m_fsb}" >> "${PLAN_DIR}/installed_actual.tsv"
 					continue
 				fi
-				# Only confirmed deferred self-update websocketd may have been moved out of ${DIR}/bin/websocketd.
-				if [ "${_m_rel}" = "bin/websocketd" ] && [ ! -f "${DIR}/${_m_rel}" ];then
-					if [ -f /tmp/fancyss_pending_websocketd_restart ] && [ -f /tmp/fancyss_deferred_websocketd/websocketd ];then
-						printf 'jffs\t%s\t%s\t%s\n' "${_m_tpath}" "${_m_rawb}" "${_m_fsb}" >> "${PLAN_DIR}/installed_actual.tsv"
-						continue
-					fi
-				fi
 				if [ ! -f "${DIR}/${_m_rel}" ];then
 					echo_date "缺失必需候选文件：${_m_rel}，退出安装！"
 					exit_install 1
@@ -2658,10 +2759,6 @@ install_now(){
 		echo_date "增量原子更新完成（实际写入${_m_written}个文件，保留未变化${PLAN_KEEP_COUNT}个）。"
 
 		sync_pkg_meta_runtime /koolshare/webs/Module_shadowsocks.asp
-		local _LAYJS_MD5=$(md5sum /koolshare/res/layer/layer.js 2>/dev/null | awk '{print $1}')
-		if [ -f "/koolshare/res/layer/layer.js" -a "${_LAYJS_MD5}" == "9d72838d6f33e45f058cc1fa00b7a5c7" -a -f "${DIR}/res/layer.js" ];then
-			atomic_install_file "${DIR}/res/layer.js" "/koolshare/res/layer/layer.js" "644" "32" "/jffs" || true
-		fi
 		# Atomically write receipt from actually installed partition/path records
 		local _tmp_rcp="/koolshare/ss/.installed_sizes.fssnew.$$"
 		{
@@ -2753,25 +2850,19 @@ install_now(){
 			/koolshare/ss/rules_ng2/dat/README.md >/dev/null 2>&1
 
 		echo_date "复制相关二进制文件！此步时间可能较长！"
-		prepare_websocketd_for_copy
-		cp -rf /tmp/shadowsocks/bin/* /koolshare/bin/
+		install_websocketd_for_legacy_copy || exit_install 1
+		cp -rf /tmp/shadowsocks/bin/* /koolshare/bin/ || exit_install 1
 		
 		echo_date "复制相关的脚本文件！"
-		cp -rf /tmp/shadowsocks/ss /koolshare/
-		cp -rf /tmp/shadowsocks/scripts/* /koolshare/scripts/
-		cp -rf /tmp/shadowsocks/install.sh /koolshare/scripts/ss_install.sh
-		cp -rf /tmp/shadowsocks/uninstall.sh /koolshare/scripts/uninstall_shadowsocks.sh
+		cp -rf /tmp/shadowsocks/ss /koolshare/ || exit_install 1
+		cp -rf /tmp/shadowsocks/scripts/* /koolshare/scripts/ || exit_install 1
+		cp -rf /tmp/shadowsocks/install.sh /koolshare/scripts/ss_install.sh || exit_install 1
+		cp -rf /tmp/shadowsocks/uninstall.sh /koolshare/scripts/uninstall_shadowsocks.sh || exit_install 1
 		
 		echo_date "复制相关的网页文件！"
-		cp -rf /tmp/shadowsocks/webs/* /koolshare/webs/
+		cp -rf /tmp/shadowsocks/webs/* /koolshare/webs/ || exit_install 1
 		sync_pkg_meta_runtime /tmp/shadowsocks/webs/Module_shadowsocks.asp
-		local _LAYJS_MD5=$(md5sum /koolshare/res/layer/layer.js | awk '{print $1}')
-		if [ -f "/koolshare/res/layer/layer.js" -a "${_LAYJS_MD5}" == "9d72838d6f33e45f058cc1fa00b7a5c7" ];then
-			mv -f /tmp/shadowsocks/res/layer.js /koolshare/res/layer/
-		else
-			rm /tmp/shadowsocks/res/layer.js >/dev/null 2>&1
-		fi
-		cp -rf /tmp/shadowsocks/res/* /koolshare/res/
+		cp -rf /tmp/shadowsocks/res/* /koolshare/res/ || exit_install 1
 		sync
 
 		# Permissions
@@ -2802,8 +2893,10 @@ install_now(){
 	eval $(dbus export ss)
 	local PKG_TYPE=$(cat /koolshare/webs/Module_shadowsocks.asp | tr -d '\r' | grep -Eo "PKG_TYPE=.+"|awk -F "=" '{print $2}'|sed 's/"//g')
 
+	[ -z "${ss_basic_mode}" ] && dbus set ss_basic_mode=7
 	[ -z "${ss_basic_proxy_newb}" ] && dbus set ss_basic_proxy_newb=1
 	[ -z "${ss_basic_proxy_ipv6}" ] && dbus set ss_basic_proxy_ipv6=0
+	[ -z "${ss_basic_router_proxy}" ] && dbus set ss_basic_router_proxy=1
 	[ -z "${ss_basic_udpoff}" ] && dbus set ss_basic_udpoff=1
 	[ -z "${ss_basic_udpall}" ] && dbus set ss_basic_udpall=0
 	# 兼容，仅chatgpt删除掉了（3.4.13），ss_basic_udpoff和ss_basic_udpall必须有一个等于1
@@ -2830,16 +2923,13 @@ install_now(){
 	[ -z "${ss_basic_chng_xmc}" ] && dbus set ss_basic_chng_xmc=0
 	
 	# others
-	fss_cleanup_acl_default_port_keys >/dev/null 2>&1
-	[ -z "${ss_acl_default_mode}" ] && dbus set ss_acl_default_mode=follow
-	[ -z "${ss_acl_default_mode_format}" ] && dbus set ss_acl_default_mode_format=2
-	[ -z "${ss_acl_default_udp}" ] && dbus set ss_acl_default_udp=0
-	[ -z "${ss_acl_default_quic}" ] && dbus set ss_acl_default_quic=1
-	[ -z "$(dbus get ss_acl_default_ports)" ] && dbus set ss_acl_default_ports="22,80,443,8080,8443"
 	[ -z "${ss_basic_interval}" ] && dbus set ss_basic_interval=2
+	[ -z "${ss_basic_status_bg}" ] && dbus set ss_basic_status_bg=0
 	[ -n "${ss_basic_status_mode}" ] && dbus remove ss_basic_status_mode >/dev/null 2>&1
 	[ -z "${ss_basic_furl}" ] && dbus set ss_basic_furl="http://www.google.com/generate_204"
 	[ -z "${ss_basic_curl}" ] && dbus set ss_basic_curl="http://connectivitycheck.platform.hicloud.com/generate_204"
+	[ -z "${ss_basic_status_furl}" ] && dbus set ss_basic_status_furl="${ss_basic_furl:-http://www.google.com/generate_204}"
+	[ -z "${ss_basic_status_curl}" ] && dbus set ss_basic_status_curl="${ss_basic_curl:-http://connectivitycheck.platform.hicloud.com/generate_204}"
 
 	# 延迟测试默认开启，所有平台默认显示 web 落地延迟列；若用户已手动关闭（ss_basic_latency_val=0），升级时保持关闭
 	if [ "${ss_basic_latency_val}" != "0" ]; then
@@ -2887,7 +2977,7 @@ install_now(){
 		NODE_TOOL_VERSION_OUTPUT="$("${FSS_NODE_TOOL_PICKED}" version 2>&1)"
 		local NODE_TOOL_VERSION_RC="$?"
 		if [ "${NODE_TOOL_VERSION_RC}" != "0" ];then
-			NODE_TOOL_VERSION_OUTPUT="$(env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" "${FSS_NODE_TOOL_PICKED}" version 2>&1)"
+			NODE_TOOL_VERSION_OUTPUT="$(env -i PATH="/koolshare/bin:/bin:/sbin:/usr/bin:/usr/sbin" "${FSS_NODE_TOOL_PICKED}" version 2>&1)"
 			NODE_TOOL_VERSION_RC="$?"
 			if [ "${NODE_TOOL_VERSION_RC}" = "0" ];then
 				FSS_NODE_TOOL_CLEAN_ENV=1
@@ -2996,639 +3086,9 @@ install_now(){
 		fss_refresh_node_json_cache >/dev/null 2>&1 || true
 	fi
 
-	local MIGRATED_SUB_PROFILES=""
-	if subprof_migrate_legacy_profiles_if_needed >/tmp/sub_profile_migrate.count 2>/dev/null; then
-		MIGRATED_SUB_PROFILES="$(cat /tmp/sub_profile_migrate.count 2>/dev/null)"
-		subprof_rebuild_cron_jobs >/dev/null 2>&1 || true
-		rm -f /tmp/sub_profile_migrate.count >/dev/null 2>&1
-	fi
-
-	# 节点存储自动迁移：升级到支持 schema 2 的版本后，直接切换到新结构。
-	export PATH=/koolshare/bin:${PATH}
-	if [ -x "/koolshare/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="/koolshare/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	elif [ -x "${DIR}/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="${DIR}/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	else
-		unset FSS_NODE_TOOL_PICKED
-		unset FSS_NODE_TOOL_TRUST_PICKED
-	fi
-	if [ -n "${FSS_NODE_TOOL_PICKED:-}" ];then
-		echo_date "节点数据升级将优先使用 node-tool：${FSS_NODE_TOOL_PICKED}"
-		local NODE_TOOL_VERSION_OUTPUT=""
-		local NODE_TOOL_MIN_VERSION="0.1.8"
-		NODE_TOOL_VERSION_OUTPUT="$("${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-		local NODE_TOOL_VERSION_RC="$?"
-		if [ "${NODE_TOOL_VERSION_RC}" != "0" ];then
-			NODE_TOOL_VERSION_OUTPUT="$(env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" "${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-			NODE_TOOL_VERSION_RC="$?"
-			if [ "${NODE_TOOL_VERSION_RC}" = "0" ];then
-				FSS_NODE_TOOL_CLEAN_ENV=1
-				export FSS_NODE_TOOL_CLEAN_ENV
-				echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}（安装环境较大，迁移时使用干净环境执行）"
-			else
-				echo_date "node-tool 版本探测失败（退出码 ${NODE_TOOL_VERSION_RC}），后续将自动回退 shell 迁移流程。"
-				if [ -n "${NODE_TOOL_VERSION_OUTPUT}" ];then
-					echo_date "node-tool 版本探测输出：${NODE_TOOL_VERSION_OUTPUT}"
-				fi
-				unset FSS_NODE_TOOL_PICKED
-				unset FSS_NODE_TOOL_TRUST_PICKED
-				unset FSS_NODE_TOOL_CLEAN_ENV
-			fi
-		else
-			echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}"
-		fi
-		if [ -n "${FSS_NODE_TOOL_PICKED:-}" ] && ! version_ge "${NODE_TOOL_VERSION_OUTPUT}" "${NODE_TOOL_MIN_VERSION}";then
-			echo_date "node-tool 版本低于 ${NODE_TOOL_MIN_VERSION}，旧版 schema1 迁移可能丢失默认字段，回退 shell 迁移流程。"
-			unset FSS_NODE_TOOL_PICKED
-			unset FSS_NODE_TOOL_TRUST_PICKED
-			unset FSS_NODE_TOOL_CLEAN_ENV
-		fi
-	fi
-	local STORAGE_SCHEMA_BEFORE="$(fss_detect_storage_schema 2>/dev/null)"
-	fss_auto_migrate_if_needed 1 report_install_migration_progress
-	case "$?" in
-	0)
-		if [ "$(dbus get fss_data_schema)" = "2" ];then
-			echo_date "节点数据已经升级到 schema 2 存储。"
-		fi
-		;;
-	2)
-		if [ "$(fss_detect_storage_schema 2>/dev/null)" != "2" ];then
-			fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-		fi
-		;;
-	*)
-		echo_date "节点数据升级到 schema 2 失败，保留旧版节点结构。"
-		;;
-	esac
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
-		if [ "${STORAGE_SCHEMA_BEFORE}" != "2" ];then
-			if [ "$(dbus get fss_data_secret_mode 2>/dev/null)" = "raw" ];then
-				echo_date "schema1 -> schema2 升级已使用 raw 密码字段，跳过密码字段二次校正。"
-			else
-				normalize_schema2_secret_fields_after_install "schema1 -> schema2 升级"
-			fi
-		elif [ "${FORCE_SCHEMA2_SECRET_NORMALIZE}" = "1" ]; then
-			normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏" "1"
-		fi
-		normalize_schema2_anytls_pass_after_install "旧版 AnyTLS 数据纠偏"
-	fi
-
-	if [ -n "${MIGRATED_SUB_PROFILES}" ]; then
-		echo_date "旧版订阅地址已迁移为 ${MIGRATED_SUB_PROFILES} 个独立订阅配置。"
-	fi
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ] && [ "$(dbus get fss_data_source_meta_repaired 2>/dev/null)" != "1" ];then
-		echo_date "检查旧版订阅节点来源归属..."
-		local repaired_sub_nodes="$(fss_repair_legacy_subscribe_source_meta 2>/dev/null)"
-		if [ "${repaired_sub_nodes:-0}" -gt 0 ] 2>/dev/null;then
-			echo_date "已修复 ${repaired_sub_nodes} 个旧版订阅节点的来源归属。"
-		fi
-		dbus set fss_data_source_meta_repaired=1
-	fi
-
-	if [ "${FORCE_LEGACY_CACHE_RESET}" = "1" ];then
-		echo_date "检测到旧版 fancyss（${OLD_VER} < 3.6.0），强制清理节点配置缓存和 webtest 缓存..."
-		invalidate_runtime_caches_after_install
-		echo_date "重建节点运行缓存..."
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	else
-		echo_date "刷新节点运行缓存..."
-		invalidate_runtime_caches_after_install
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	fi
-
-	local MIGRATED_SUB_PROFILES=""
-	if subprof_migrate_legacy_profiles_if_needed >/tmp/sub_profile_migrate.count 2>/dev/null; then
-		MIGRATED_SUB_PROFILES="$(cat /tmp/sub_profile_migrate.count 2>/dev/null)"
-		subprof_rebuild_cron_jobs >/dev/null 2>&1 || true
-		rm -f /tmp/sub_profile_migrate.count >/dev/null 2>&1
-	fi
-
-	# 节点存储自动迁移：升级到支持 schema 2 的版本后，直接切换到新结构。
-	export PATH=/koolshare/bin:${PATH}
-	if [ -x "/koolshare/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="/koolshare/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	elif [ -x "${DIR}/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="${DIR}/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	else
-		unset FSS_NODE_TOOL_PICKED
-		unset FSS_NODE_TOOL_TRUST_PICKED
-	fi
-	if [ -n "${FSS_NODE_TOOL_PICKED:-}" ];then
-		echo_date "节点数据升级将优先使用 node-tool：${FSS_NODE_TOOL_PICKED}"
-		local NODE_TOOL_VERSION_OUTPUT=""
-		local NODE_TOOL_MIN_VERSION="0.1.8"
-		NODE_TOOL_VERSION_OUTPUT="$("${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-		local NODE_TOOL_VERSION_RC="$?"
-		if [ "${NODE_TOOL_VERSION_RC}" != "0" ];then
-			NODE_TOOL_VERSION_OUTPUT="$(env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" "${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-			NODE_TOOL_VERSION_RC="$?"
-			if [ "${NODE_TOOL_VERSION_RC}" = "0" ];then
-				FSS_NODE_TOOL_CLEAN_ENV=1
-				export FSS_NODE_TOOL_CLEAN_ENV
-				echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}（安装环境较大，迁移时使用干净环境执行）"
-			else
-				echo_date "node-tool 版本探测失败（退出码 ${NODE_TOOL_VERSION_RC}），后续将自动回退 shell 迁移流程。"
-				if [ -n "${NODE_TOOL_VERSION_OUTPUT}" ];then
-					echo_date "node-tool 版本探测输出：${NODE_TOOL_VERSION_OUTPUT}"
-				fi
-				unset FSS_NODE_TOOL_PICKED
-				unset FSS_NODE_TOOL_TRUST_PICKED
-				unset FSS_NODE_TOOL_CLEAN_ENV
-			fi
-		else
-			echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}"
-		fi
-		if [ -n "${FSS_NODE_TOOL_PICKED:-}" ] && ! version_ge "${NODE_TOOL_VERSION_OUTPUT}" "${NODE_TOOL_MIN_VERSION}";then
-			echo_date "node-tool 版本低于 ${NODE_TOOL_MIN_VERSION}，旧版 schema1 迁移可能丢失默认字段，回退 shell 迁移流程。"
-			unset FSS_NODE_TOOL_PICKED
-			unset FSS_NODE_TOOL_TRUST_PICKED
-			unset FSS_NODE_TOOL_CLEAN_ENV
-		fi
-	fi
-	local STORAGE_SCHEMA_BEFORE="$(fss_detect_storage_schema 2>/dev/null)"
-	fss_auto_migrate_if_needed 1 report_install_migration_progress
-	case "$?" in
-	0)
-		if [ "$(dbus get fss_data_schema)" = "2" ];then
-			echo_date "节点数据已经升级到 schema 2 存储。"
-		fi
-		;;
-	2)
-		if [ "$(fss_detect_storage_schema 2>/dev/null)" != "2" ];then
-			fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-		fi
-		;;
-	*)
-		echo_date "节点数据升级到 schema 2 失败，保留旧版节点结构。"
-		;;
-	esac
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
-		if [ "${STORAGE_SCHEMA_BEFORE}" != "2" ];then
-			if [ "$(dbus get fss_data_secret_mode 2>/dev/null)" = "raw" ];then
-				echo_date "schema1 -> schema2 升级已使用 raw 密码字段，跳过密码字段二次校正。"
-			else
-				normalize_schema2_secret_fields_after_install "schema1 -> schema2 升级"
-			fi
-		elif [ "${FORCE_SCHEMA2_SECRET_NORMALIZE}" = "1" ]; then
-			normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏" "1"
-		fi
-		normalize_schema2_anytls_pass_after_install "旧版 AnyTLS 数据纠偏"
-	fi
-
-	if [ -n "${MIGRATED_SUB_PROFILES}" ]; then
-		echo_date "旧版订阅地址已迁移为 ${MIGRATED_SUB_PROFILES} 个独立订阅配置。"
-	fi
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ] && [ "$(dbus get fss_data_source_meta_repaired 2>/dev/null)" != "1" ];then
-		echo_date "检查旧版订阅节点来源归属..."
-		local repaired_sub_nodes="$(fss_repair_legacy_subscribe_source_meta 2>/dev/null)"
-		if [ "${repaired_sub_nodes:-0}" -gt 0 ] 2>/dev/null;then
-			echo_date "已修复 ${repaired_sub_nodes} 个旧版订阅节点的来源归属。"
-		fi
-		dbus set fss_data_source_meta_repaired=1
-	fi
-
-	if [ "${FORCE_LEGACY_CACHE_RESET}" = "1" ];then
-		echo_date "检测到旧版 fancyss（${OLD_VER} < 3.6.0），强制清理节点配置缓存和 webtest 缓存..."
-		invalidate_runtime_caches_after_install
-		echo_date "重建节点运行缓存..."
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	else
-		echo_date "刷新节点运行缓存..."
-		invalidate_runtime_caches_after_install
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	fi
-
-	local MIGRATED_SUB_PROFILES=""
-	if subprof_migrate_legacy_profiles_if_needed >/tmp/sub_profile_migrate.count 2>/dev/null; then
-		MIGRATED_SUB_PROFILES="$(cat /tmp/sub_profile_migrate.count 2>/dev/null)"
-		subprof_rebuild_cron_jobs >/dev/null 2>&1 || true
-		rm -f /tmp/sub_profile_migrate.count >/dev/null 2>&1
-	fi
-
-	# 节点存储自动迁移：升级到支持 schema 2 的版本后，直接切换到新结构。
-	export PATH=/koolshare/bin:${PATH}
-	if [ -x "/koolshare/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="/koolshare/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	elif [ -x "${DIR}/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="${DIR}/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	else
-		unset FSS_NODE_TOOL_PICKED
-		unset FSS_NODE_TOOL_TRUST_PICKED
-	fi
-	if [ -n "${FSS_NODE_TOOL_PICKED:-}" ];then
-		echo_date "节点数据升级将优先使用 node-tool：${FSS_NODE_TOOL_PICKED}"
-		local NODE_TOOL_VERSION_OUTPUT=""
-		local NODE_TOOL_MIN_VERSION="0.1.8"
-		NODE_TOOL_VERSION_OUTPUT="$("${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-		local NODE_TOOL_VERSION_RC="$?"
-		if [ "${NODE_TOOL_VERSION_RC}" != "0" ];then
-			NODE_TOOL_VERSION_OUTPUT="$(env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" "${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-			NODE_TOOL_VERSION_RC="$?"
-			if [ "${NODE_TOOL_VERSION_RC}" = "0" ];then
-				FSS_NODE_TOOL_CLEAN_ENV=1
-				export FSS_NODE_TOOL_CLEAN_ENV
-				echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}（安装环境较大，迁移时使用干净环境执行）"
-			else
-				echo_date "node-tool 版本探测失败（退出码 ${NODE_TOOL_VERSION_RC}），后续将自动回退 shell 迁移流程。"
-				if [ -n "${NODE_TOOL_VERSION_OUTPUT}" ];then
-					echo_date "node-tool 版本探测输出：${NODE_TOOL_VERSION_OUTPUT}"
-				fi
-				unset FSS_NODE_TOOL_PICKED
-				unset FSS_NODE_TOOL_TRUST_PICKED
-				unset FSS_NODE_TOOL_CLEAN_ENV
-			fi
-		else
-			echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}"
-		fi
-		if [ -n "${FSS_NODE_TOOL_PICKED:-}" ] && ! version_ge "${NODE_TOOL_VERSION_OUTPUT}" "${NODE_TOOL_MIN_VERSION}";then
-			echo_date "node-tool 版本低于 ${NODE_TOOL_MIN_VERSION}，旧版 schema1 迁移可能丢失默认字段，回退 shell 迁移流程。"
-			unset FSS_NODE_TOOL_PICKED
-			unset FSS_NODE_TOOL_TRUST_PICKED
-			unset FSS_NODE_TOOL_CLEAN_ENV
-		fi
-	fi
-	local STORAGE_SCHEMA_BEFORE="$(fss_detect_storage_schema 2>/dev/null)"
-	fss_auto_migrate_if_needed 1 report_install_migration_progress
-	case "$?" in
-	0)
-		if [ "$(dbus get fss_data_schema)" = "2" ];then
-			echo_date "节点数据已经升级到 schema 2 存储。"
-		fi
-		;;
-	2)
-		if [ "$(fss_detect_storage_schema 2>/dev/null)" != "2" ];then
-			fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-		fi
-		;;
-	*)
-		echo_date "节点数据升级到 schema 2 失败，保留旧版节点结构。"
-		;;
-	esac
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
-		if [ "${STORAGE_SCHEMA_BEFORE}" != "2" ];then
-			if [ "$(dbus get fss_data_secret_mode 2>/dev/null)" = "raw" ];then
-				echo_date "schema1 -> schema2 升级已使用 raw 密码字段，跳过密码字段二次校正。"
-			else
-				normalize_schema2_secret_fields_after_install "schema1 -> schema2 升级"
-			fi
-		elif [ "${FORCE_SCHEMA2_SECRET_NORMALIZE}" = "1" ]; then
-			normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏" "1"
-		fi
-		normalize_schema2_anytls_pass_after_install "旧版 AnyTLS 数据纠偏"
-	fi
-
-	if [ -n "${MIGRATED_SUB_PROFILES}" ]; then
-		echo_date "旧版订阅地址已迁移为 ${MIGRATED_SUB_PROFILES} 个独立订阅配置。"
-	fi
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ] && [ "$(dbus get fss_data_source_meta_repaired 2>/dev/null)" != "1" ];then
-		echo_date "检查旧版订阅节点来源归属..."
-		local repaired_sub_nodes="$(fss_repair_legacy_subscribe_source_meta 2>/dev/null)"
-		if [ "${repaired_sub_nodes:-0}" -gt 0 ] 2>/dev/null;then
-			echo_date "已修复 ${repaired_sub_nodes} 个旧版订阅节点的来源归属。"
-		fi
-		dbus set fss_data_source_meta_repaired=1
-	fi
-
-	if [ "${FORCE_LEGACY_CACHE_RESET}" = "1" ];then
-		echo_date "检测到旧版 fancyss（${OLD_VER} < 3.6.0），强制清理节点配置缓存和 webtest 缓存..."
-		invalidate_runtime_caches_after_install
-		echo_date "重建节点运行缓存..."
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	else
-		echo_date "刷新节点运行缓存..."
-		invalidate_runtime_caches_after_install
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	fi
-
-	local MIGRATED_SUB_PROFILES=""
-	if subprof_migrate_legacy_profiles_if_needed >/tmp/sub_profile_migrate.count 2>/dev/null; then
-		MIGRATED_SUB_PROFILES="$(cat /tmp/sub_profile_migrate.count 2>/dev/null)"
-		subprof_rebuild_cron_jobs >/dev/null 2>&1 || true
-		rm -f /tmp/sub_profile_migrate.count >/dev/null 2>&1
-	fi
-
-	# 节点存储自动迁移：升级到支持 schema 2 的版本后，直接切换到新结构。
-	export PATH=/koolshare/bin:${PATH}
-	if [ -x "/koolshare/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="/koolshare/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	elif [ -x "${DIR}/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="${DIR}/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	else
-		unset FSS_NODE_TOOL_PICKED
-		unset FSS_NODE_TOOL_TRUST_PICKED
-	fi
-	if [ -n "${FSS_NODE_TOOL_PICKED:-}" ];then
-		echo_date "节点数据升级将优先使用 node-tool：${FSS_NODE_TOOL_PICKED}"
-		local NODE_TOOL_VERSION_OUTPUT=""
-		local NODE_TOOL_MIN_VERSION="0.1.8"
-		NODE_TOOL_VERSION_OUTPUT="$("${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-		local NODE_TOOL_VERSION_RC="$?"
-		if [ "${NODE_TOOL_VERSION_RC}" != "0" ];then
-			NODE_TOOL_VERSION_OUTPUT="$(env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" "${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-			NODE_TOOL_VERSION_RC="$?"
-			if [ "${NODE_TOOL_VERSION_RC}" = "0" ];then
-				FSS_NODE_TOOL_CLEAN_ENV=1
-				export FSS_NODE_TOOL_CLEAN_ENV
-				echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}（安装环境较大，迁移时使用干净环境执行）"
-			else
-				echo_date "node-tool 版本探测失败（退出码 ${NODE_TOOL_VERSION_RC}），后续将自动回退 shell 迁移流程。"
-				if [ -n "${NODE_TOOL_VERSION_OUTPUT}" ];then
-					echo_date "node-tool 版本探测输出：${NODE_TOOL_VERSION_OUTPUT}"
-				fi
-				unset FSS_NODE_TOOL_PICKED
-				unset FSS_NODE_TOOL_TRUST_PICKED
-				unset FSS_NODE_TOOL_CLEAN_ENV
-			fi
-		else
-			echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}"
-		fi
-		if [ -n "${FSS_NODE_TOOL_PICKED:-}" ] && ! version_ge "${NODE_TOOL_VERSION_OUTPUT}" "${NODE_TOOL_MIN_VERSION}";then
-			echo_date "node-tool 版本低于 ${NODE_TOOL_MIN_VERSION}，旧版 schema1 迁移可能丢失默认字段，回退 shell 迁移流程。"
-			unset FSS_NODE_TOOL_PICKED
-			unset FSS_NODE_TOOL_TRUST_PICKED
-			unset FSS_NODE_TOOL_CLEAN_ENV
-		fi
-	fi
-	local STORAGE_SCHEMA_BEFORE="$(fss_detect_storage_schema 2>/dev/null)"
-	fss_auto_migrate_if_needed 1 report_install_migration_progress
-	case "$?" in
-	0)
-		if [ "$(dbus get fss_data_schema)" = "2" ];then
-			echo_date "节点数据已经升级到 schema 2 存储。"
-		fi
-		;;
-	2)
-		if [ "$(fss_detect_storage_schema 2>/dev/null)" != "2" ];then
-			fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-		fi
-		;;
-	*)
-		echo_date "节点数据升级到 schema 2 失败，保留旧版节点结构。"
-		;;
-	esac
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
-		if [ "${STORAGE_SCHEMA_BEFORE}" != "2" ];then
-			if [ "$(dbus get fss_data_secret_mode 2>/dev/null)" = "raw" ];then
-				echo_date "schema1 -> schema2 升级已使用 raw 密码字段，跳过密码字段二次校正。"
-			else
-				normalize_schema2_secret_fields_after_install "schema1 -> schema2 升级"
-			fi
-		elif [ "${FORCE_SCHEMA2_SECRET_NORMALIZE}" = "1" ]; then
-			normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏" "1"
-		fi
-		normalize_schema2_anytls_pass_after_install "旧版 AnyTLS 数据纠偏"
-	fi
-
-	if [ -n "${MIGRATED_SUB_PROFILES}" ]; then
-		echo_date "旧版订阅地址已迁移为 ${MIGRATED_SUB_PROFILES} 个独立订阅配置。"
-	fi
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ] && [ "$(dbus get fss_data_source_meta_repaired 2>/dev/null)" != "1" ];then
-		echo_date "检查旧版订阅节点来源归属..."
-		local repaired_sub_nodes="$(fss_repair_legacy_subscribe_source_meta 2>/dev/null)"
-		if [ "${repaired_sub_nodes:-0}" -gt 0 ] 2>/dev/null;then
-			echo_date "已修复 ${repaired_sub_nodes} 个旧版订阅节点的来源归属。"
-		fi
-		dbus set fss_data_source_meta_repaired=1
-	fi
-
-	if [ "${FORCE_LEGACY_CACHE_RESET}" = "1" ];then
-		echo_date "检测到旧版 fancyss（${OLD_VER} < 3.6.0），强制清理节点配置缓存和 webtest 缓存..."
-		invalidate_runtime_caches_after_install
-		echo_date "重建节点运行缓存..."
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	else
-		echo_date "刷新节点运行缓存..."
-		invalidate_runtime_caches_after_install
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	fi
-
-	local MIGRATED_SUB_PROFILES=""
-	if subprof_migrate_legacy_profiles_if_needed >/tmp/sub_profile_migrate.count 2>/dev/null; then
-		MIGRATED_SUB_PROFILES="$(cat /tmp/sub_profile_migrate.count 2>/dev/null)"
-		subprof_rebuild_cron_jobs >/dev/null 2>&1 || true
-		rm -f /tmp/sub_profile_migrate.count >/dev/null 2>&1
-	fi
-
-	# 节点存储自动迁移：升级到支持 schema 2 的版本后，直接切换到新结构。
-	export PATH=/koolshare/bin:${PATH}
-	if [ -x "/koolshare/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="/koolshare/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	elif [ -x "${DIR}/bin/node-tool" ];then
-		FSS_NODE_TOOL_PICKED="${DIR}/bin/node-tool"
-		FSS_NODE_TOOL_TRUST_PICKED=1
-		export FSS_NODE_TOOL_PICKED FSS_NODE_TOOL_TRUST_PICKED
-	else
-		unset FSS_NODE_TOOL_PICKED
-		unset FSS_NODE_TOOL_TRUST_PICKED
-	fi
-	if [ -n "${FSS_NODE_TOOL_PICKED:-}" ];then
-		echo_date "节点数据升级将优先使用 node-tool：${FSS_NODE_TOOL_PICKED}"
-		local NODE_TOOL_VERSION_OUTPUT=""
-		local NODE_TOOL_MIN_VERSION="0.1.8"
-		NODE_TOOL_VERSION_OUTPUT="$("${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-		local NODE_TOOL_VERSION_RC="$?"
-		if [ "${NODE_TOOL_VERSION_RC}" != "0" ];then
-			NODE_TOOL_VERSION_OUTPUT="$(env -i PATH="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin" "${FSS_NODE_TOOL_PICKED}" version 2>&1)"
-			NODE_TOOL_VERSION_RC="$?"
-			if [ "${NODE_TOOL_VERSION_RC}" = "0" ];then
-				FSS_NODE_TOOL_CLEAN_ENV=1
-				export FSS_NODE_TOOL_CLEAN_ENV
-				echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}（安装环境较大，迁移时使用干净环境执行）"
-			else
-				echo_date "node-tool 版本探测失败（退出码 ${NODE_TOOL_VERSION_RC}），后续将自动回退 shell 迁移流程。"
-				if [ -n "${NODE_TOOL_VERSION_OUTPUT}" ];then
-					echo_date "node-tool 版本探测输出：${NODE_TOOL_VERSION_OUTPUT}"
-				fi
-				unset FSS_NODE_TOOL_PICKED
-				unset FSS_NODE_TOOL_TRUST_PICKED
-				unset FSS_NODE_TOOL_CLEAN_ENV
-			fi
-		else
-			echo_date "node-tool 版本：${NODE_TOOL_VERSION_OUTPUT}"
-		fi
-		if [ -n "${FSS_NODE_TOOL_PICKED:-}" ] && ! version_ge "${NODE_TOOL_VERSION_OUTPUT}" "${NODE_TOOL_MIN_VERSION}";then
-			echo_date "node-tool 版本低于 ${NODE_TOOL_MIN_VERSION}，旧版 schema1 迁移可能丢失默认字段，回退 shell 迁移流程。"
-			unset FSS_NODE_TOOL_PICKED
-			unset FSS_NODE_TOOL_TRUST_PICKED
-			unset FSS_NODE_TOOL_CLEAN_ENV
-		fi
-	fi
-	local STORAGE_SCHEMA_BEFORE="$(fss_detect_storage_schema 2>/dev/null)"
-	fss_auto_migrate_if_needed 1 report_install_migration_progress
-	case "$?" in
-	0)
-		if [ "$(dbus get fss_data_schema)" = "2" ];then
-			echo_date "节点数据已经升级到 schema 2 存储。"
-		fi
-		;;
-	2)
-		if [ "$(fss_detect_storage_schema 2>/dev/null)" != "2" ];then
-			fss_mark_native_schema2_storage >/dev/null 2>&1 || true
-		fi
-		;;
-	*)
-		echo_date "节点数据升级到 schema 2 失败，保留旧版节点结构。"
-		;;
-	esac
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
-		if [ "${STORAGE_SCHEMA_BEFORE}" != "2" ];then
-			if [ "$(dbus get fss_data_secret_mode 2>/dev/null)" = "raw" ];then
-				echo_date "schema1 -> schema2 升级已使用 raw 密码字段，跳过密码字段二次校正。"
-			else
-				normalize_schema2_secret_fields_after_install "schema1 -> schema2 升级"
-			fi
-		elif [ "${FORCE_SCHEMA2_SECRET_NORMALIZE}" = "1" ]; then
-			normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏" "1"
-		fi
-	fi
-
-	if [ -n "${MIGRATED_SUB_PROFILES}" ]; then
-		echo_date "旧版订阅地址已迁移为 ${MIGRATED_SUB_PROFILES} 个独立订阅配置。"
-	fi
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ] && [ "$(dbus get fss_data_source_meta_repaired 2>/dev/null)" != "1" ];then
-		echo_date "检查旧版订阅节点来源归属..."
-		local repaired_sub_nodes="$(fss_repair_legacy_subscribe_source_meta 2>/dev/null)"
-		if [ "${repaired_sub_nodes:-0}" -gt 0 ] 2>/dev/null;then
-			echo_date "已修复 ${repaired_sub_nodes} 个旧版订阅节点的来源归属。"
-		fi
-		dbus set fss_data_source_meta_repaired=1
-	fi
-
-	if [ "${FORCE_LEGACY_CACHE_RESET}" = "1" ];then
-		echo_date "检测到旧版 fancyss（${OLD_VER} < 3.6.0），强制清理节点配置缓存和 webtest 缓存..."
-		invalidate_runtime_caches_after_install
-		echo_date "重建节点运行缓存..."
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	else
-		echo_date "刷新节点运行缓存..."
-		invalidate_runtime_caches_after_install
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	fi
-
-	# 节点存储自动迁移：升级到支持 schema 2 的版本后，直接切换到新结构。
-	export PATH=/koolshare/bin:${PATH}
-	local STORAGE_SCHEMA_BEFORE="$(fss_detect_storage_schema 2>/dev/null)"
-	fss_auto_migrate_if_needed 1 report_install_migration_progress
-	case "$?" in
-	0)
-		if [ "$(dbus get fss_data_schema)" = "2" ];then
-			echo_date "节点数据已经升级到 schema 2 存储。"
-		fi
-		;;
-	2)
-		:
-		;;
-	*)
-		echo_date "节点数据升级到 schema 2 失败，保留旧版节点结构。"
-		;;
-	esac
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
-		if [ "${STORAGE_SCHEMA_BEFORE}" != "2" ];then
-			normalize_schema2_secret_fields_after_install "schema1 -> schema2 升级"
-		elif [ "${FORCE_SCHEMA2_SECRET_NORMALIZE}" = "1" ]; then
-			normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏"
-		fi
-	fi
-
-	if [ "${FORCE_LEGACY_CACHE_RESET}" = "1" ];then
-		echo_date "检测到旧版 fancyss（${OLD_VER} < 3.6.0），强制清理节点配置缓存和 webtest 缓存..."
-		invalidate_runtime_caches_after_install
-		echo_date "重建节点运行缓存..."
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	else
-		echo_date "刷新节点运行缓存..."
-		invalidate_runtime_caches_after_install
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-	fi
-
-	# 节点存储自动迁移：升级到支持 schema 2 的版本后，直接切换到新结构。
-	export PATH=/koolshare/bin:${PATH}
-	local STORAGE_SCHEMA_BEFORE="$(fss_detect_storage_schema 2>/dev/null)"
-	fss_auto_migrate_if_needed 1 report_install_migration_progress
-	case "$?" in
-	0)
-		if [ "$(dbus get fss_data_schema)" = "2" ];then
-			echo_date "节点数据已经升级到 schema 2 存储。"
-		fi
-		;;
-	2)
-		:
-		;;
-	*)
-		echo_date "节点数据升级到 schema 2 失败，保留旧版节点结构。"
-		;;
-	esac
-
-	if [ "$(fss_detect_storage_schema 2>/dev/null)" = "2" ];then
-		if [ "${STORAGE_SCHEMA_BEFORE}" != "2" ];then
-			normalize_schema2_secret_fields_after_install "schema1 -> schema2 升级"
-		elif [ -n "${OLD_VER}" ] && version_lt "${OLD_VER}" "3.6.0"; then
-			normalize_schema2_secret_fields_after_install "旧版 schema2 数据纠偏"
-		fi
-	fi
-
-	if [ "${FORCE_LEGACY_CACHE_RESET}" = "1" ];then
-		echo_date "检测到旧版 fancyss（${OLD_VER} < 3.6.0），强制清理节点配置缓存和 webtest 缓存..."
-		invalidate_runtime_caches_after_install
-		echo_date "重建节点运行缓存..."
-		fss_refresh_node_json_cache >/dev/null 2>&1 || true
-		fss_schedule_webtest_cache_warm >/dev/null 2>&1 || true
-	else
-		echo_date "刷新节点运行缓存..."
-		refresh_runtime_caches_after_install
-	fi
-
-	# 节点存储自动迁移：升级到支持 schema 2 的版本后，直接切换到新结构。
-	export PATH=/koolshare/bin:${PATH}
-	fss_auto_migrate_if_needed 1 report_install_migration_progress
-	case "$?" in
-	0)
-		if [ "$(dbus get fss_data_schema)" = "2" ];then
-			echo_date "节点数据已经升级到 schema 2 存储。"
-		fi
-		;;
-	2)
-		:
-		;;
-	*)
-		echo_date "节点数据升级到 schema 2 失败，保留旧版节点结构。"
-		;;
-	esac
-
 	# dbus value
 	echo_date "设置插件安装参数..."
-	local _dbus_prefix="" _clean_path="/koolshare/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	local _dbus_prefix="" _clean_path="/koolshare/bin:/bin:/sbin:/usr/bin:/usr/sbin"
 	[ "${FSS_NODE_TOOL_CLEAN_ENV:-0}" = "1" ] && _dbus_prefix="env -i PATH=${_clean_path}"
 	_install_dbus_set() {
 		${_dbus_prefix} dbus set "$1=$2" >/dev/null 2>&1 || env -i PATH="${_clean_path}" dbus set "$1=$2" >/dev/null 2>&1
@@ -3644,12 +3104,11 @@ install_now(){
 	_reg_local="$(${_dbus_prefix} dbus get ss_basic_version_local 2>/dev/null || env -i PATH="${_clean_path}" dbus get ss_basic_version_local 2>/dev/null || true)"
 	_reg_sc="$(${_dbus_prefix} dbus get "softcenter_module_${module}_version" 2>/dev/null || env -i PATH="${_clean_path}" dbus get "softcenter_module_${module}_version" 2>/dev/null || true)"
 	if [ "${_reg_local}" != "${PLVER}" ] || [ "${_reg_sc}" != "${PLVER}" ]; then
-		handle_websocketd_after_install
+		[ -n "${fss_checkpoint:-}" ] || handle_websocketd_after_install
 		echo_date "❌ 插件文件已更新至 ${PLVER}，但 DBus/软件中心版本登记校验失败（local=${_reg_local:-空}，softcenter=${_reg_sc:-空}）！"
 		echo_date "请检查 skipd/DBus 状态并查看 /tmp/upload/ss_log.txt 后重新执行安装。"
 		exit_install 1
 	fi
-	fss_schedule_webtest_cache_warm >/dev/null 2>&1
 
 	# finish
 	echo_date "${TITLE_NEW}插件文件安装与版本登记成功（${PLVER}）！"
@@ -3657,19 +3116,23 @@ install_now(){
 	# restart
 	if [ "${ENABLE}" = "1" ] && [ -f "/koolshare/ss/ssconfig.sh" ];then
 		echo_date "重启科学上网插件..."
-		if sh /koolshare/ss/ssconfig.sh restart; then
+		fss_activating=1
+		if sh /koolshare/ss/ssconfig.sh restart 5>&- &&
+			{ [ -z "${fss_checkpoint:-}" ] || [ "$(dbus get ss_basic_status)" = 1 ]; }; then
+			fss_retire_old_routing || { echo_date "高级分流档案核验或旧配置清理失败，正在回滚。"; exit_install 1; }
 			restart_status_runtime_async
 			handle_websocketd_after_install
 			echo_date "更新完毕，请等待网页自动刷新！"
 			exit_install
 		else
 			local _restart_rc=$?
-			handle_websocketd_after_install
+			[ -n "${fss_checkpoint:-}" ] || handle_websocketd_after_install
 			echo_date "⚠️ 插件文件与版本已更新至 ${PLVER}，但服务恢复启动失败（rc=${_restart_rc}）！"
 			echo_date "请查看 /tmp/upload/ss_log.txt 定位原因，并在插件页面手动点击【保存&应用】恢复运行。"
 			exit_install 1
 		fi
 	else
+		fss_retire_old_routing || { echo_date "高级分流档案核验或旧配置清理失败，正在回滚。"; exit_install 1; }
 		handle_websocketd_after_install
 		echo_date "更新完毕（插件原为关闭状态，保持停用），请等待网页自动刷新！"
 		exit_install

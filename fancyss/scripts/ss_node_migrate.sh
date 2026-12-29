@@ -552,6 +552,7 @@ fss_migrate_legacy_nodes() {
 		case "${key}" in
 		ssconf_basic_name_*)
 			node_id=${key##*_}
+			case "${node_id}" in ''|*[!0-9]*) continue ;; esac
 			field=${key#ssconf_basic_}
 			field=${field%_"${node_id}"}
 			printf '%s\0%s\0%s\0' "${node_id}" "${field}" "${value}" >> "${node_dump_file}"
@@ -559,6 +560,7 @@ fss_migrate_legacy_nodes() {
 			;;
 		ssconf_basic_*_[0-9]*)
 			node_id=${key##*_}
+			case "${node_id}" in ''|*[!0-9]*) continue ;; esac
 			field=${key#ssconf_basic_}
 			field=${field%_"${node_id}"}
 			printf '%s\0%s\0%s\0' "${node_id}" "${field}" "${value}" >> "${node_dump_file}"
@@ -698,7 +700,9 @@ fss_legacy_node_dump_to_v2_tsv() {
 		source_meta_file="${source_meta_tmp}"
 	fi
 
-	jq -L "$KSROOT/scripts" -Rnrc \
+	local jq_bin=""
+	jq_bin="$(fss_pick_jq_bin 2>/dev/null || echo jq)"
+	"${jq_bin}" -L "$KSROOT/scripts" -Rnrc \
 		--rawfile dump "${dump_file}" \
 		--rawfile order "${order_file}" \
 		--rawfile source_meta "${source_meta_file}" \
@@ -791,7 +795,7 @@ fss_legacy_node_dump_to_v2_tsv() {
 			elif $type == "8" then
 				$k == "hy2_server" or $k == "hy2_port" or $k == "hy2_hop_interval" or $k == "hy2_pass" or $k == "hy2_up" or $k == "hy2_dl" or $k == "hy2_obfs" or $k == "hy2_obfs_pass" or $k == "hy2_sni" or $k == "hy2_pcs" or $k == "hy2_vcn" or $k == "hy2_ai" or $k == "hy2_tfo" or $k == "hy2_cg" or $k == "hy2_fm"
 			elif $type == "9" then
-				$k == "anytls_server" or $k == "anytls_port" or $k == "anytls_pass" or $k == "anytls_sni" or $k == "anytls_no_reuse" or $k == "anytls_dial_timeout" or $k == "anytls_idle_check" or $k == "anytls_idle_timeout" or $k == "anytls_min_idle" or $k == "anytls_ai"
+				$k == "anytls_server" or $k == "anytls_port" or $k == "anytls_pass" or $k == "anytls_sni" or $k == "anytls_pcs" or $k == "anytls_no_reuse" or $k == "anytls_dial_timeout" or $k == "anytls_idle_check" or $k == "anytls_idle_timeout" or $k == "anytls_min_idle" or $k == "anytls_ai"
 			elif $type == "10" then
 				$k == "chain_relay_id" or $k == "chain_relay_identity" or $k == "chain_landing_id" or $k == "chain_landing_identity"
 			else
@@ -951,8 +955,10 @@ fss_node_legacy_to_v2_json() {
 		')
 	fi
 
+	local jq_bin=""
+	jq_bin="$(fss_pick_jq_bin 2>/dev/null || echo jq)"
 	fss_collect_legacy_subscribe_source_meta "${source_meta_file}" >/dev/null 2>&1 || : > "${source_meta_file}"
-	printf '%s' "${node_json}" | jq -L "$KSROOT/scripts" -c \
+	printf '%s' "${node_json}" | "${jq_bin}" -L "$KSROOT/scripts" -c \
 		--rawfile source_meta "${source_meta_file}" \
 		--arg id "${node_id}" \
 		--arg source "${source}" \

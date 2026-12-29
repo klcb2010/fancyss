@@ -48,8 +48,10 @@ pick_status_interval_ms() {
 }
 
 pick_status_urls() {
-	local chn="$(dbus get ss_basic_curl)"
-	local frn="$(dbus get ss_basic_furl)"
+	local chn="$(dbus get ss_basic_status_curl)"
+	local frn="$(dbus get ss_basic_status_furl)"
+	[ -n "${chn}" ] || chn="$(dbus get ss_basic_curl)"
+	[ -n "${frn}" ] || frn="$(dbus get ss_basic_furl)"
 	[ -n "${chn}" ] || chn="$(get_fancyss_default_curl)"
 	[ -n "${frn}" ] || frn="$(get_fancyss_default_furl)"
 	printf '%s\n%s\n' "${chn}" "${frn}"
@@ -128,7 +130,7 @@ start_status_serve() {
 		--proxy-ipv6 "${proxy_ipv6:-0}" \
 		--foreign-proxy "socks5://127.0.0.1:23456" \
 		--state-file "${STATUS_DAEMON_STATE}" \
-		--legacy-file "${STATUS_DAEMON_LEGACY}" >/tmp/upload/status-tool-serve.log 2>&1
+		--legacy-file "${STATUS_DAEMON_LEGACY}" >/dev/null 2>&1
 	if [ -x /koolshare/bin/proc-tool ]; then
 		/koolshare/bin/proc-tool wait-socket "${STATUS_SERVE_SOCKET}" --timeout-ms 2000 >/dev/null 2>&1
 	else
@@ -152,14 +154,14 @@ stop_status_daemon() {
 	ps w | grep -E '(^| )(/koolshare/bin/status-tool|/tmp/status-tool-serve) (daemon|serve|fancyss)( |$)' | grep -v grep | awk '{print $1}' | while read -r pid; do
 		kill "${pid}" >/dev/null 2>&1
 	done
-	rm -f "${STATUS_DAEMON_PIDFILE}" "${STATUS_SERVE_PIDFILE}" "${STATUS_DAEMON_STATE}" "${STATUS_DAEMON_LEGACY}" "${STATUS_SERVE_SOCKET}" "${STATUS_SERVE_ARGS_FILE}" >/dev/null 2>&1
+	rm -f "${STATUS_DAEMON_PIDFILE}" "${STATUS_SERVE_PIDFILE}" "${STATUS_DAEMON_STATE}" "${STATUS_DAEMON_LEGACY}" "${STATUS_SERVE_SOCKET}" "${STATUS_SERVE_ARGS_FILE}" /tmp/upload/status-tool-serve.log >/dev/null 2>&1
 	rm -rf "${STATUS_WS_LOCK_DIR}" >/dev/null 2>&1
 	rm -rf "${STATUS_HTTP_LOCK_DIR}" >/dev/null 2>&1
 }
 
 restart_status_daemon() {
 	stop_status_daemon
-	if [ "$(dbus get ss_failover_enable)" = "1" ];then
+	if [ "$(dbus get ss_basic_status_bg)" = "1" ];then
 		start_status_daemon
 	else
 		start_status_serve
@@ -168,7 +170,7 @@ restart_status_daemon() {
 
 case "$1" in
 start)
-	if [ "$(dbus get ss_failover_enable)" = "1" ];then
+	if [ "$(dbus get ss_basic_status_bg)" = "1" ];then
 		start_status_daemon
 	else
 		start_status_serve

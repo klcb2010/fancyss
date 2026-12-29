@@ -13,14 +13,6 @@ source $KSROOT/scripts/base.sh
 . "$KSROOT/scripts/ss_listeners.sh"
 . "$KSROOT/scripts/ss_wan.sh"
 source $KSROOT/scripts/ss_node_common.sh
-FSS_SHUNT_LIB_LOADED=0
-fss_require_shunt_lib() {
-	[ "${FSS_SHUNT_LIB_LOADED}" = "1" ] && return 0
-	[ -f "$KSROOT/scripts/ss_node_shunt.sh" ] || return 1
-	. "$KSROOT/scripts/ss_node_shunt.sh"
-	FSS_SHUNT_LIB_LOADED=1
-}
-[ "${FSS_BASE_SKIP_SHUNT_SOURCE:-0}" = "1" ] || fss_require_shunt_lib >/dev/null 2>&1 || true
 NEW_PATH=$(printf '%s\n' "$PATH" | awk -F: '{out=""; for(i=1;i<=NF;i++){if($i!="" && $i !~ /opt|mmc/ && !a[$i]++){out=(out==""?$i:out":"$i)}} print out}')
 export PATH=${NEW_PATH}
 source helper.sh
@@ -48,16 +40,7 @@ unset usb2jffs_time_hour usb2jffs_week usb2jffs_title usb2jffs_day usb2jffs_rsyn
 . "$KSROOT/scripts/ss_log.sh"
 
 get_runtime_proxy_mode() {
-	local mode="${ss_basic_mode}"
-
-	if [ "${ss_basic_mode}" = "7" ] && ! type fss_shunt_effective_mode >/dev/null 2>&1; then
-		fss_require_shunt_lib >/dev/null 2>&1 || true
-	fi
-	if type fss_shunt_effective_mode >/dev/null 2>&1; then
-		mode="$(fss_shunt_effective_mode 2>/dev/null)"
-		[ -n "${mode}" ] || mode="${ss_basic_mode}"
-	fi
-	echo "${mode}"
+	echo "${ss_basic_mode}"
 }
 
 get_fancyss_default_furl() {
@@ -83,22 +66,14 @@ fss_base_load_current_node_env() {
 	local cur_node=""
 	local base_1=""
 	local base_2=""
-	if [ "${ss_basic_mode}" = "7" ]; then
-		fss_require_shunt_lib >/dev/null 2>&1 || true
-	fi
-	if [ "${ss_basic_mode}" = "7" ] && type fss_shunt_resolve_default_node_id >/dev/null 2>&1; then
-		fss_shunt_resolve_default_node_id >/dev/null 2>&1 || true
-		cur_node="${FSS_SHUNT_DEFAULT_NODE_ID_PICK}"
-	elif [ "${ss_basic_mode}" = "7" ] && type fss_shunt_get_default_node_id >/dev/null 2>&1; then
-		cur_node=$(fss_shunt_get_default_node_id)
-	elif type fss_resolve_current_node_id >/dev/null 2>&1; then
+	if type fss_resolve_current_node_id >/dev/null 2>&1; then
 		fss_resolve_current_node_id >/dev/null 2>&1 || true
 		cur_node="${FSS_CURRENT_NODE_ID_RESULT}"
 	else
 		cur_node=$(fss_get_current_node_id)
 	fi
 	base_1="name type mode server port method password ss_obfs ss_obfs_host rss_protocol rss_protocol_param rss_obfs rss_obfs_param v2ray_uuid v2ray_alterid v2ray_security v2ray_network v2ray_headtype_tcp v2ray_headtype_kcp v2ray_headtype_quic v2ray_grpc_mode v2ray_grpc_authority v2ray_network_path v2ray_network_host v2ray_kcp_seed v2ray_network_security v2ray_network_security_ai v2ray_network_security_sni v2ray_mux_concurrency v2ray_json xray_uuid xray_encryption xray_flow xray_network xray_headtype_tcp xray_headtype_kcp xray_headtype_quic xray_grpc_mode xray_grpc_authority xray_xhttp_mode xray_xhttp_extra xray_fm xray_network_path xray_network_host xray_kcp_seed xray_network_security xray_network_security_ai xray_network_security_sni xray_pcs xray_vcn xray_svn xray_fingerprint xray_show xray_publickey xray_shortid xray_spiderx xray_prot xray_alterid xray_json tuic_json"
-	base_2="v2ray_use_json v2ray_mux_enable v2ray_network_security_alpn_h3 v2ray_network_security_alpn_h2 v2ray_network_security_alpn_http xray_use_json xray_network_security_alpn_h3 xray_network_security_alpn_h2 xray_network_security_alpn_http trojan_ai trojan_alpn_h3 trojan_alpn_h2 trojan_alpn_http trojan_uuid trojan_sni trojan_pcs trojan_vcn trojan_tfo trojan_plugin trojan_obfs trojan_obfshost trojan_obfsuri naive_prot naive_server naive_port naive_user naive_pass hy2_server hy2_port hy2_hop_interval hy2_pass hy2_up hy2_dl hy2_obfs hy2_obfs_pass hy2_sni hy2_pcs hy2_vcn hy2_svn hy2_ai hy2_tfo hy2_cg hy2_fm anytls_server anytls_port anytls_pass anytls_sni anytls_ai anytls_no_reuse anytls_dial_timeout anytls_idle_check anytls_idle_timeout anytls_min_idle chain_relay_id chain_relay_identity chain_landing_id chain_landing_identity"
+	base_2="v2ray_use_json v2ray_mux_enable v2ray_network_security_alpn_h3 v2ray_network_security_alpn_h2 v2ray_network_security_alpn_http xray_use_json xray_network_security_alpn_h3 xray_network_security_alpn_h2 xray_network_security_alpn_http trojan_ai trojan_alpn_h3 trojan_alpn_h2 trojan_alpn_http trojan_uuid trojan_sni trojan_pcs trojan_vcn trojan_tfo trojan_plugin trojan_obfs trojan_obfshost trojan_obfsuri naive_prot naive_server naive_port naive_user naive_pass hy2_server hy2_port hy2_hop_interval hy2_pass hy2_up hy2_dl hy2_obfs hy2_obfs_pass hy2_sni hy2_pcs hy2_vcn hy2_svn hy2_ai hy2_tfo hy2_cg hy2_fm anytls_server anytls_port anytls_pass anytls_sni anytls_pcs anytls_ai anytls_no_reuse anytls_dial_timeout anytls_idle_check anytls_idle_timeout anytls_min_idle chain_relay_id chain_relay_identity chain_landing_id chain_landing_identity"
 	fss_export_current_node_env "${cur_node}" ${base_1} ${base_2}
 	ssconf_basic_node=${cur_node}
 	export ss_basic_mode="${FSS_GLOBAL_BASIC_MODE}"
@@ -875,8 +850,31 @@ fss_xray_update_runtime_config(){
 			| if ((.streamSettings.finalmask.udp // []) | type == "array" and length > 1) then
 				.streamSettings.finalmask.udp |= ([.[] | select((.type // "") != "udphop")] + [.[] | select((.type // "") == "udphop")])
 			  else . end;
+		def migrate_legacy_mux:
+			(.mux? // null) as $m
+			| del(.mux)
+			| if ((.protocol == "vless" or .protocol == "vmess") and (.settings | type == "object") and (.settings.multiplex == null) and ($m | type == "object") and ($m.enabled == true)) then
+				.settings.multiplex = (
+					(if ($m.concurrency | type == "number" and . > 0) then {maxInnerConns: $m.concurrency} else {} end)
+					+ (if ($m.xudpConcurrency | type == "number" and . > 0) then {xudpMaxInnerConns: $m.xudpConcurrency} else {} end)
+					+ (if ($m.xudpProxyUDP443 | type == "string" and length > 0) then {xudpProxyUDP443: $m.xudpProxyUDP443} else {} end)
+					| if (.maxInnerConns == null and .xudpMaxInnerConns == null) then . + {maxInnerConns: 8} else . end
+				)
+			  else . end;
+		def flatten_legacy_outbound:
+			if ((.protocol == "vless" or .protocol == "vmess") and (.settings.vnext | type == "array") and (.settings.vnext | length > 0) and (.settings.vnext[0] | type == "object")) then
+				(.settings.vnext[0]) as $v
+				| (($v.users // [{}])[0] // {}) as $u
+				| .settings = ((.settings | del(.vnext)) + ($v | del(.users)) + ($u | del(.alterId)))
+			elif ((.protocol == "shadowsocks" or .protocol == "trojan" or .protocol == "socks" or .protocol == "http") and (.settings.servers | type == "array") and (.settings.servers | length > 0) and (.settings.servers[0] | type == "object")) then
+				(.settings.servers[0]) as $s
+				| (($s.users // [{}])[0] // {}) as $u
+				| .settings = ((.settings | del(.servers)) + ($s | del(.users)) + $u)
+			else . end
+			| migrate_legacy_mux;
 		.outbounds |= map(
-			if .protocol == "shadowsocks" then
+			flatten_legacy_outbound
+			| if .protocol == "shadowsocks" then
 				del(.settings.uot, .settings.uotVersion, .settings.servers[]?.uot, .settings.servers[]?.uotVersion)
 			elif .protocol == "hysteria" then update_hysteria
 			else . end
@@ -1001,21 +999,16 @@ close_in_five() {
 		# 彻底关闭插件
 		dbus set ss_basic_enable="0"
 		ss_basic_status=1
-		disable_ss >/dev/null
+		sh /koolshare/ss/ssconfig.sh stop >/dev/null 2>&1 || true
 		echo_date "科学上网插件已完全关闭！！"
 	else
 		# 关闭插件，但是开关保留开启，状态检测保持开启
 		ss_basic_status=1
-		disable_ss ${flag} >/dev/null
+		sh /koolshare/ss/ssconfig.sh stop >/dev/null 2>&1 || true
 		# set ss_basic_wait=1，because ss_status.sh need to show something else
 		dbus set ss_basic_wait=1
 		# set ss_basic_status=1，because some scripts still running in background
 		dbus set ss_basic_status=1
-		if [ "$ss_failover_enable" == "1" ]; then
-			echo "=========================================== start/restart ==========================================" >>/tmp/upload/ssf_status.txt
-			echo "=========================================== start/restart ==========================================" >>/tmp/upload/ssc_status.txt
-			run start-stop-daemon -S -q -b -x /koolshare/scripts/ss_status_main.sh
-		fi
 		echo_date "科学上网插件已关闭！！"
 	fi
 	echo_date "======================= 梅林固件 - 【科学上网】 ========================"

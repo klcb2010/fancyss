@@ -6,8 +6,8 @@ URL_MAIN="https://raw.githubusercontent.com/hq450/fancyss/3.0/rules_ng2"
 # Some BusyBox versions require the last path component to exist for
 # readlink -f. That component is absent between the two directory renames.
 resolve_rules_dir() {
-URL_MAIN="https://raw.githubusercontent.com/qxzg/Actions/3.0/fancyss_rules"
-URL_MAIN="https://raw.githubusercontent.com/qxzg/Actions/3.0/fancyss_rules"
+	local path=/koolshare/ss/rules_ng2 target parent hops=0
+	while [ -L "$path" ]; do
 		hops=$((hops+1)); [ "$hops" -le 40 ] || return 1
 		target=$(readlink "$path") || return 1
 		case "$target" in /*) path=$target ;; *) path="${path%/*}/$target" ;; esac
@@ -144,6 +144,12 @@ stage_rules() {
 }
 
 apply_rules() {
+	if type fss_catalog_bound >/dev/null 2>&1 && fss_catalog_bound; then
+		fss_catalog_notify rules || return 1
+		env -i PATH="$PATH" FSS_RULE_APPLY=1 FSS_FORCE_RESTART=1 sh /koolshare/ss/ssconfig.sh catalog_sync 9>&- &&
+			[ "$(dbus get ss_basic_status)" = 1 ]
+		return $?
+	fi
 	env -i PATH="$PATH" FSS_RULE_APPLY=1 sh /koolshare/ss/ssconfig.sh restart 9>&- &&
 		[ "$(dbus get ss_basic_status)" = 1 ]
 }
@@ -157,7 +163,11 @@ run_rules() {
 	if [ "$changed" = 0 ] && jq -es '.[0]==.[1]' "$rules/$manifest" "$work/online" >/dev/null; then
 		update_log "规则与清单均已是最新。"; return 0;
 	fi
+	if [ -f /koolshare/scripts/ss_shunt_catalog.sh ]; then . /koolshare/scripts/ss_shunt_catalog.sh || return 1; fi
 	stage_rules || { update_log "提交准备失败，请检查规则盘可用空间。"; return 1; }
+	if type fss_catalog_bound >/dev/null 2>&1 && fss_catalog_bound; then
+		fss_catalog_check_rules "$next" || { update_log "规则更新与高级分流引用冲突，保留原规则。"; return 1; }
+	fi
 	sync
 	mv "$rules" "$old" && mv "$next" "$rules" || { update_log "规则目录切换失败。"; return 1; }
 	sync
@@ -176,6 +186,7 @@ run_rules() {
 		return 1
 	fi
 	sync
+	if [ "$applied" = 0 ] && type fss_catalog_notify >/dev/null 2>&1; then fss_catalog_notify rules || return 1; fi
 	update_log "整批规则和清单已提交。"
 }
 
@@ -184,8 +195,7 @@ rule_worker() (
 	(umask 077; mkdir "$work") || exit 1
 	trap 'rc=$?; recover_rules || rc=1; rm -rf "$work"; exit "$rc"' EXIT
 	trap 'exit 1' INT TERM HUP
-	update_proxy=0
-	if fss_socks_listener >/dev/null; then update_proxy=1; fi
+	update_load_download_prefs
 	run_rules "$1"
 )
 

@@ -1,0 +1,139 @@
+#!/bin/sh
+# All data-plane inputs are backend owned. The editor may supply profiles
+# only. Re-evaluate the live catalog under the same locks as the save.
+bridge_settings=/koolshare/configs/fancyss
+ledger=$bridge_settings/shunt-ledger
+if [ -d "$ledger" ] && [ ! -L "$ledger" ]; then
+	ledger=$(cd -P "$ledger" && pwd -P) || exit 1
+fi
+
+bridge_host_call() (
+	exec 6>>/var/lock/fancyss.lock 7>>/var/lock/fancyss-online-update.lock 8>>/var/lock/koolss.lock 9>>/var/lock/fss_shunt_hot_reload.lock || exit 1
+	flock -x 6 && flock -x 7 && flock -x 8 && flock -x 9 || exit 1
+	bridge_locked
+)
+
+bridge_sha256_stdin() {
+	if type sha256sum >/dev/null 2>&1; then
+		sha256sum | awk '{print $1}'
+	elif type openssl >/dev/null 2>&1; then
+		openssl dgst -sha256 2>/dev/null | awk '{print $NF}'
+	else
+		"$profile_tool" shunt-digest --stdin
+	fi
+}
+
+bridge_page_signature() (
+	. /koolshare/scripts/ss_partial_apply.sh || exit 1
+	local signature
+	signature=$(apply_settings_signature) || exit 1
+	printf '%s' "$signature" | bridge_sha256_stdin
+)
+
+bridge_collect_lan() {
+	if [ -f /koolshare/scripts/ss_lan_clients.sh ]; then
+		/bin/sh /koolshare/scripts/ss_lan_clients.sh list >lan 2>/dev/null && [ -s lan ] && return 0
+	fi
+	echo '[]' >lan
+}
+
+bridge_collect_tailscale() {
+	# Tailscale peers are fetched lazily on demand via tailscale-peers (1h cache)
+	# when opening policy modals, never blocking loadProfiles / loadCatalog boot.
+	echo '[]' >ts_peers
+}
+
+bridge_collect_preset_meta() {
+	local dir="/koolshare/ss/rules_ng2/meta" sig="" cache="${profile_root:-}/preset_meta.cache"
+	if [ ! -s "$dir/presets.json" ] || [ ! -s "$dir/rule_counts.json" ] || [ ! -s "$dir/assets.json" ]; then
+		echo '{}' >pmeta
+		return 0
+	fi
+	if type bridge_cache_usable >/dev/null 2>&1 && bridge_cache_usable && type fss_file_sig >/dev/null 2>&1; then
+		sig=$(fss_file_sig "$dir/rule_counts.json" 2>/dev/null) || sig=""
+		if [ -n "$sig" ] && [ -s "$cache" ] && [ ! -L "$cache" ] &&
+			jq -e --arg sig "$sig" '.sig==$sig and (.meta|type=="object")' "$cache" >/dev/null 2>&1; then
+			jq -ce '.meta' "$cache" >pmeta 2>/dev/null && return 0
+		fi
+	fi
+	jq -cen --slurpfile p "$dir/presets.json" --slurpfile c "$dir/rule_counts.json" --slurpfile a "$dir/assets.json" '
+		($c[0] // {}) as $cnt | ($a[0] // {}) as $ast |
+		(($ast.site // []) | map({key:.id, value:([.sources[]?.url // empty] | unique)}) | from_entries) as $ss |
+		(($ast.ip // []) | map({key:.id, value:([.sources[]?.url // empty] | unique)}) | from_entries) as $si |
+		{
+			date: ($cnt.date // ""),
+			items: (($p[0] // []) | map(. as $item | {
+				key: $item.id,
+				value: {
+					label: ($item.label // $item.id),
+					description: ($item.description // ""),
+					policy: ($item.policy // "proxy"),
+					siteCount: ([($item.site // [])[] | ($cnt.site[.].total // 0)] | add // 0),
+					ipCount: ([($item.ip // [])[] | ($cnt.ip[.].total // 0)] | add // 0),
+					sources: (([($item.site // [])[] | ($ss[.] // [])[]] + [($item.ip // [])[] | ($si[.] // [])[]]) | unique)
+				}
+			}) | from_entries)
+		}' >pmeta 2>/dev/null || echo '{}' >pmeta
+	if [ -n "$sig" ] && [ -s pmeta ] && type bridge_cache_usable >/dev/null 2>&1 && bridge_cache_usable; then
+		jq -cn --arg sig "$sig" --slurpfile m pmeta '{sig:$sig,meta:$m[0]}' >"$cache.tmp.$$" 2>/dev/null &&
+			mv -f "$cache.tmp.$$" "$cache" 2>/dev/null || rm -f "$cache.tmp.$$" 2>/dev/null
+	fi
+}
+
+bridge_telemetry() {
+	# Optional telemetry is never part of a preview confirmation.
+	bridge_collect_lan
+	bridge_collect_tailscale
+	bridge_collect_preset_meta
+	/bin/sh /koolshare/scripts/ss_shunt_stats.sh monitor 2>/dev/null | jq -ces 'select(length==1)|.[0]|
+		{ok,enabled,summary,stats,observatory}' >stats || echo '{}' >stats
+}
+
+bridge_live_source() {
+	if [ -s "$ledger/state.json" ]; then
+		local main mode ipv6 rproxy rev
+		main=$(dbus get fss_node_current)
+		[ -n "$main" ] || main=$(dbus get ssconf_basic_node)
+		case "$main" in *[!0-9]*) return 1 ;; esac
+		mode=$(dbus get ss_basic_mode)
+		case "$mode" in 1|2|3|5|6|7) ;; *) mode="7" ;; esac
+		ipv6=$(dbus get ss_basic_proxy_ipv6)
+		rproxy=$(dbus get ss_basic_router_proxy 2>/dev/null)
+		rev=$(fss_ruleset_revision /koolshare/ss/rules_ng2/meta/presets.json) || return 1
+		"$profile_tool" node2json --canonical --format json |
+			jq -ces --arg current "$main" --arg mode "$mode" --arg ipv6 "$ipv6" --arg rproxy "$rproxy" --arg rev "${rev%% *}" '
+				select(length==1 and (.[0]|type=="array")) |
+				{source:"dbus",dbus:{ss_basic_mode:$mode,ss_basic_proxy_ipv6:$ipv6,ss_basic_router_proxy:(if $rproxy=="0" then "0" else "1" end)},mainId:$current,
+				 nodes:(.[0]|map(select(((.id // "") | tostring | test("^[1-9][0-9]*$"))) | {
+				   id:(.id|tostring),
+				   identity:((.identity//"")|tostring|gsub("^\\s+|\\s+$";"")),
+				   type:(.type | if type=="number" and .>=0 and floor==. then . elif type=="string" and test("^[0-9]+$") then tonumber else 99 end)
+				 })|sort_by(.id)),rulesetRev:$rev}'
+		return $?
+	fi
+	fss_archive_source "$profile_tool" jq /koolshare/ss/rules_ng2/meta/presets.json
+}
+
+bridge_refresh() {
+	# Reject even same-ID transport edits until the service owner has
+	# verified the rebased running snapshot.
+	[ ! -e "$profile_root/catalog.event" ] && [ ! -e "$profile_root/catalog.processing" ] || return 1
+	if [ "${bridge_catalog_fresh:-0}" != 1 ] || [ ! -s catalog ]; then
+		bridge_live_source >catalog || return 1
+	fi
+	jq -e --slurpfile c catalog '
+		.snapshot as $s | $c[0] as $live |
+		($s.nodes|map({id,identity,type})|sort_by(.id))==$live.nodes and
+		(($live|has("customPresets")|not) or $s.customPresets==$live.customPresets) and
+		$s.mainId==$live.mainId and $s.mainMode==($live.dbus.ss_basic_mode|tonumber) and
+		$s.proxyIpv6==($live.dbus.ss_basic_proxy_ipv6=="1") and
+		(($live.dbus|has("ss_basic_router_proxy")|not) or (($s.capabilities.routerProxy // false)==($live.dbus.ss_basic_router_proxy!="0"))) and
+		$s.rulesetRev==$live.rulesetRev' saved >/dev/null
+}
+
+bridge_runtime_ready() {
+	[ -s "$ledger/ingress" ] && host_attached && [ "$(dbus get ss_basic_enable)" = 1 ]
+}
+bridge_runtime_apply() {
+	[ -s "$ledger/ingress" ] && host_apply
+}

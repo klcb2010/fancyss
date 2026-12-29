@@ -3,7 +3,6 @@
 [ -z "${KSROOT}" ] && export KSROOT=/koolshare
 [ -f "${KSROOT}/scripts/base.sh" ] && source "${KSROOT}/scripts/base.sh"
 [ -f "${KSROOT}/scripts/ss_node_common.sh" ] && source "${KSROOT}/scripts/ss_node_common.sh"
-[ -f "${KSROOT}/scripts/ss_node_shunt.sh" ] && source "${KSROOT}/scripts/ss_node_shunt.sh"
 
 fss_postsave_rebuild_identity_by_id() {
 	local node_id="$1"
@@ -51,11 +50,22 @@ $(printf '%s' "${ids_csv}" | tr ',' '\n' | sed '/^$/d')
 	EOF
 
 	if [ -n "$saved_ids" ];then
-		fss_sync_reference_identity_shadows "$saved_ids" >/dev/null 2>&1 || true
-		fss_shunt_sync_identity_shadows "$saved_ids" >/dev/null 2>&1 || true
+		if type fss_catalog_bound >/dev/null 2>&1 && fss_catalog_bound; then
+			fss_catalog_notify nodes || return 1
+		else
+			fss_sync_reference_identity_shadows "$saved_ids" >/dev/null 2>&1 || true
+		fi
 		fss_chain_sync_identity_shadows "$saved_ids" >/dev/null 2>&1 || true
 		fss_touch_node_config_ts >/dev/null 2>&1 || true
 		fss_touch_node_catalog_ts >/dev/null 2>&1 || true
+		# Ensure empty ss_basic_mode initializes from the newly saved node (default 7: Xray shunt)
+		if [ -z "$(dbus get ss_basic_mode 2>/dev/null)" ]; then
+			local _first_id="" _first_mode=""
+			_first_id="$(printf '%s' "${saved_ids}" | awk '{print $1}')"
+			[ -n "${_first_id}" ] && _first_mode="$(fss_get_node_field_plain "${_first_id}" "mode" 2>/dev/null)"
+			case "${_first_mode}" in 1|2|3|5|6|7) ;; *) _first_mode="7" ;; esac
+			dbus set ss_basic_mode="${_first_mode}" >/dev/null 2>&1 || true
+		fi
 		# A changed transport or credential can keep the same node identity.
 		fss_prune_webtest_runtime_nodes "${saved_ids}" >/dev/null 2>&1 || true
 	fi
@@ -73,7 +83,10 @@ compact_node_ids_if_needed() {
 
 	node_tool="$(fss_pick_node_tool 2>/dev/null)" || return 0
 	fss_node_tool_supports_command "${node_tool}" "compact-ids" || return 0
-	"${node_tool}" compact-ids >/dev/null 2>&1 || return 1
+	local report
+	report=$("${node_tool}" compact-ids 2>/dev/null) || return 1
+	printf '%s\n' "$report" | grep -q '^changed: 0$' && return 0
+	if type fss_catalog_notify >/dev/null 2>&1; then fss_catalog_notify compact || return 1; fi
 	fss_clear_webtest_cache_all >/dev/null 2>&1 || true
 	fss_clear_webtest_runtime_results >/dev/null 2>&1 || true
 	fss_refresh_node_direct_cache >/dev/null 2>&1 || true

@@ -143,15 +143,28 @@ sub_init_storage_schema(){
 	fi
 
 	if type fss_auto_migrate_if_needed >/dev/null 2>&1;then
-		fss_auto_migrate_if_needed "sub" >/dev/null 2>&1 || true
+		fss_auto_migrate_if_needed 1 echo_date || true
 		schema=$(dbus get fss_data_schema)
 		if [ "${schema}" = "2" ];then
 			SUB_STORAGE_SCHEMA="2"
 			return 0
 		fi
 	fi
-	echo_date "⚠️检测到旧版 Schema 1 节点数据且未能自动迁移至 Schema 2，请重新安装 fancyss 插件完成迁移后再执行订阅！"
-	exit 1
+	echo_date "⚠️检测到旧版 Schema 1 节点数据且未能自动迁移至 Schema 2，请先重新安装 fancyss 插件完成迁移后再执行订阅或导入！"
+	return 1
+}
+
+sub_require_storage_schema(){
+	local _rc=0
+	sub_init_storage_schema >> "$LOG_FILE" 2>&1 || _rc=$?
+	if [ "${_rc}" != "0" ];then
+		if [ "${WEB_ACTION}" != "1" ];then
+			cat "$LOG_FILE"
+		fi
+		echo XU6J03M6 | tee -a "$LOG_FILE"
+		unset_lock
+		exit 1
+	fi
 }
 
 sub_now_epoch(){
@@ -2287,10 +2300,43 @@ sub_run_cache_postwrite_steps(){
 	fi
 }
 
+sub_sync_running_shunt_after_write(){
+	local profile_dir="${profile_root:-/var/run/fancyss-profile}"
+	[ "$(dbus get ss_basic_enable 2>/dev/null)" = "1" ] || return 0
+	type fss_catalog_bound >/dev/null 2>&1 && fss_catalog_bound || return 0
+	[ -f "${profile_dir}/catalog.event" ] || [ -f "${profile_dir}/catalog.processing" ] || return 0
+	[ -f /koolshare/scripts/ss_shunt_host.sh ] || return 0
+	echo_date "🔄检测到订阅节点变化，正在比对当前主节点与高级分流规则引用..."
+	(
+		exec 233<&-
+		. /koolshare/scripts/ss_shunt_host.sh && host_service catalog_sync
+	) || echo_date "⚠️订阅后分流联动同步未完成，已保持原运行配置。"
+}
+
+sub_ensure_default_basic_mode(){
+	local cur_mode="" cur_id="" node_mode=""
+	cur_mode="$(dbus get ss_basic_mode 2>/dev/null)"
+	case "${cur_mode}" in
+	1|2|3|5|6|7) return 0 ;;
+	esac
+	cur_id="$(dbus get fss_node_current 2>/dev/null)"
+	[ -n "${cur_id}" ] || cur_id="$(dbus get ssconf_basic_node 2>/dev/null)"
+	if [ -n "${cur_id}" ] && type fss_get_node_field_plain >/dev/null 2>&1; then
+		node_mode="$(fss_get_node_field_plain "${cur_id}" "mode" 2>/dev/null)"
+	fi
+	case "${node_mode}" in
+	1|2|3|5|6|7) ;;
+	*) node_mode="7" ;;
+	esac
+	dbus set ss_basic_mode="${node_mode}" >/dev/null 2>&1 || true
+}
+
 sub_after_nodes_written(){
 	local input_file="$1"
 	sub_run_reference_postwrite_steps "${input_file}"
+	sub_ensure_default_basic_mode
 	sub_run_cache_postwrite_steps
+	sub_sync_running_shunt_after_write
 }
 
 sub_refresh_runtime_dns_after_airport_special_change(){
@@ -2362,6 +2408,12 @@ sub_apply_existing_ids_by_identity(){
 
 sub_sync_chain_shadows_from_plan() {
 	local plan_file="$1"
+	if type fss_catalog_bound >/dev/null 2>&1 && fss_catalog_bound; then
+		if [ -s "$plan_file" ] && awk -F '\t' '$1=="summary" && NF==7 && !($2+$3+$4+$5+$7) {same=1} END{exit !same}' "$plan_file"; then
+			return 0
+		fi
+		fss_catalog_notify nodes || return 1
+	fi
 	local updated_ids=""
 
 	if [ -n "${plan_file}" ] && [ -f "${plan_file}" ];then
@@ -3001,6 +3053,16 @@ proxy_rule(){
 	# wget don't support socks proxy, use this mothod to use current proxy
 	local ACTION="$1"
 	local DOMAIN="$2"
+	local ROUTER_SET="router"
+	local _slot=""
+	if [ -s /tmp/fancyss-host/active ]; then
+		read -r _slot </tmp/fancyss-host/active 2>/dev/null || _slot=""
+		if [ -n "${_slot}" ] && [ -s "/tmp/fancyss-host/${_slot}/dual/dual.json" ]; then
+			local _live_set=""
+			_live_set=$(jq -r '.v4.sets.router // empty' "/tmp/fancyss-host/${_slot}/dual/dual.json" 2>/dev/null)
+			[ -n "${_live_set}" ] && ROUTER_SET="${_live_set}"
+		fi
+	fi
 	case "${ACTION}" in
 	add)
 		rm -rf /tmp/fancyss_sublink_ips.txt
@@ -3008,8 +3070,8 @@ proxy_rule(){
 		if [ -f "/tmp/fancyss_sublink_ips.txt" ];then
 			while read SUB_IP
 			do
-				#echo_date "add ${SUB_IP} to ipset: router"
-				ipset -! add router ${SUB_IP}
+				#echo_date "add ${SUB_IP} to ipset: ${ROUTER_SET}"
+				ipset -! add "${ROUTER_SET}" ${SUB_IP} >/dev/null 2>&1
 			done </tmp/fancyss_sublink_ips.txt
 			return 0
 		else
@@ -3020,9 +3082,10 @@ proxy_rule(){
 		if [ -f "/tmp/fancyss_sublink_ips.txt" ];then
 			while read SUB_IP
 			do
-				#echo_date "del ${SUB_IP} to ipset: router"
-				ipset -! del router ${SUB_IP}
+				#echo_date "del ${SUB_IP} to ipset: ${ROUTER_SET}"
+				ipset -! del "${ROUTER_SET}" ${SUB_IP} >/dev/null 2>&1
 			done </tmp/fancyss_sublink_ips.txt
+			rm -f /tmp/fancyss_sublink_ips.txt >/dev/null 2>&1
 			return 0
 		else
 			return 1
@@ -3183,9 +3246,18 @@ sub_probe_payload_score(){
 	if [ -n "${sub_tool_bin}" ]; then
 		summary="$("${sub_tool_bin}" summary --input "${body_file}" 2>/dev/null || true)"
 		if [ -n "${summary}" ]; then
+			local real_count="" payload_kind="" kind_bonus=0
 			node_count="$(printf '%s' "${summary}" | sed -n 's/.*"node_count":\([0-9][0-9]*\).*/\1/p')"
+			real_count="$(printf '%s' "${summary}" | sed -n 's/.*"real_node_count":\([0-9][0-9]*\).*/\1/p')"
+			payload_kind="$(printf '%s' "${summary}" | sed -n 's/.*"kind":"\([^"]*\)".*/\1/p')"
+			[ -n "${real_count}" ] || real_count="${node_count}"
+			[ "${payload_kind}" = "clash-yaml" ] && kind_bonus=5
+			if [ -n "${real_count}" ] && [ "${real_count}" -gt 0 ]; then
+				echo $((100 + real_count * 10 + kind_bonus))
+				return 0
+			fi
 			if [ -n "${node_count}" ] && [ "${node_count}" -gt 0 ]; then
-				echo $((100 + node_count))
+				echo $((10 + node_count))
 				return 0
 			fi
 			echo 0
@@ -3201,6 +3273,27 @@ sub_probe_payload_score(){
 	return 1
 }
 
+sub_keep_last_http_header_block(){
+	local src_hdr="$1"
+	local dst_hdr="$2"
+	[ -s "${src_hdr}" ] || { rm -f "${dst_hdr}" >/dev/null 2>&1; return 0; }
+	tr -d '\r' < "${src_hdr}" 2>/dev/null | awk '
+		/^[[:space:]]*HTTP\/[0-9.]*[[:space:]]+[0-9][0-9][0-9]/ {
+			sub(/^[[:space:]]+/, "")
+			buf = $0 "\n"
+			seen = 1
+			next
+		}
+		seen {
+			sub(/^[[:space:]]+/, "")
+			buf = buf $0 "\n"
+		}
+		END {
+			if (seen) printf "%s", buf
+		}
+	' > "${dst_hdr}" 2>/dev/null
+}
+
 sub_curl_fetch_with_ua(){
 	local url_encode="$1"
 	local ua="$2"
@@ -3208,12 +3301,19 @@ sub_curl_fetch_with_ua(){
 	local out_body="$4"
 	local out_hdr="$5"
 	local max_time="${6:-8}"
-	rm -f "${out_body}" "${out_hdr}" >/dev/null 2>&1
-	set -- -sSk -L -D "${out_hdr}" --connect-timeout 5 -m "${max_time}"
+	local raw_hdr="${out_hdr}.raw"
+	local rc=1
+	rm -f "${out_body}" "${out_hdr}" "${raw_hdr}" >/dev/null 2>&1
+	set -- -sSk -L -D "${raw_hdr}" --connect-timeout 5 -m "${max_time}"
 	[ -n "${ua}" ] && set -- "$@" --user-agent "${ua}"
 	[ "${net_mode}" = "proxy" ] && set -- "$@" -x socks5h://127.0.0.1:23456
-	run /tmp/curl-subscribe "$@" "${url_encode}" 2>/dev/null >"${out_body}"
-	return $?
+	run "${SUB_CURL_BIN:-/tmp/curl-subscribe}" "$@" -o "${out_body}" "${url_encode}" 2>/dev/null
+	rc=$?
+	if [ -s "${raw_hdr}" ]; then
+		sub_keep_last_http_header_block "${raw_hdr}" "${out_hdr}"
+	fi
+	rm -f "${raw_hdr}" >/dev/null 2>&1
+	return "${rc}"
 }
 
 sub_auto_ua_try_pass(){
@@ -3335,15 +3435,40 @@ mihomo/1.19.10 clash.meta v2rayN/7.12.0 Shadowrocket/2400"
 	return 1
 }
 
+SUB_CURL_BIN="/tmp/curl-subscribe"
+SUB_CURL_SRC="/koolshare/bin/curl-fancyss"
+
+sub_prepare_curl_bin(){
+	local src="${SUB_CURL_SRC:-/koolshare/bin/curl-fancyss}"
+	local dst="${SUB_CURL_BIN:-/tmp/curl-subscribe}"
+
+	if [ ! -f "${src}" ] || [ ! -x "${src}" ]; then
+		echo_date "⚠️本地 curl 命令不可用（缺少可执行的 ${src}），跳过 curl 订阅下载。"
+		SUB_LAST_DOWNLOAD_ERROR="local curl unavailable"
+		return 1
+	fi
+	if [ ! -L "${dst}" ] || [ ! -f "${dst}" ] || [ ! -x "${dst}" ]; then
+		ln -sf "${src}" "${dst}" 2>/dev/null || {
+			echo_date "⚠️本地 curl 订阅链接创建失败（${dst}），跳过 curl 订阅下载。"
+			SUB_LAST_DOWNLOAD_ERROR="local curl unavailable"
+			return 1
+		}
+	fi
+	if [ ! -f "${dst}" ] || [ ! -x "${dst}" ]; then
+		echo_date "⚠️本地 curl 订阅命令不可执行（${dst}），跳过 curl 订阅下载。"
+		SUB_LAST_DOWNLOAD_ERROR="local curl unavailable"
+		return 1
+	fi
+	return 0
+}
+
 download_by_curl_auto_ua(){
 	local url_encode="$1"
 	local pass_rc=1
 	echo_date "⬇️使用curl下载订阅（UA自动检测）..."
 	SUB_LAST_DOWNLOAD_TOOL="curl"
 	SUB_LAST_DOWNLOAD_PATH="shell"
-	if [ ! -L "/tmp/curl-update" ];then
-		ln -sf /koolshare/bin/curl-fancyss /tmp/curl-subscribe
-	fi
+	sub_prepare_curl_bin || return 1
 	if [ "${SUB_BY_PROXY}" == "0" ]; then
 		SUB_LAST_DOWNLOAD_MODE="direct"
 		echo_date "➡️通过本地网络直连探测订阅..."
@@ -3379,9 +3504,68 @@ download_by_curl_auto_ua(){
 	return 1
 }
 
+sub_curl_download_atomic(){
+	local net_mode="$1"
+	local url_encode="$2"
+	local target_body="$3"
+	local target_hdr="$4"
+	shift 4
+	local tmp_body="${target_body}.tmp.$$"
+	local tmp_hdr="${target_hdr}.tmp.$$"
+	local rc=1
+
+	rm -f "${tmp_body}" "${tmp_hdr}" "${tmp_hdr}.last" >/dev/null 2>&1
+	if [ "${net_mode}" = "proxy" ]; then
+		run "${SUB_CURL_BIN:-/tmp/curl-subscribe}" -sSk -L "$@" -D "${tmp_hdr}" --connect-timeout 5 -m 5 -x socks5h://127.0.0.1:23456 --retry 3 --retry-delay 1 -o "${tmp_body}" "${url_encode}" 2>/dev/null
+		rc=$?
+	else
+		run "${SUB_CURL_BIN:-/tmp/curl-subscribe}" -sSk -L "$@" -D "${tmp_hdr}" --connect-timeout 5 -m 5 --retry 3 --retry-delay 1 -o "${tmp_body}" "${url_encode}" 2>/dev/null
+		rc=$?
+	fi
+	if [ "${rc}" = "0" ] && [ -f "${tmp_body}" ]; then
+		if [ -s "${tmp_hdr}" ]; then
+			sub_keep_last_http_header_block "${tmp_hdr}" "${tmp_hdr}.last"
+			mv -f "${tmp_hdr}.last" "${target_hdr}" >/dev/null 2>&1 || rm -f "${tmp_hdr}.last" >/dev/null 2>&1
+		else
+			rm -f "${target_hdr}" >/dev/null 2>&1
+		fi
+		rm -f "${tmp_hdr}" >/dev/null 2>&1
+		mv -f "${tmp_body}" "${target_body}" >/dev/null 2>&1 && return 0
+	fi
+	rm -f "${tmp_body}" "${tmp_hdr}" "${tmp_hdr}.last" >/dev/null 2>&1
+	return 1
+}
+
+sub_wget_download_atomic(){
+	local url_encode="$1"
+	local target_body="$2"
+	local target_hdr="$3"
+	shift 3
+	local tmp_body="${target_body}.tmp.$$"
+	local tmp_hdr="${target_hdr}.tmp.$$"
+	local rc=1
+
+	rm -f "${tmp_body}" "${tmp_hdr}" "${tmp_hdr}.last" >/dev/null 2>&1
+	run5 wget -S -t 3 "$@" -q "${url_encode}" -O "${tmp_body}" 2>"${tmp_hdr}"
+	rc=$?
+	if [ "${rc}" = "0" ] && [ -f "${tmp_body}" ]; then
+		if [ -s "${tmp_hdr}" ]; then
+			sub_keep_last_http_header_block "${tmp_hdr}" "${tmp_hdr}.last"
+			mv -f "${tmp_hdr}.last" "${target_hdr}" >/dev/null 2>&1 || rm -f "${tmp_hdr}.last" >/dev/null 2>&1
+		else
+			rm -f "${target_hdr}" >/dev/null 2>&1
+		fi
+		rm -f "${tmp_hdr}" >/dev/null 2>&1
+		mv -f "${tmp_body}" "${target_body}" >/dev/null 2>&1 && return 0
+	fi
+	rm -f "${tmp_body}" "${tmp_hdr}" "${tmp_hdr}.last" >/dev/null 2>&1
+	return 1
+}
+
 download_by_curl(){
 	local url_encode="$1"
 	local header_file="$(sub_header_file_path "${SUB_LINK_HASH:0:4}")"
+	local target_body="${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt"
 
 	if [ "${SUB_ACTIVE_UA_MODE}" = "auto" ]; then
 		download_by_curl_auto_ua "${url_encode}"
@@ -3401,17 +3585,13 @@ download_by_curl(){
 		set --
 	fi
 
-	if [ ! -L "/tmp/curl-update" ];then
-		ln -sf /koolshare/bin/curl-fancyss /tmp/curl-subscribe
-	fi
+	sub_prepare_curl_bin || return 1
 	
 	if [ "${SUB_BY_PROXY}" == "0" ]; then
 		# 先直连下载
 		SUB_LAST_DOWNLOAD_MODE="direct"
 		echo_date "➡️通过本地网络直连下载订阅..."
-		rm -f "${header_file}" >/dev/null 2>&1
-		run /tmp/curl-subscribe -sSk -L "$@" -D "${header_file}" --connect-timeout 5 -m 5 --retry 3 --retry-delay 1 "${url_encode}" 2>/dev/null >${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt
-		if [ "$?" == "0" ]; then
+		if sub_curl_download_atomic "direct" "${url_encode}" "${target_body}" "${header_file}" "$@"; then
 			return 0
 		fi
 
@@ -3420,8 +3600,7 @@ download_by_curl(){
 		if fss_socks_listener >/dev/null; then
 			SUB_LAST_DOWNLOAD_MODE="proxy"
 			echo_date "✈️使用当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点：[$(sub_get_node_field_plain "${CURR_NODE}" name)]提供的网络下载..."
-			rm -f "${header_file}" >/dev/null 2>&1
-			run /tmp/curl-subscribe -sSk -L "$@" -D "${header_file}" --connect-timeout 5 -m 5 -x socks5h://127.0.0.1:23456 --retry 3 --retry-delay 1 "${url_encode}" 2>/dev/null >${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt
+			sub_curl_download_atomic "proxy" "${url_encode}" "${target_body}" "${header_file}" "$@"
 			return $?
 		else
 			echo_date "⚠️当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点工作异常，结束curl订阅下载！"
@@ -3433,8 +3612,7 @@ download_by_curl(){
 			local EXT_ARG="-x socks5h://127.0.0.1:23456"
 			SUB_LAST_DOWNLOAD_MODE="proxy"
 			echo_date "✈️使用当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点：[$(sub_get_node_field_plain "${CURR_NODE}" name)]提供的网络下载..."
-			rm -f "${header_file}" >/dev/null 2>&1
-			run /tmp/curl-subscribe -sSk -L "$@" -D "${header_file}" --connect-timeout 5 -m 5 -x socks5h://127.0.0.1:23456 --retry 3 --retry-delay 1 "${url_encode}" 2>/dev/null >${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt
+			sub_curl_download_atomic "proxy" "${url_encode}" "${target_body}" "${header_file}" "$@"
 			return $?
 		else
 			local EXT_ARG=""
@@ -3445,8 +3623,7 @@ download_by_curl(){
 		# 直连下载
 		SUB_LAST_DOWNLOAD_MODE="direct"
 		echo_date "⬇️使用常规网络下载..."
-		rm -f "${header_file}" >/dev/null 2>&1
-		run /tmp/curl-subscribe -sSk -L "$@" -D "${header_file}" --connect-timeout 5 -m 5 --retry 3 --retry-delay 1 "${url_encode}" 2>/dev/null >${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt
+		sub_curl_download_atomic "direct" "${url_encode}" "${target_body}" "${header_file}" "$@"
 		return $?
 	fi
 }
@@ -3454,6 +3631,7 @@ download_by_curl(){
 download_by_wget(){
 	local url_encode="$1"
 	local header_file="$(sub_header_file_path "${SUB_LINK_HASH:0:4}")"
+	local target_body="${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt"
 	#local url_encode="${url_encode}&flag=shadowrocket"
 	echo_date "⬇️使用wget下载订阅..."
 	local UA=$(get_ua)
@@ -3479,9 +3657,7 @@ download_by_wget(){
 		# 先直连下载
 		SUB_LAST_DOWNLOAD_MODE="direct"
 		echo_date "➡️通过本地网络直连下载订阅..."
-		rm -f "${header_file}" >/dev/null 2>&1
-		run5 wget -S -t 3 "$@" -q "${url_encode}" -O ${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt 2>"${header_file}"
-		if [ "$?" == "0" ]; then
+		if sub_wget_download_atomic "${url_encode}" "${target_body}" "${header_file}" "$@"; then
 			return 0
 		fi
 		
@@ -3492,8 +3668,7 @@ download_by_wget(){
 			local wget_rc=1
 			SUB_LAST_DOWNLOAD_MODE="proxy"
 			echo_date "✈️使用当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点：[$(sub_get_node_field_plain "${CURR_NODE}" name)]提供的网络下载..."
-			rm -f "${header_file}" >/dev/null 2>&1
-			run5 wget -S -t 3 "$@" -q "${url_encode}" -O ${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt 2>"${header_file}"
+			sub_wget_download_atomic "${url_encode}" "${target_body}" "${header_file}" "$@"
 			wget_rc=$?
 			proxy_rule del "${DOMAIN_NAME}"
 			return "${wget_rc}"
@@ -3508,8 +3683,7 @@ download_by_wget(){
 			local wget_rc=1
 			SUB_LAST_DOWNLOAD_MODE="proxy"
 			echo_date "✈️使用当前$(get_type_name "$(sub_get_node_field_plain "${CURR_NODE}" type)")节点：[$(sub_get_node_field_plain "${CURR_NODE}" name)]提供的网络下载..."
-			rm -f "${header_file}" >/dev/null 2>&1
-			run5 wget -S -t 3 "$@" -q "${url_encode}" -O ${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt 2>"${header_file}"
+			sub_wget_download_atomic "${url_encode}" "${target_body}" "${header_file}" "$@"
 			wget_rc=$?
 			proxy_rule del "${DOMAIN_NAME}"
 			return "${wget_rc}"
@@ -3521,8 +3695,7 @@ download_by_wget(){
 		# 直连下载
 		SUB_LAST_DOWNLOAD_MODE="direct"
 		echo_date "⬇️使用常规网络下载..."
-		rm -f "${header_file}" >/dev/null 2>&1
-		run5 wget -S -t 3 "$@" -q "${url_encode}" -O ${DIR}/sub_file_encode_${SUB_LINK_HASH:0:4}.txt 2>"${header_file}"
+		sub_wget_download_atomic "${url_encode}" "${target_body}" "${header_file}" "$@"
 		return $?
 	fi
 }
@@ -3780,7 +3953,12 @@ get_online_rule_now(){
 	fi
 }
 
+sub_cleanup_tmp_dir(){
+	rm -rf "${DIR}" /tmp/fancyss_sublink_ips.txt >/dev/null 2>&1
+}
+
 exit_sub(){
+	sub_cleanup_tmp_dir
 	echo_date "==================================================================="
 	exit 1
 }
@@ -4178,13 +4356,13 @@ elif [ -n "$2" -a -n "$1" ];then
 	WEB_ACTION=1
 fi
 
-[ "$SH_ARG" = "5" ] || sub_init_storage_schema
 case $SH_ARG in
 0)
 	# 删除所有节点
 	set_lock
 	true > $LOG_FILE
 	[ "${WEB_ACTION}" == "1" ] && http_response "$1"
+	sub_require_storage_schema
 	remove_all_node | tee -a $LOG_FILE
 	echo XU6J03M6 | tee -a $LOG_FILE
 	unset_lock
@@ -4194,6 +4372,7 @@ case $SH_ARG in
 	set_lock
 	true > $LOG_FILE
 	[ "${WEB_ACTION}" == "1" ] && http_response "$1"
+	sub_require_storage_schema
 	remove_sub_node | tee -a $LOG_FILE
 	echo XU6J03M6 | tee -a $LOG_FILE
 	unset_lock
@@ -4203,6 +4382,7 @@ case $SH_ARG in
 	set_lock
 	true > $LOG_FILE
 	[ "${WEB_ACTION}" == "1" ] && http_response "$1"
+	sub_require_storage_schema
 	local_groups=$(sub_count_unique_groups)
 	online_group=$(dbus get ss_online_links | base64 -d | awk '{print $1}' | sed '/^$/d' | sed '/^#/d' | sed 's/^[[:space:]]//g' | sed 's/[[:space:]]$//g' | grep -Ec "^http")
 	echo_date "保存订阅节点成功！" | tee -a $LOG_FILE
@@ -4229,7 +4409,9 @@ case $SH_ARG in
 	set_lock
 	true > $LOG_FILE
 	[ "${WEB_ACTION}" == "1" ] && http_response "$1"
+	sub_require_storage_schema
 	start_node_subscribe | tee -a $LOG_FILE
+	sub_cleanup_tmp_dir
 	[ -z "${SUB_SELECTED_PROFILE_ID}" ] && dbus remove ${SUB_PROFILE_TMP_SYNC_ID_KEY} >/dev/null 2>&1 || true
 	echo XU6J03M6 | tee -a $LOG_FILE
 	unset_lock
@@ -4239,7 +4421,9 @@ case $SH_ARG in
 	set_lock
 	true > $LOG_FILE
 	[ "${WEB_ACTION}" == "1" ] && http_response "$1"
+	sub_require_storage_schema
 	start_offline_update | tee -a $LOG_FILE
+	sub_cleanup_tmp_dir
 	echo XU6J03M6 | tee -a $LOG_FILE
 	unset_lock
 	;;

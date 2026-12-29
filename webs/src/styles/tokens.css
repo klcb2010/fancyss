@@ -1,0 +1,1108 @@
+#fss_app_v2, #fss_shunt_v2 { --fss-page-revision: "s06.1"; --fss-css-fingerprint: "__FSS_CSS_FINGERPRINT__"; }
+/* Scoped 4-theme design tokens for fancyss Vue 3 UI (ASUSWRT / ROG / TUF / TS·TX).
+ * Strictly aligned with Module_tailscale.asp, Module_iconhub.asp, and ASUS SDN.asp (sdn_ROG.css / sdn_TUF.css).
+ * 100% scoped under .fss-adv-shunt and .fss-modal-portal so zero CSS rules leak into legacy Module_shadowsocks.asp.
+ *
+ * Color Architecture:
+ *   1. Neutral dark surfaces per skin (ROG=graphite, TUF=carbon, ASUSWRT=Merlin slate, TS=obsidian glass)
+ *      — brand color is reserved for borders, HUD corners, active highlights, buttons, and links, NEVER muddy tinted walls.
+ *   2. Stable network semantics across all 4 skins (Proxy=Blue, Direct=Green/Mint, Block=Rose, Kernel/Warn=Amber).
+ *   3. Crisp high-contrast form controls (input / select / textarea / checkbox) aligned with Module_iconhub.asp.
+ */
+
+.fss-adv-shunt,
+.fss-modal-portal {
+  /* 1. Surfaces, Borders & Brand — Default: ASUSWRT (Merlin dark slate #4D595D backdrop) */
+  --fss-panel-bg: transparent;
+  --fss-panel-border: transparent;
+  --fss-bg: #263238;
+  --fss-modal-bg: #263238;
+  --fss-qr-dark-bg: #141e24;
+  --fss-modal-border: rgba(76, 181, 255, 0.42);
+  --fss-surface: rgba(0, 0, 0, 0.22);
+  --fss-surface-2: rgba(0, 0, 0, 0.28);
+  --fss-surface-hover: rgba(255, 255, 255, 0.08);
+  --fss-btn-bg: rgba(255, 255, 255, 0.07);
+  --fss-input-bg: rgba(15, 22, 26, 0.68);
+  --fss-input-border: rgba(255, 255, 255, 0.20);
+  --fss-input-text: #f8fafc;
+  --fss-border: rgba(255, 255, 255, 0.14);
+  --fss-border-strong: rgba(255, 255, 255, 0.24);
+  --fss-text: #f0f4f8;
+  --fss-text-2: #c5d3da;
+  --fss-text-3: #9cb0bc;
+
+  --fss-brand: #4cb5ff;
+  --fss-brand-rgb: 76, 181, 255;
+  --fss-brand-soft: rgba(37, 128, 232, 0.18);
+  --fss-brand-border: rgba(76, 181, 255, 0.45);
+  --fss-brand-text: #86d0ff;
+  --fss-kv-left-bg: rgba(0, 0, 0, 0.16);
+  --fss-kv-vline: rgba(255, 255, 255, 0.085);
+  --fss-kv-hline: rgba(255, 255, 255, 0.06);
+  --fss-primary-bg: #1b6f8a;
+  --fss-primary-border: #2992b3;
+  --fss-primary-bg-hover: #2383a1;
+  --fss-primary-fg: #ffffff;
+
+  --fss-promo-gold: #ffcc00;
+  --fss-promo-link: #00ffe4;
+  --fss-hero-halo-rgb: 76, 181, 255;
+  --fss-hero-bg-tint: rgba(24, 42, 54, 0.74);
+  --fss-hero-accent: #4cb5ff;
+
+  /* 2. Stable Network Action Semantics */
+  --fss-proxy: #4cb5ff;
+  --fss-proxy-soft: rgba(56, 189, 248, 0.15);
+  --fss-proxy-border: rgba(76, 181, 255, 0.42);
+  --fss-proxy-text: #86d0ff;
+
+  --fss-direct: #52dfae;
+  --fss-direct-soft: rgba(34, 197, 94, 0.16);
+  --fss-direct-border: rgba(52, 211, 153, 0.42);
+  --fss-direct-text: #77e7a9;
+
+  --fss-block: #ef4444;
+  --fss-block-soft: rgba(239, 68, 68, 0.16);
+  --fss-block-border: rgba(239, 68, 68, 0.44);
+  --fss-block-text: #ff9898;
+
+  --fss-warn: #f59e0b;
+  --fss-warn-soft: rgba(240, 173, 78, 0.15);
+  --fss-warn-border: rgba(245, 158, 11, 0.44);
+  --fss-warn-text: #ffd38a;
+
+  --fss-purple: #a78bfa;
+  --fss-purple-soft: rgba(167, 139, 250, 0.15);
+  --fss-purple-border: rgba(167, 139, 250, 0.42);
+
+  --fss-kernel-accent: #f59e0b;
+  --fss-kernel-soft: rgba(245, 158, 11, 0.12);
+  --fss-kernel-border: rgba(245, 158, 11, 0.36);
+
+  /* 3. Focus, Backdrop, Geometry, Scrollbar & Typography */
+  --fss-focus-ring: 0 0 0 2px var(--fss-brand-soft);
+  --fss-mask: rgba(5, 10, 14, 0.72);
+  --fss-radius: 8px;
+  --fss-radius-sm: 5px;
+  --fss-radius-pill: 999px;
+  --fss-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  --fss-modal-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  --fss-thumb: rgba(255, 255, 255, 0.24);
+  --fss-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%23c5d3da' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --fss-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, "Apple Color Emoji", "Noto Color Emoji", "Twemoji Country Flags", "Segoe UI Emoji", sans-serif;
+  --fss-mono: Menlo, Monaco, Consolas, "Courier New", "Apple Color Emoji", "Noto Color Emoji", "Twemoji Country Flags", "Segoe UI Emoji", monospace;
+
+  font-family: var(--fss-font);
+  color: var(--fss-text);
+  font-size: 13px;
+  line-height: 1.45;
+  color-scheme: dark;
+  box-sizing: border-box;
+}
+
+.fss-adv-shunt {
+  width: 100%;
+  max-width: 100%;
+  container-type: inline-size;
+  container-name: fss-root;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) *,
+:is(.fss-adv-shunt, .fss-modal-portal) *::before,
+:is(.fss-adv-shunt, .fss-modal-portal) *::after {
+  box-sizing: border-box;
+}
+
+/* ============================================================================
+ * ROG Skin — Aligned with sdn_ROG.css & Module_tailscale.asp
+ * Transparent card surfaces letting native ROG backdrop breathe; crisp borders,
+ * sharp HUD corners, and red primary/active accents. Modals/popovers stay solid dark.
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal)[data-fss-skin="ROG"] {
+  --fss-panel-bg: transparent;
+  --fss-panel-border: rgba(255, 255, 255, 0.14);
+  --fss-bg: #18181c;
+  --fss-modal-bg: #18181c;
+  --fss-qr-dark-bg: #0c0c10;
+  --fss-modal-border: transparent;
+  --fss-surface: transparent;
+  --fss-surface-2: rgba(0, 0, 0, 0.24);
+  --fss-surface-hover: rgba(255, 255, 255, 0.075);
+  --fss-btn-bg: rgba(255, 255, 255, 0.06);
+  --fss-input-bg: rgba(12, 12, 15, 0.72);
+  --fss-input-border: rgba(255, 255, 255, 0.20);
+  --fss-input-text: #ffffff;
+  --fss-border: rgba(255, 255, 255, 0.16);
+  --fss-border-strong: rgba(255, 255, 255, 0.26);
+  --fss-text: #f2f2f2;
+  --fss-text-2: #c1c1c9;
+  --fss-text-3: #a1a2ae;
+
+  --fss-brand: #ff3535;
+  --fss-brand-rgb: 255, 53, 53;
+  --fss-brand-soft: rgba(255, 53, 53, 0.12);
+  --fss-brand-border: rgba(255, 53, 53, 0.48);
+  --fss-brand-text: #ff959f;
+  --fss-kv-left-bg: rgba(0, 0, 0, 0.20);
+  --fss-kv-vline: rgba(255, 255, 255, 0.09);
+  --fss-kv-hline: rgba(255, 255, 255, 0.065);
+  --fss-primary-bg: #9e1b24;
+  --fss-primary-border: #cf2a36;
+  --fss-primary-bg-hover: #b9202b;
+  --fss-primary-fg: #ffffff;
+
+  --fss-proxy: #38bdf8;
+  --fss-proxy-soft: rgba(56, 189, 248, 0.14);
+  --fss-proxy-border: rgba(56, 189, 248, 0.42);
+  --fss-proxy-text: #7dd3fc;
+
+  --fss-direct: #00d68f;
+  --fss-direct-soft: rgba(0, 214, 143, 0.15);
+  --fss-direct-border: rgba(0, 214, 143, 0.40);
+  --fss-direct-text: #52dfae;
+  --fss-promo-gold: #ffcc00;
+  --fss-promo-link: #00ffe4;
+  --fss-hero-halo-rgb: 255, 53, 53;
+  --fss-hero-bg-tint: rgba(24, 12, 20, 0.52);
+  --fss-hero-accent: #ff3535;
+
+  --fss-radius: 0px;
+  --fss-radius-sm: 2px;
+  --fss-radius-pill: 2px;
+  --fss-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+  --fss-corner: rgba(255, 255, 255, 0.72);
+  --fss-corner-hero: #ff3535;
+  --fss-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%23c1c1c9' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* ============================================================================
+ * TUF Skin — Aligned with sdn_TUF.css & Module_tailscale.asp
+ * Transparent card surfaces over native TUF backdrop + #FF9E1B orange-gold HUD
+ * corners & #00D5FF tech highlight. Modals/popovers stay solid dark (#1c1c1d).
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal)[data-fss-skin="TUF"] {
+  --fss-panel-bg: transparent;
+  --fss-panel-border: rgba(255, 158, 27, 0.28);
+  --fss-bg: #1c1c1d;
+  --fss-modal-bg: #1c1c1d;
+  --fss-qr-dark-bg: #101012;
+  --fss-modal-border: #ff9e1b;
+  --fss-surface: transparent;
+  --fss-surface-2: rgba(0, 0, 0, 0.26);
+  --fss-surface-hover: rgba(255, 255, 255, 0.075);
+  --fss-btn-bg: rgba(255, 255, 255, 0.06);
+  --fss-input-bg: rgba(18, 18, 20, 0.74);
+  --fss-input-border: rgba(255, 255, 255, 0.20);
+  --fss-input-text: #ffffff;
+  --fss-border: rgba(255, 255, 255, 0.16);
+  --fss-border-strong: rgba(255, 255, 255, 0.26);
+  --fss-text: #ebebeb;
+  --fss-text-2: #c6c6cb;
+  --fss-text-3: #aaa9ad;
+
+  --fss-brand: #ff9e1b;
+  --fss-brand-rgb: 255, 158, 27;
+  --fss-brand-soft: rgba(255, 158, 27, 0.14);
+  --fss-brand-border: rgba(255, 158, 27, 0.50);
+  --fss-brand-text: #ffbf64;
+  --fss-kv-left-bg: rgba(0, 0, 0, 0.20);
+  --fss-kv-vline: rgba(255, 255, 255, 0.09);
+  --fss-kv-hline: rgba(255, 255, 255, 0.065);
+  --fss-primary-bg: #90600e;
+  --fss-primary-border: #ff9e1b;
+  --fss-primary-bg-hover: #a87616;
+  --fss-primary-fg: #ffffff;
+
+  --fss-proxy: #00d5ff;
+  --fss-proxy-soft: rgba(0, 213, 255, 0.14);
+  --fss-proxy-border: rgba(0, 213, 255, 0.42);
+  --fss-proxy-text: #77dcff;
+
+  --fss-direct: #34d399;
+  --fss-direct-soft: rgba(52, 211, 153, 0.15);
+  --fss-direct-border: rgba(110, 223, 194, 0.40);
+  --fss-direct-text: #6edfc2;
+  --fss-promo-gold: #ffbf47;
+  --fss-promo-link: #00e5ff;
+  --fss-hero-halo-rgb: 255, 158, 27;
+  --fss-hero-bg-tint: rgba(26, 20, 12, 0.50);
+  --fss-hero-accent: #ff9e1b;
+
+  --fss-radius: 0px;
+  --fss-radius-sm: 2px;
+  --fss-radius-pill: 2px;
+  --fss-shadow: 0 2px 12px rgba(0, 0, 0, 0.36);
+  --fss-corner: #ff9e1b;
+  --fss-corner-hero: #ff9e1b;
+  --fss-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%23c6c6cb' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* ============================================================================
+ * TS / TX 天选 Skin — Aligned with TX-AX6000 difference.css & Module_tailscale.asp
+ * Obsidian glass + #2ED9C3 mint-teal accents.
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal)[data-fss-skin="TS"],
+:is(.fss-adv-shunt, .fss-modal-portal)[data-fss-skin="TX"] {
+  --fss-panel-bg: rgba(11, 17, 20, 0.91);
+  --fss-panel-border: rgba(46, 217, 195, 0.24);
+  --fss-bg: #131a20;
+  --fss-modal-bg: #131a20;
+  --fss-qr-dark-bg: #091217;
+  --fss-modal-border: #2ed9c3;
+  --fss-surface: rgba(0, 0, 0, 0.32);
+  --fss-surface-2: rgba(0, 0, 0, 0.44);
+  --fss-surface-hover: rgba(46, 217, 195, 0.09);
+  --fss-btn-bg: rgba(255, 255, 255, 0.07);
+  --fss-input-bg: rgba(10, 14, 18, 0.82);
+  --fss-input-border: rgba(46, 217, 195, 0.30);
+  --fss-input-text: #f5fbfb;
+  --fss-border: rgba(46, 217, 195, 0.24);
+  --fss-border-strong: rgba(46, 217, 195, 0.38);
+  --fss-text: #eef6f7;
+  --fss-text-2: #b0c7ca;
+  --fss-text-3: #9aafaf;
+
+  --fss-brand: #2ed9c3;
+  --fss-brand-rgb: 46, 217, 195;
+  --fss-brand-soft: rgba(46, 217, 195, 0.14);
+  --fss-brand-border: rgba(46, 217, 195, 0.45);
+  --fss-brand-text: #62e4d5;
+  --fss-kv-left-bg: rgba(0, 0, 0, 0.22);
+  --fss-kv-vline: rgba(46, 217, 195, 0.14);
+  --fss-kv-hline: rgba(46, 217, 195, 0.08);
+  --fss-primary-bg: #158f80;
+  --fss-primary-border: #2ed9c3;
+  --fss-primary-bg-hover: #1ba897;
+  --fss-primary-fg: #ffffff;
+
+  --fss-direct: #2ed9c3;
+  --fss-direct-soft: rgba(46, 217, 195, 0.16);
+  --fss-direct-border: rgba(46, 217, 195, 0.44);
+  --fss-direct-text: #56e4b4;
+  --fss-promo-gold: #ffd452;
+  --fss-promo-link: #56f0db;
+  --fss-hero-halo-rgb: 46, 217, 195;
+  --fss-hero-bg-tint: rgba(10, 32, 36, 0.66);
+  --fss-hero-accent: #2ed9c3;
+
+  --fss-radius: 4px;
+  --fss-radius-sm: 3px;
+  --fss-radius-pill: 999px;
+  --fss-shadow: 0 2px 12px rgba(0, 0, 0, 0.30);
+  --fss-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%2362e4d5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* ============================================================================
+ * Native Theme Card Signatures (ROG & TUF HUD 4-corner reticles, TS top stripe)
+ * Purely visual background-image & border accents — ZERO layout / spacing shift.
+ * ============================================================================ */
+.fss-adv-shunt[data-fss-skin="ROG"] :is(.fss-shell-promo, .fss-topbar, .fss-device-card, .fss-ng-card, .fss-node-sec, .fss-acc-card, .fss-kv-card, .fss-page-card, .fss-prof-card, .fss-filter-bar, .fss-main-card, .fss-main-exit-card, .fss-empty, .fss-empty-nodes, .fss-empty-stage, .fss-acc-empty, .fss-tools-footer, .fss-tracer),
+.fss-adv-shunt[data-fss-skin="TUF"] :is(.fss-shell-promo, .fss-topbar, .fss-device-card, .fss-ng-card, .fss-node-sec, .fss-acc-card, .fss-kv-card, .fss-page-card, .fss-prof-card, .fss-filter-bar, .fss-main-card, .fss-main-exit-card, .fss-empty, .fss-empty-nodes, .fss-empty-stage, .fss-acc-empty, .fss-tools-footer, .fss-tracer) {
+  --fss-reticle: linear-gradient(var(--fss-corner), var(--fss-corner));
+  background-image:
+    var(--fss-reticle), var(--fss-reticle), var(--fss-reticle), var(--fss-reticle),
+    var(--fss-reticle), var(--fss-reticle), var(--fss-reticle), var(--fss-reticle);
+  background-position:
+    left top, left top, right top, right top,
+    left bottom, left bottom, right bottom, right bottom;
+  background-size: 1px 6px, 6px 1px;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  box-shadow: var(--fss-shadow);
+}
+
+.fss-adv-shunt[data-fss-skin="ROG"] .fss-topbar {
+  --fss-reticle: linear-gradient(var(--fss-corner-hero), var(--fss-corner-hero));
+  background-size: 1px 7px, 7px 1px;
+  border-color: rgba(255, 53, 53, 0.30);
+}
+
+.fss-adv-shunt[data-fss-skin="TUF"] .fss-topbar {
+  border-color: rgba(255, 158, 27, 0.38);
+}
+
+.fss-adv-shunt[data-fss-skin="TS"] .fss-topbar,
+.fss-adv-shunt[data-fss-skin="TX"] .fss-topbar {
+  border-color: rgba(46, 217, 195, 0.42);
+  box-shadow: inset 0 2px 0 0 #2ed9c3, var(--fss-shadow);
+}
+
+/* Dedicated D3-D Command Center Hero Card Elevation (distinct from ordinary cards) */
+.fss-adv-shunt .fss-shell-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--fss-radius);
+  border: 1px solid rgba(var(--fss-hero-halo-rgb), 0.48);
+  background:
+    radial-gradient(circle, rgba(var(--fss-hero-halo-rgb), 0.10) 1px, transparent 1px) 0 0 / 12px 12px,
+    radial-gradient(ellipse 72% 110% at 72% 10%, rgba(var(--fss-hero-halo-rgb), 0.14), transparent 66%),
+    var(--fss-hero-bg-tint);
+  box-shadow:
+    0 0 0 1px rgba(var(--fss-hero-halo-rgb), 0.12),
+    0 6px 20px rgba(0, 0, 0, 0.24);
+}
+.fss-adv-shunt .fss-shell-hero.is-off {
+  border-color: var(--fss-border-strong);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.16);
+}
+/* ROG & TUF only: vibrant 11px 4-corner HUD brackets */
+.fss-adv-shunt[data-fss-skin="ROG"] .fss-shell-hero::after,
+.fss-adv-shunt[data-fss-skin="TUF"] .fss-shell-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(to right, var(--fss-hero-accent) 11px, transparent 11px) 0 0 / 100% 2px no-repeat,
+    linear-gradient(to bottom, var(--fss-hero-accent) 11px, transparent 11px) 0 0 / 2px 100% no-repeat,
+    linear-gradient(to left, var(--fss-hero-accent) 11px, transparent 11px) 100% 0 / 100% 2px no-repeat,
+    linear-gradient(to bottom, var(--fss-hero-accent) 11px, transparent 11px) 100% 0 / 2px 100% no-repeat,
+    linear-gradient(to right, var(--fss-hero-accent) 11px, transparent 11px) 0 100% / 100% 2px no-repeat,
+    linear-gradient(to top, var(--fss-hero-accent) 11px, transparent 11px) 0 100% / 2px 100% no-repeat,
+    linear-gradient(to left, var(--fss-hero-accent) 11px, transparent 11px) 100% 100% / 100% 2px no-repeat,
+    linear-gradient(to top, var(--fss-hero-accent) 11px, transparent 11px) 100% 100% / 2px 100% no-repeat;
+}
+/* TS / TX: crisp top 2px mint-teal energy stripe (no corner brackets) */
+.fss-adv-shunt[data-fss-skin="TS"] .fss-shell-hero,
+.fss-adv-shunt[data-fss-skin="TX"] .fss-shell-hero {
+  box-shadow: inset 0 2px 0 0 var(--fss-hero-accent), 0 6px 22px rgba(0, 0, 0, 0.28);
+}
+/* ASUSWRT: clean rounded 10px card with subtle blue sheen (NO corner brackets) */
+.fss-adv-shunt[data-fss-skin="ASUSWRT"] .fss-shell-hero {
+  border-radius: 10px;
+  border-color: rgba(76, 181, 255, 0.52);
+  box-shadow: inset 0 1px 0 rgba(134, 208, 255, 0.28), 0 6px 20px rgba(0, 0, 0, 0.24);
+}
+
+/* ============================================================================
+ * Unified Modal Framing Across All 9 Vue Dialogs (Aligned with Module_tailscale.asp)
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-ne-modal, .fss-submodal, .fss-modal, .fss-confirm-modal, .fss-guide-modal, .fss-lib) {
+  background: var(--fss-modal-bg);
+  color: var(--fss-text);
+  border: 1px solid var(--fss-modal-border);
+  border-radius: var(--fss-radius);
+  box-shadow: var(--fss-modal-shadow);
+  outline: none;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal)[data-fss-skin="ROG"] :is(.fss-ne-modal, .fss-submodal, .fss-modal, .fss-confirm-modal, .fss-guide-modal, .fss-lib) {
+  border: 1px solid transparent;
+  border-image: linear-gradient(88.88deg, #0a5edb 20%, #db0a2c 86%) 1;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal)[data-fss-skin="TUF"] :is(.fss-ne-modal, .fss-submodal, .fss-modal, .fss-confirm-modal, .fss-guide-modal, .fss-lib) {
+  border: 1px solid #ff9e1b;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal)[data-fss-skin="TS"] :is(.fss-ne-modal, .fss-submodal, .fss-modal, .fss-confirm-modal, .fss-guide-modal, .fss-lib),
+:is(.fss-adv-shunt, .fss-modal-portal)[data-fss-skin="TX"] :is(.fss-ne-modal, .fss-submodal, .fss-modal, .fss-confirm-modal, .fss-guide-modal, .fss-lib) {
+  border: 1px solid #2ed9c3;
+}
+
+.fss-modal-portal[data-fss-skin="ROG"] .fss-qr-frame.is-white-qr,
+.fss-modal-portal[data-fss-skin="TUF"] .fss-qr-frame.is-white-qr {
+  --fss-qr-reticle: linear-gradient(var(--fss-corner-hero), var(--fss-corner-hero));
+  background-image:
+    var(--fss-qr-reticle), var(--fss-qr-reticle), var(--fss-qr-reticle), var(--fss-qr-reticle),
+    var(--fss-qr-reticle), var(--fss-qr-reticle), var(--fss-qr-reticle), var(--fss-qr-reticle);
+  background-position:
+    left top, left top, right top, right top,
+    left bottom, left bottom, right bottom, right bottom;
+  background-size: 2px 9px, 9px 2px;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+}
+
+.fss-modal-portal[data-fss-skin="TS"] .fss-qr-frame.is-white-qr,
+.fss-modal-portal[data-fss-skin="TX"] .fss-qr-frame.is-white-qr {
+  box-shadow: inset 0 0 0 1px rgba(46, 217, 195, 0.16), 0 6px 20px rgba(0, 0, 0, 0.42);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-ne-head, .fss-ne-foot, .fss-modal-head, .fss-modal-foot, .fss-subhead, .fss-subfoot, .fss-confirm-head, .fss-confirm-foot, .fss-clash-foot, .fss-guide-head, .fss-guide-foot) {
+  background: var(--fss-surface-2);
+  border-color: var(--fss-border);
+}
+
+/* Sticky bars & floating popovers stay opaque so underlying text never ghosts through */
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-acc-savebar, .fss-savebar, .fss-batch-bar, .fss-dropdown-menu, .fss-more-menu),
+.fss-modal-portal.fss-ingress-menu {
+  background: var(--fss-modal-bg);
+}
+
+/* ============================================================================
+ * Scoped Buttons (Aligned with Module_iconhub.asp & Module_tailscale.asp)
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--fss-radius-sm);
+  border: 1px solid var(--fss-border);
+  background: var(--fss-btn-bg);
+  color: var(--fss-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn:hover:not(:disabled) {
+  border-color: var(--fss-brand-border);
+  background: var(--fss-brand-soft);
+  color: var(--fss-brand-text);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-btn, .fss-icon-btn, .fss-select, .fss-input, .fss-textarea, button):focus-visible {
+  outline: none;
+  box-shadow: var(--fss-focus-ring);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--primary {
+  background: var(--fss-primary-bg);
+  border: 1px solid var(--fss-primary-border);
+  color: var(--fss-primary-fg);
+  font-weight: 600;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--primary:hover:not(:disabled) {
+  background: var(--fss-primary-bg-hover);
+  border-color: var(--fss-brand);
+  color: var(--fss-primary-fg);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fss-text-2);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--ghost:hover:not(:disabled) {
+  background: var(--fss-brand-soft);
+  border-color: var(--fss-border);
+  color: var(--fss-text);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--danger {
+  border-color: var(--fss-block-border);
+  color: var(--fss-block-text);
+  background: var(--fss-block-soft);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--danger:hover:not(:disabled) {
+  border-color: var(--fss-block);
+  background: rgba(239, 68, 68, 0.24);
+  color: #ffb7b7;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--promo {
+  border-color: color-mix(in srgb, var(--fss-promo-gold) 44%, transparent);
+  background: color-mix(in srgb, var(--fss-promo-gold) 12%, transparent);
+  color: var(--fss-promo-gold);
+  text-decoration: none;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--promo:hover:not(:disabled) {
+  border-color: var(--fss-promo-gold);
+  background: color-mix(in srgb, var(--fss-promo-gold) 22%, transparent);
+  color: var(--fss-promo-gold);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--sm {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-btn--xs {
+  height: 23px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+/* Themed In-Form Action Button — Scheme 3: Soft Tinted Brand Pill (matches 28px form control height) */
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-form-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--fss-radius-sm);
+  border: 1px solid rgba(var(--fss-brand-rgb), 0.34);
+  background: rgba(var(--fss-brand-rgb), 0.13);
+  color: var(--fss-brand-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-form-btn:hover:not(:disabled) {
+  background: rgba(var(--fss-brand-rgb), 0.25);
+  border-color: var(--fss-brand);
+  color: #ffffff;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-form-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-form-btn:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-form-btn.is-has-val {
+  background: var(--fss-direct-soft);
+  border-color: var(--fss-direct-border);
+  color: var(--fss-direct-text);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-form-btn.is-has-val:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fss-direct) 24%, transparent);
+  border-color: var(--fss-direct);
+  color: #ffffff;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-form-btn--danger {
+  background: var(--fss-block-soft);
+  border-color: var(--fss-block-border);
+  color: var(--fss-block-text);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-form-btn--danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: var(--fss-block);
+  color: #ffffff;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-form-btn--sm {
+  height: 23px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--fss-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fss-text-2);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-icon-btn:hover:not(:disabled) {
+  background: var(--fss-brand-soft);
+  color: var(--fss-text);
+  border-color: var(--fss-brand-border);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-icon-btn--danger:hover:not(:disabled) {
+  color: var(--fss-block-text);
+  border-color: var(--fss-block-border);
+  background: var(--fss-block-soft);
+}
+
+/* ============================================================================
+ * Form Controls — Aligned with Module_iconhub.asp (.ih_select / .ih_input)
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-select, .fss-input, .fss-textarea) {
+  background-color: var(--fss-input-bg);
+  color: var(--fss-input-text);
+  border: 1px solid var(--fss-input-border);
+  border-radius: var(--fss-radius-sm);
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-select, .fss-input) {
+  height: 28px;
+  padding: 0 8px;
+}
+
+/* Mask secret text inputs visually without type="password" to defeat 1Password / LastPass / Bitwarden overlay injection */
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-secret-masked {
+  -webkit-text-security: disc;
+  text-security: disc;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) select.fss-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 26px;
+  background-image: var(--fss-select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) select option,
+:is(.fss-adv-shunt, .fss-modal-portal) select optgroup {
+  background: var(--fss-modal-bg);
+  color: var(--fss-text);
+  font-family: var(--fss-font);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-textarea {
+  padding: 7px 9px;
+  width: 100%;
+  resize: vertical;
+  font-family: var(--fss-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-select, .fss-input, .fss-textarea):hover:not(:disabled):not(:focus) {
+  border-color: var(--fss-border-strong);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-select, .fss-input, .fss-textarea):focus {
+  border-color: var(--fss-brand);
+  box-shadow: 0 0 0 2px var(--fss-brand-soft);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-select, .fss-input, .fss-textarea):disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-input, .fss-textarea)::placeholder {
+  color: var(--fss-text-2);
+  opacity: 0.68;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-input, .fss-textarea, .fss-select).is-invalid {
+  border-color: var(--fss-block);
+  background-color: rgba(239, 68, 68, 0.08);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) input[type="checkbox"],
+:is(.fss-adv-shunt, .fss-modal-portal) input[type="radio"],
+:is(.fss-adv-shunt, .fss-modal-portal) input[type="range"] {
+  accent-color: var(--fss-brand);
+}
+
+/* Isolate legacy FormTitle <b> bold color override */
+:is(.fss-adv-shunt, .fss-modal-portal) :is(b, strong) {
+  color: inherit;
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-mono {
+  font-family: var(--fss-mono);
+}
+
+/* ============================================================================
+ * Badges & Pills (Respect theme --fss-radius-pill: 999px ASUSWRT/TS, 2px ROG/TUF)
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: var(--fss-radius-pill);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: nowrap;
+  border: 1px solid var(--fss-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--fss-text-2);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-badge--direct {
+  background: var(--fss-direct-soft);
+  border-color: var(--fss-direct-border);
+  color: var(--fss-direct-text);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-badge--block {
+  background: var(--fss-block-soft);
+  border-color: var(--fss-block-border);
+  color: var(--fss-block-text);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-badge--proxy {
+  background: var(--fss-proxy-soft);
+  border-color: var(--fss-proxy-border);
+  color: var(--fss-proxy-text);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-badge--brand {
+  background: var(--fss-brand-soft);
+  border-color: var(--fss-brand-border);
+  color: var(--fss-brand-text);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-badge--kernel, .fss-badge--warn) {
+  background: var(--fss-warn-soft);
+  border-color: var(--fss-warn-border);
+  color: var(--fss-warn-text);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-badge--purple {
+  background: var(--fss-purple-soft);
+  border-color: var(--fss-purple-border);
+  color: var(--fss-purple);
+}
+
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-badge--muted {
+  background: var(--fss-surface-2);
+  border-color: var(--fss-border);
+  color: var(--fss-text-3);
+}
+
+/* ============================================================================
+ * Shared Page Topbar & Status Pills (Unified across all Vue 3 tabs)
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--fss-radius);
+  border: 1px solid var(--fss-border);
+  background: var(--fss-surface);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-topbar-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-topbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-title-text {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--fss-text);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-topbar-meta {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--fss-text-3);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--fss-radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+  border: 1px solid var(--fss-border);
+  background: var(--fss-surface-2);
+  color: var(--fss-text-3);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-status-pill.is-direct {
+  border-color: var(--fss-direct-border);
+  background: var(--fss-direct-soft);
+  color: var(--fss-direct-text);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-status-pill.is-warn {
+  border-color: var(--fss-warn-border);
+  background: var(--fss-warn-soft);
+  color: var(--fss-warn-text);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-status-pill.is-block {
+  border-color: var(--fss-block-border);
+  background: var(--fss-block-soft);
+  color: var(--fss-block-text);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+/* ============================================================================
+ * Slim Custom Scrollbars (Aligned with Module_iconhub.asp)
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal) ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) ::-webkit-scrollbar-track,
+:is(.fss-adv-shunt, .fss-modal-portal) ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) ::-webkit-scrollbar-thumb {
+  background: var(--fss-thumb);
+  border-radius: 999px;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) ::-webkit-scrollbar-thumb:hover {
+  background: var(--fss-brand);
+}
+
+/* ============================================================================
+ * Drag / Reorder & Flow Helpers
+ * ============================================================================ */
+.fss-adv-shunt .fss-strip {
+  cursor: pointer;
+  border-radius: var(--fss-radius);
+}
+.fss-adv-shunt .fss-strip:hover {
+  background: var(--fss-surface-hover);
+}
+.fss-adv-shunt :is([data-fss-grip], [data-fss-touch-drag]) {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+.fss-adv-shunt [data-fss-touch-longpress] {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.fss-adv-shunt [data-fss-sort] { user-select: none; }
+.fss-adv-shunt .fss-sort-source {
+  opacity: .42;
+  outline: 1px dashed var(--fss-brand);
+}
+.fss-adv-shunt .fss-insert-before {
+  box-shadow: 0 -3px 0 var(--fss-brand);
+}
+.fss-adv-shunt .fss-insert-after {
+  box-shadow: 0 3px 0 var(--fss-brand);
+}
+.fss-modal-portal.fss-sort-float {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 20000;
+  pointer-events: none;
+  container: fss-root / inline-size;
+  background: var(--fss-modal-bg);
+  border-radius: var(--fss-radius);
+  box-shadow: 0 0 0 1px var(--fss-brand), 0 10px 24px rgba(0, 0, 0, .48);
+  opacity: .96;
+  will-change: transform;
+}
+.fss-modal-portal.fss-sort-float.is-touch-lifted {
+  box-shadow: 0 0 0 2px var(--fss-brand), 0 14px 32px rgba(0, 0, 0, .58);
+  opacity: .98;
+}
+.fss-modal-portal.fss-sort-float.is-touch-lifted > * {
+  transform: scale(1.03);
+  transition: transform 0.14s cubic-bezier(0.22, 0.85, 0.36, 1);
+}
+.fss-sort-float * { pointer-events: none !important; }
+.fss-adv-shunt .fss-device-card.is-paused svg path {
+  animation-play-state: paused;
+}
+
+/* ============================================================================
+ * Unified Vertical Key-Value Form System (TODO-1+ Global Form Baseline)
+ * Spec: Left-aligned labels, subtle dark left tint, hairline vertical divider,
+ * subtle horizontal row dividers, tinted brand section bands, capped widths.
+ * ============================================================================ */
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-card {
+  border-radius: var(--fss-radius);
+  border: 1px solid var(--fss-border);
+  background: var(--fss-surface);
+  overflow: clip;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.25px;
+  color: var(--fss-brand-text);
+  background: var(--fss-brand-soft);
+  border-top: 1px solid var(--fss-border);
+  border-bottom: 1px solid var(--fss-border);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-card > .fss-kv-band:first-child,
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-ne-body > .fss-kv-band:first-child,
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-cache-body > .fss-kv-band:first-child,
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-cus-body > .fss-kv-band:first-child,
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-subed-body > .fss-kv-band:first-child,
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-lat-body > .fss-kv-band:first-child {
+  border-top: 0;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-band-left,
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-band-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-row {
+  display: grid;
+  grid-template-columns: var(--fss-kv-label-w, 196px) minmax(0, 1fr);
+  align-items: center;
+  border-bottom: 1px solid var(--fss-kv-hline);
+  transition: background 0.12s ease;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-row:last-child {
+  border-bottom: 0;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-row:hover {
+  background: var(--fss-surface-hover);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-key {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--fss-text-2);
+  background: var(--fss-kv-left-bg);
+  border-right: 1px solid var(--fss-kv-vline);
+  line-height: 1.38;
+  min-width: 0;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-val {
+  padding: 7px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-block {
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-top: 1px solid var(--fss-border-strong);
+  background: rgba(0, 0, 0, 0.20);
+}
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-foot.is-dirty {
+  position: sticky;
+  bottom: 0;
+  z-index: 25;
+  background: var(--fss-modal-bg);
+  border-top-color: var(--fss-warn-border);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.28);
+}
+
+/* Adaptive control sizing: 164px baseline minimum, auto-grows to content up to right edge */
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-ctrl-auto {
+  width: auto;
+  min-width: 164px;
+  max-width: 100%;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) input.fss-input.fss-ctrl-auto {
+  field-sizing: content;
+  padding-right: 12px;
+}
+:is(.fss-adv-shunt, .fss-modal-portal) select.fss-select.fss-ctrl-auto {
+  field-sizing: content;
+  flex: 0 1 auto;
+  padding-right: 28px;
+}
+@supports not (field-sizing: content) {
+  :is(.fss-adv-shunt, .fss-modal-portal) input.fss-input.fss-ctrl-auto {
+    width: 240px;
+  }
+}
+
+/* Optional fixed semantic width helpers (for non-auto contexts) */
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-ctrl-xs { width: 164px; max-width: 100%; }
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-ctrl-sm { width: 170px; max-width: 100%; }
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-ctrl-md { width: 255px; max-width: 100%; }
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-ctrl-lg { width: 355px; max-width: 100%; }
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-ctrl-xl { width: 420px; max-width: 100%; }
+:is(.fss-adv-shunt, .fss-modal-portal) .fss-ctrl-full { width: 100%; }
+
+@container fss-root (max-width: 580px) {
+  .fss-kv-row { grid-template-columns: minmax(0, 1fr); }
+  .fss-kv-key {
+    border-right: 0;
+    background: transparent;
+    padding: 8px 12px 2px;
+    font-size: 11.5px;
+  }
+  .fss-kv-val { padding: 2px 12px 9px; }
+  :is(.fss-ctrl-auto, .fss-ctrl-xs, .fss-ctrl-sm, .fss-ctrl-md, .fss-ctrl-lg, .fss-ctrl-xl) { width: 100%; min-width: 0; }
+}
+@media (max-width: 580px) {
+  :is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-row { grid-template-columns: minmax(0, 1fr); }
+  :is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-key {
+    border-right: 0;
+    background: transparent;
+    padding: 8px 12px 2px;
+    font-size: 11.5px;
+  }
+  :is(.fss-adv-shunt, .fss-modal-portal) .fss-kv-val { padding: 2px 12px 9px; }
+  :is(.fss-adv-shunt, .fss-modal-portal) :is(.fss-ctrl-auto, .fss-ctrl-xs, .fss-ctrl-sm, .fss-ctrl-md, .fss-ctrl-lg, .fss-ctrl-xl) { width: 100%; min-width: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.fss-adv-shunt, .fss-modal-portal) *,
+  :is(.fss-adv-shunt, .fss-modal-portal) *::before,
+  :is(.fss-adv-shunt, .fss-modal-portal) *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

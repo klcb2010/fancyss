@@ -4,9 +4,9 @@
 
 . /koolshare/scripts/ss_admin_policy.sh
 if fss_admin_uint "$1"; then
-	case "$#:$2" in 2:start|2:restart|2:start_shunt_hot|2:start_by_ws|2:stop) ;; *) fss_admin_reject_rpc "$1"; exit 1 ;; esac
+	case "$#:$2" in 2:start|2:restart|2:start_by_ws|2:stop) ;; *) fss_admin_reject_rpc "$1"; exit 1 ;; esac
 else
-	case "$#:$1" in 1:start|1:start_shunt_hot|1:start_by_ws|1:stop|1:test) ;; *) exit 1 ;; esac
+	case "$#:$1" in 1:start|1:start_by_ws|1:stop|1:test) ;; *) exit 1 ;; esac
 fi
 
 source /koolshare/scripts/base.sh
@@ -29,7 +29,7 @@ interrupt_config_workers() {
 		esac
 	done
 }
-if [ "$action" = stop ]; then
+if [ "$action" = stop ] && [ ! -s /koolshare/configs/fancyss/shunt-ledger/ingress ]; then
 	if ! (exec 9>/var/lock/fancyss.lock; flock -n 9) || ! (exec 9>/var/lock/koolss.lock; flock -n 9); then
 		interrupt_config_workers
 		# A killed worker may have left its lock FD in a detached daemon.
@@ -48,56 +48,22 @@ fi
 pre_start(){
 	local postsave_ids
 	. /koolshare/scripts/ss_jq.sh
-	fss_prepare_jq || { echo_date "$FSS_JQ_HINT"; return 1; }
+	if ! fss_prepare_jq; then
+		apply_progress full "缺少 jq，准备自动关闭插件"
+		fss_jq_missing_close_in_five
+		return 1
+	fi
 	export FSS_JQ_PREPARED=1
 	postsave_ids=$(dbus get fss_node_postsave_ids)
 	if [ -n "$postsave_ids" ] && [ -x /koolshare/scripts/ss_node_postsave.sh ]; then
 		/bin/sh /koolshare/scripts/ss_node_postsave.sh rebuild "$postsave_ids" || return 1
 		dbus remove fss_node_postsave_ids
 	fi
-
-	local postsave_ids=""
-	postsave_ids="$(dbus get ${SCHEMA2_POSTSAVE_IDS_KEY})"
-	if [ -n "${postsave_ids}" ] && [ -x "/koolshare/scripts/ss_node_postsave.sh" ];then
-		sh /koolshare/scripts/ss_node_postsave.sh rebuild "${postsave_ids}" >/dev/null 2>&1 || true
-		dbus remove ${SCHEMA2_POSTSAVE_IDS_KEY}
-	fi
 }
 
 start_fancyss(){
 	apply_progress full
 	/bin/sh /koolshare/ss/ssconfig.sh restart
-}
-
-start_fancyss_shunt_hot(){
-	local hot_rc=0
-	apply_progress shunt "等待应用 Xray 热重载"
-	echo_date "[hot-reload] 尝试通过 Xray API 热更新出站/分流配置..."
-	(
-		exec 9>/var/lock/koolss.lock
-		flock -x 9 || exit 1
-		. /koolshare/scripts/ss_partial_apply.sh
-		apply_progress shunt "核对已保存的配置"
-		signature=$(apply_settings_signature)
-		/bin/sh /koolshare/scripts/ss_shunt_hot_reload.sh apply 9>&-
-		rc=$?
-		[ "$rc" = 0 ] || exit "$rc"
-		apply_progress shunt "记录已生效的配置"
-		acknowledge_shunt_settings "$signature" || {
-			rm -f "$FSS_APPLY_STATE"
-			echo_date "Xray 热重载已完成，下次保存将重新核对完整配置。"
-		}
-	) || hot_rc=$?
-	if [ "$hot_rc" = 0 ]; then
-		return 0
-	fi
-	if [ "$hot_rc" = 2 ]; then
-		echo_date "[hot-reload] 当前运行状态不满足热重载条件，自动回退为完整重启..."
-		start_fancyss
-		return $?
-	fi
-	echo_date "[hot-reload] 热更新未成功，请检查运行日志。"
-	return 1
 }
 
 # Keep per-request results in RAM so another tab's save cannot satisfy this one.
@@ -114,9 +80,50 @@ if fss_admin_uint "$1"; then
 	(umask 077; : >"$request_log") || exit 1
 	export FSS_APPLY_RESULT="$result_dir/$1"
 	FSS_APPLY_OLD_PID=$(apply_xray_pid)
-	FSS_APPLY_OLD_TAG=$(apply_default_tag)
+	. /koolshare/scripts/ss_jq.sh
+	if fss_prepare_jq 2>/dev/null; then
+		FSS_APPLY_OLD_TAG=$(apply_default_tag)
+	else
+		FSS_APPLY_OLD_TAG=""
+	fi
 	export FSS_APPLY_OLD_PID FSS_APPLY_OLD_TAG
-	apply_progress checking
+	init_log_banner=0
+	if [ "$action" = restart ]; then
+		apply_progress full "正在准备重启【科学上网】"
+		init_log_banner=restart
+	elif [ "$action" = stop ]; then
+		if ! { [ "${FSS_CHECK_STOPPED:-0}" = 1 ] && [ "$(dbus get ss_basic_enable)" = 0 ] &&
+			[ "$(dbus get ss_basic_status)" = 0 ] && [ "$(dbus get ss_basic_wait)" != 1 ] &&
+			[ -z "$FSS_APPLY_OLD_PID" ]; }; then
+			apply_progress stop "正在准备关闭【科学上网】"
+			init_log_banner=stop
+		else
+			apply_progress checking
+		fi
+	elif [ "$action" = start ] && [ -z "$FSS_APPLY_OLD_PID" ] && [ ! -s /tmp/fancyss-host/active ]; then
+		apply_progress full "正在准备启动【科学上网】"
+		init_log_banner=start
+	else
+		apply_progress checking
+	fi
+	if [ "$init_log_banner" != 0 ]; then
+		{
+			echo_date "======================= 梅林固件 - 【科学上网】 ========================"
+			echo_date ""
+			case "$init_log_banner" in
+			restart)
+				echo_date "------------------------- 重启【科学上网】 -----------------------------"
+				echo_date "🚀 正在准备重启【科学上网】，检查运行依赖与节点配置..." ;;
+			stop)
+				echo_date "------------------------- 关闭【科学上网】 -----------------------------"
+				echo_date "🛑 正在准备关闭【科学上网】服务..." ;;
+			start)
+				echo_date "------------------------- 启动【科学上网】 -----------------------------"
+				echo_date "🚀 正在准备启动【科学上网】，检查运行依赖与节点配置..." ;;
+			esac
+		} >>"$request_log"
+		export FSS_BANNER_EMITTED=1
+	fi
 fi
 log=/tmp/upload/ss_log.txt
 : >"$log" || exit 1
@@ -127,12 +134,13 @@ run_config_action() (
 	exec 8>&-
 	case "$action" in
 	start)
+		export FSS_GLOBAL_APPLY=1
 		pre_start || exit 1
 		if fss_admin_uint "$1"; then /bin/sh /koolshare/ss/ssconfig.sh apply; else start_fancyss; fi ;;
-	start_shunt_hot) pre_start && start_fancyss_shunt_hot ;;
 	restart)
 		export FSS_FORCE_RESTART=1
-		[ "$(dbus get ss_basic_enable)" = 1 ] && pre_start && start_fancyss ;;
+		pre_start || exit 1
+		[ "$(dbus get ss_basic_enable)" = 1 ] && start_fancyss ;;
 	start_by_ws) pre_start && start_fancyss ;;
 	stop)
 		if [ "${FSS_CHECK_STOPPED:-0}" = 1 ] && [ "$(dbus get ss_basic_enable)" = 0 ] &&
@@ -170,6 +178,7 @@ if fss_admin_uint "$1"; then
 	read -r phase scope rest <"$FSS_APPLY_RESULT" || scope=checking
 	note=""
 	case "$scope" in
+	preview) note="应用范围需要重新确认，请重新预览高级分流配置。" ;;
 	checking)
 		if [ "$rc" = 0 ]; then
 			note="配置操作未执行，请检查服务入口日志。"
@@ -179,10 +188,14 @@ if fss_admin_uint "$1"; then
 	esac
 	phase=ok; [ "$rc" = 0 ] || phase=error
 	pid=$(apply_xray_pid)
-	tag=$(apply_default_tag)
+	if [ "$rc" = 0 ] && fss_prepare_jq 2>/dev/null; then
+		tag=$(apply_default_tag)
+	else
+		tag=""
+	fi
 	if [ "$scope" = shunt ] && [ "$rc" = 0 ] && [ -n "$tag" ] && [ "$tag" != "$FSS_APPLY_OLD_TAG" ]; then
 		if [ "$(dbus get ss_basic_mode)" = 7 ]; then
-			note="兜底出站已切换：${FSS_APPLY_OLD_TAG:-未知} → $tag。"
+			note="主节点已热切换：${FSS_APPLY_OLD_TAG:-未知} → $tag。"
 		else
 			note="Xray 节点已热切换：${FSS_APPLY_OLD_TAG:-未知} → $tag。"
 		fi

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+set -eo pipefail
+CURR_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$CURR_PATH"
 
 # The source tree can also be built outside a Git checkout.
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
@@ -12,7 +15,6 @@ VERSION=$(cat ./fancyss/ss/version|sed -n 1p)
 TITLE="科学上网"
 DESCRIPTION="科学上网"
 HOME_URL=Module_shadowsocks.asp
-CURR_PATH="$( cd "$( dirname "$BASH_SOURCE[0]" )" && pwd )"
 
 cp_rules_ng2(){
 	local src=${CURR_PATH}/rules_ng2
@@ -90,84 +92,23 @@ sync_binary(){
 	cp -rf ${CURR_PATH}/binaries/tuic-client/${TUIC_VERSION}/tuic-client_armv7 ${CURR_PATH}/fancyss/bin-qca/tuic-client
 	cp -rf ${CURR_PATH}/binaries/tuic-client/${TUIC_VERSION}/tuic-client_armv7 ${CURR_PATH}/fancyss/bin-arm/tuic-client
 
-	local upx=".upx"
-	
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@aarch64-linux-musl@generic+v8a@fast+lto$upx ${CURR_PATH}/fancyss/bin-mtk/chinadns-ng
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@aarch64-linux-musl@generic+v8a@fast+lto$upx ${CURR_PATH}/fancyss/bin-hnd_v8/chinadns-ng
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@aarch64-linux-musl@generic+v8a@fast+lto$upx ${CURR_PATH}/fancyss/bin-ipq64/chinadns-ng
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@arm-linux-musleabi@generic+v7a@fast+lto$upx ${CURR_PATH}/fancyss/bin-ipq32/chinadns-ng
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@arm-linux-musleabi@generic+v7a@fast+lto$upx ${CURR_PATH}/fancyss/bin-hnd/chinadns-ng
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@arm-linux-musleabi@generic+v7a@fast+lto$upx ${CURR_PATH}/fancyss/bin-qca/chinadns-ng
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@arm-linux-musleabi@generic+v5te+soft_float@fast+lto$upx ${CURR_PATH}/fancyss/bin-arm/chinadns-ng
-
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@aarch64-linux-musl ${CURR_PATH}/fancyss/bin-mtk/dns_cache_mgr
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@aarch64-linux-musl ${CURR_PATH}/fancyss/bin-hnd_v8/dns_cache_mgr
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@aarch64-linux-musl ${CURR_PATH}/fancyss/bin-ipq64/dns_cache_mgr
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@arm-linux-musleabi@v7a ${CURR_PATH}/fancyss/bin-ipq32/dns_cache_mgr
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@arm-linux-musleabi@v7a ${CURR_PATH}/fancyss/bin-hnd/dns_cache_mgr
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@arm-linux-musleabi@v7a ${CURR_PATH}/fancyss/bin-qca/dns_cache_mgr
-	cp -rf ${CURR_PATH}/binaries/chinadns-ng/dns_cache_mgr@arm-linux-musleabi@v5te ${CURR_PATH}/fancyss/bin-arm/dns_cache_mgr
-
-	# Sync all Zig tools from shared scripts/release_manifest.json across all platforms
-	python3 - "${CURR_PATH}" <<'PY' || return 1
-import json, shutil, sys
-from pathlib import Path
-repo = Path(sys.argv[1])
-manifest = json.loads((repo / "scripts/release_manifest.json").read_text(encoding="utf-8"))
-for tool in manifest["zig_tools"]:
-    ver = "v" + (repo / "tool" / tool["module"] / "VERSION").read_text(encoding="utf-8").strip()
-    for plat, abi in manifest["abis"].items():
-        src = repo / "binaries" / tool["dist"] / f'{tool["exe"]}-{ver}-linux-{abi}'
-        dst = repo / "fancyss" / f"bin-{plat}" / tool["exe"]
-        shutil.copy2(src, dst)
-PY
+	python3 -B "$CURR_PATH/scripts/release_tools.py" --sync
 }
 
 verify_zig_tool_binaries(){
-	python3 - "${CURR_PATH}" <<'PY'
-import filecmp, json, os, platform, subprocess, sys
-from pathlib import Path
-repo = Path(sys.argv[1])
-manifest = json.loads((repo / "scripts/release_manifest.json").read_text(encoding="utf-8"))
-host_arch = platform.machine()
-missing = 0
-for tool in manifest["zig_tools"]:
-    ver_num = (repo / "tool" / tool["module"] / "VERSION").read_text(encoding="utf-8").strip()
-    ver = "v" + ver_num
-    for plat, abi in manifest["abis"].items():
-        src = repo / "binaries" / tool["dist"] / f'{tool["exe"]}-{ver}-linux-{abi}'
-        dst = repo / "fancyss" / f"bin-{plat}" / tool["exe"]
-        if not dst.is_file() or not os.access(dst, os.X_OK):
-            print(f"!!! missing Zig tool binary: {dst.relative_to(repo)}", file=sys.stderr)
-            missing = 1
-            continue
-        if not src.is_file() or not filecmp.cmp(src, dst, shallow=False):
-            print(f"!!! stale Zig tool binary: {dst.relative_to(repo)} != {src.relative_to(repo)}", file=sys.stderr)
-            missing = 1
-    if host_arch == "x86_64":
-        host_bin = repo / "binaries" / tool["dist"] / f'{tool["exe"]}-{ver}-linux-x86_64'
-        if host_bin.is_file() and os.access(host_bin, os.X_OK):
-            out = subprocess.check_output([str(host_bin), tool["version_arg"]], stderr=subprocess.STDOUT, text=True).splitlines()[0].strip()
-            if out != ver_num:
-                print(f"!!! Zig tool version string mismatch: {host_bin.relative_to(repo)} printed {out!r} != {ver_num!r}", file=sys.stderr)
-                missing = 1
-    dist_dir = repo / "binaries" / tool["dist"]
-    stale_sums = sorted(p.name for p in dist_dir.glob("SHA256SUMS-v*") if p.name != f"SHA256SUMS-{ver}")
-    if stale_sums:
-        print(f"!!! stale historical checksums in {dist_dir.relative_to(repo)}: {stale_sums}", file=sys.stderr)
-        missing = 1
-sys.exit(missing)
-PY
+	python3 -B "$CURR_PATH/scripts/release_tools.py"
 }
 
 gen_folder(){
 	local platform=$1
 	local pkgtype=$2
-	local release_type=$3
-	local pkg_exta="_debug"
 	cd ${CURR_PATH}
 	rm -rf shadowsocks
 	cp -rf fancyss shadowsocks
+	if [ -d "${CURR_PATH}/webs/dist" ];then
+		mkdir -p ./shadowsocks/res/app
+		cp -f "$CURR_PATH"/webs/dist/shunt-v2.{js,css} ./shadowsocks/res/app/
+	fi
 	# ssLinks dedicated API is not ready yet; keep the UI/helper code in source,
 	# but do not ship the login backend in release packages for now.
 	rm -rf ./shadowsocks/scripts/sslinks_login.sh
@@ -260,113 +201,29 @@ gen_folder(){
 		echo ipq64 > ./shadowsocks/.valid
 	fi
 	
-	# remove some binary because it's not default provide by install packages
-	# find ./shadowsocks/bin -name "tuic-client" | xargs rm -rf
-	# find ./shadowsocks/bin -name "naive" | xargs rm -rf
-
-	# use debug version of chinadns-ng for aarch64 platform
-	# if [ "${platform}" == "hnd_v8" -o "${platform}" == "mtk" -o "${platform}" == "ipq64" ];then
-	# 	if [ "${pkgtype}" == "full" -a "${release_type}" == "debug" ];then
-	# 		cp -rf ${CURR_PATH}/binaries/chinadns-ng/chinadns-ng+wolfssl@aarch64-linux-musl@generic+v8a@debug ./shadowsocks/bin/chinadns-ng
-	# 	fi
-	# fi
-	
-	# wirte type string
-	if [ "${release_type}" != "debug" ];then
-		pkg_exta=""
-	fi
-	set_pkg_web_meta ./shadowsocks/webs/Module_shadowsocks.asp "fancyss" "${platform}" "${pkgtype}" "${pkg_exta}"
+	# write package metadata into ASP entry
+	set_pkg_web_meta ./shadowsocks/webs/Module_shadowsocks.asp "fancyss" "${platform}" "${pkgtype}" ""
 	
 	if [ "${pkgtype}" == "full" ];then
 		# remove marked comment
 		sed -i 's/#@//g' ./shadowsocks/scripts/ss_proc_status.sh
 		sed -i 's/#@//g' ./shadowsocks/scripts/ss_conf.sh
 	elif [ "${pkgtype}" == "lite" ];then
-		# remove binaries
+		# remove full-only binaries
 		rm -rf ./shadowsocks/bin/naive
 		rm -rf ./shadowsocks/bin/tuic-client
 		rm -rf ./shadowsocks/bin/haveged
-
-		# remove scripts
-		rm -rf ./shadowsocks/scripts/ss_v2ray.sh
-		# remove rules
-		rm -rf ./shadowsocks/ss/rules/chn.acl
-		rm -rf ./shadowsocks/ss/rules/gfwlist.acl
-		# remove line
-		sed -i '/fancyss-full/d' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i '/fancyss-full/d' ./shadowsocks/res/ss-menu.js
-		sed -i '/fancyss-dns/d' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i '/naiveproxy/d' ./shadowsocks/res/ss-menu.js
-		sed -i '/naiveproxy/d' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/，比如NaïveProxy节点//g' ./shadowsocks/res/ss-menu.js
-		sed -i '/NaïveProxy由于自身特性/d' ./shadowsocks/res/ss-menu.js
-		sed -i '/tuic/d' ./shadowsocks/res/ss-menu.js
-		# remove lines bewteen matchs
-		sed -i '/fancyss_full_1/,/fancyss_full_2/d' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i '/fancyss_naive_1/,/fancyss_naive_2/d' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i '/fancyss_tuic_1/,/fancyss_tuic_2/d' ./shadowsocks/webs/Module_shadowsocks.asp
-		# remove strings from page
-		sed -i 's/,[[:space:]]*"naive_prot"[[:space:]]*:[[:space:]]*"[^"]*"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_server"[[:space:]]*:[[:space:]]*"[^"]*"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_port"[[:space:]]*:[[:space:]]*"[^"]*"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_user"[[:space:]]*:[[:space:]]*"[^"]*"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_pass"[[:space:]]*:[[:space:]]*"[^"]*"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_json"[[:space:]]*:[[:space:]]*"[^"]*"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"tuic_json"[[:space:]]*:[[:space:]]*"[^"]*"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_prot"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_server"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_port"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_user"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_pass"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"naive_json"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/,[[:space:]]*"tuic_json"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/\,\s\"ss_basic_vcore\"//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		# modify words
-		# trojan 用xray运行，所以trojan多核心功能删除
-		sed -i 's/ss\/ssr\/trojan/ss\/ssr/g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/的科学上网工具。/九种协议的科学上网工具。/g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/九种协议/七种协议/g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/科学上网工具/科学上网、游戏加速工具/g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/11\.111/14.2857/g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/\s\&\&\s\!\snaive_on//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/九种客户端/七种客户端/g' ./shadowsocks/res/ss-menu.js
-		sed -i 's/shadowsocks_2/shadowsocks_lite_2/g' ./shadowsocks/res/ss-menu.js
-		sed -i 's/config\.json\.js/config_lite\.json\.js/g' ./shadowsocks/res/ss-menu.js
 	fi
 
-	# Auto-stamp cache-busting query version for static data scripts
+	# Auto-stamp cache-busting query version for static data scripts & compiled Vue3 bundles
 	sed -i "s|shunt_manifest\.json\.js\(?v=[^\"']*\)\?|shunt_manifest.json.js?v=${VERSION}|g" ./shadowsocks/webs/Module_shadowsocks.asp
 	sed -i "s|dns_servers\.json\.js\(?v=[^\"']*\)\?|dns_servers.json.js?v=${VERSION}|g" ./shadowsocks/webs/Module_shadowsocks.asp
+	sed -Ei "s@(ss-(admin|shunt-page)\.js)(\?v=[^\"']*)?@\1?v=${VERSION}@g" ./shadowsocks/webs/Module_shadowsocks.asp
+	# ASUS httpd returns 404 for CSS query strings. The loader checks the in-sheet revision.
+	sed -Ei "s@(shunt-v2\.js)(\?v=[^\"']*)?@\1?v=${VERSION}@g" ./shadowsocks/webs/Module_shadowsocks.asp ./shadowsocks/res/ss-shunt-page.js
 
-	if [ "${release_type}" == "release" ];then
-		# 移除注释
-		# remove match words: //fancyss-full //fancyss-full_1 //fancyss-full_2
-		sed -i 's/[ \t]*\/\/fancyss-full//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/[ \t]*\/\/fancyss-full//g' ./shadowsocks/res/ss-menu.js
-
-		# remove match words: <!--fancyss-full-->
-		sed -i 's/[ \t]*<!--fancyss-full-->//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i 's/[ \t]*<!--fancyss-full-->//g' ./shadowsocks/res/ss-menu.js
-
-		# remove line contain: <!--fancyss_full_1--> <!--fancyss_full_1-->
-		sed -i 's/[ \t]*<!--fancyss_full_[1-2]-->//g' ./shadowsocks/webs/Module_shadowsocks.asp
-		
-		# remove line start of: //
-		sed -i '/^[ \t]*\/\//d' ./shadowsocks/webs/Module_shadowsocks.asp
-		sed -i '/^[ \t]*\/\//d' ./shadowsocks/res/ss-menu.js
-
-		# remove line <!-- ?? -->
-		sed -i 's/<!--.*-->//g' ./shadowsocks/webs/Module_shadowsocks.asp
-
-		# remove empty line
-		sed -i '/^[[:space:]]*$/d' ./shadowsocks/webs/Module_shadowsocks.asp
-
-		# icon
-		rm -rf ./shadowsocks/res/icon-shadowsocks_debug.png
-	else
-		mv -f ./shadowsocks/res/icon-shadowsocks_debug.png ./shadowsocks/res/icon-shadowsocks.png
-	fi
-
+	# Both full and incremental installs need executable shell entry points.
+	chmod 755 shadowsocks/{install,uninstall}.sh shadowsocks/scripts/*.sh shadowsocks/ss/*.sh shadowsocks/ss/websocket
 	# Generate precomputed per-file size/md5 manifest for fast incremental & atomic install.sh
 	python3 "${CURR_PATH}/scripts/generate_size_manifest.py" "${CURR_PATH}/shadowsocks" "${CURR_PATH}/shadowsocks/.size_manifest" || exit 1
 }
@@ -387,42 +244,62 @@ write_archive() (
 )
 
 build_pkg() {
-	local platform=$1 pkgtype=$2 release_type=$3 suffix="" archive sha256value
-	if [ "$release_type" = debug ]; then suffix=_debug; fi
-	archive="${CURR_PATH}/packages/fancyss_${platform}_${pkgtype}${suffix}.tar.gz"
+	local platform=$1 pkgtype=$2 archive sha256value sizebytes
+	archive="${CURR_PATH}/packages/fancyss_${platform}_${pkgtype}.tar.gz"
 	echo "打包：${archive##*/}"
 	write_archive "$archive" || return 1
-	if [ "$release_type" = release ]; then
-		md5value=$(md5sum <"$archive") || return 1
-		md5value=${md5value%% *}
-		sha256value=$(sha256sum <"$archive") || return 1
-		cat >>"${CURR_PATH}/packages/version_tmp.json.js" <<-EOF
-			,"md5_${platform}_${pkgtype}":"${md5value}"
-			,"sha256_${platform}_${pkgtype}":"${sha256value%% *}"
-		EOF
-	fi
+	md5value=$(md5sum <"$archive") || return 1
+	md5value=${md5value%% *}
+	sha256value=$(sha256sum <"$archive") || return 1
+	sha256value=${sha256value%% *}
+	sizebytes=$(wc -c <"$archive" | tr -d ' ')
+	cat >>"${CURR_PATH}/packages/version_tmp.json.js" <<-EOF
+		,"md5_${platform}_${pkgtype}":"${md5value}"
+		,"sha256_${platform}_${pkgtype}":"${sha256value}"
+	EOF
+	printf '%s\t%s\t%s\t%s\t%s\n' "${platform}_${pkgtype}" "fancyss_${platform}_${pkgtype}.tar.gz" "${sha256value}" "${md5value}" "${sizebytes}" >>"${CURR_PATH}/packages/.release_manifest_rows.tsv"
 }
 
 do_backup(){
-	if [ "${CURR_PATH}/../fancyss_history_package" ];then
+	if [ -d "${CURR_PATH}/../fancyss_history_package" ];then
 		local platform=$1
 		local pkgtype=$2
-		local release_type=$3
-		if [ ${release_type} == "release" ];then
-			cd ${CURR_PATH}
-			HISTORY_DIR="${CURR_PATH}/../fancyss_history_package/fancyss_${platform}"
-			mkdir -p ${HISTORY_DIR}
-			# backup latested package after pack
-			local backup_version=${VERSION}
-			local backup_tar_md5=${md5value}
-			
-			echo "备份：fancyss_${platform}_${pkgtype}_${backup_version}.tar.gz"
-			cp ${CURR_PATH}/packages/fancyss_${platform}_${pkgtype}.tar.gz ${HISTORY_DIR}/fancyss_${platform}_${pkgtype}_${backup_version}.tar.gz
-			if [ -f "${HISTORY_DIR}/md5sum.txt" ];then
-				sed -i "/fancyss_${platform}_${pkgtype}_${backup_version}/d" "${HISTORY_DIR}/md5sum.txt"
-			fi
-			echo ${backup_tar_md5} fancyss_${platform}_${pkgtype}_${backup_version}.tar.gz >> ${HISTORY_DIR}/md5sum.txt
+		cd ${CURR_PATH}
+		HISTORY_DIR="${CURR_PATH}/../fancyss_history_package/fancyss_${platform}"
+		mkdir -p ${HISTORY_DIR}
+		# backup latested package after pack
+		local backup_version=${VERSION}
+		local backup_tar_md5=${md5value}
+		
+		echo "备份：fancyss_${platform}_${pkgtype}_${backup_version}.tar.gz"
+		cp ${CURR_PATH}/packages/fancyss_${platform}_${pkgtype}.tar.gz ${HISTORY_DIR}/fancyss_${platform}_${pkgtype}_${backup_version}.tar.gz
+		if [ -f "${HISTORY_DIR}/md5sum.txt" ];then
+			sed -i "/fancyss_${platform}_${pkgtype}_${backup_version}/d" "${HISTORY_DIR}/md5sum.txt"
 		fi
+		echo ${backup_tar_md5} fancyss_${platform}_${pkgtype}_${backup_version}.tar.gz >> ${HISTORY_DIR}/md5sum.txt
+	fi
+}
+
+build_webs_assets(){
+	if [ ! -s "$CURR_PATH/webs/package-lock.json" ] || [ ! -s "$CURR_PATH/webs/package.json" ];then
+		echo "Missing locked frontend project" >&2
+		return 1
+	fi
+	if ! command -v npm >/dev/null 2>&1;then
+		echo "ERROR: npm not found; cannot build webs/ frontend assets!" >&2
+		return 1
+	fi
+	echo ">>> build webs/ Vue3 frontend assets"
+	(
+		cd "${CURR_PATH}/webs" || exit 1
+		if [ ! -d node_modules ] || [ "${FSS_CLEAN_BUILD:-0}" = 1 ];then
+			npm ci --no-audit --no-fund || exit 1
+		fi
+		npm run build || exit 1
+	) || return 1
+	if [ ! -s "${CURR_PATH}/webs/dist/shunt-v2.js" ] || [ ! -s "${CURR_PATH}/webs/dist/shunt-v2.css" ];then
+		echo "ERROR: webs/dist/shunt-v2.{js,css} missing after build!" >&2
+		return 1
 	fi
 }
 
@@ -431,7 +308,10 @@ papare(){
 	cp_rules_ng2
 	sync_binary
 	verify_zig_tool_binaries || exit 1
-	rm -f ${CURR_PATH}/packages/*
+	build_webs_assets || exit 1
+	mkdir -p "$CURR_PATH/packages"
+	rm -f "$CURR_PATH"/packages/{fancyss_*.tar.gz,version*.json.js,release-manifest.json,.release_manifest_rows.tsv}
+	: >"${CURR_PATH}/packages/.release_manifest_rows.tsv"
 	cat >${CURR_PATH}/packages/version_tmp.json.js <<-EOF
 	{
 	"name":"fancyss"
@@ -439,50 +319,99 @@ papare(){
 	EOF
 }
 
+write_release_manifest(){
+	python3 - "${CURR_PATH}" "${VERSION}" "${FSS_PRERELEASE:-0}" <<'PY'
+import datetime, json, re, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+version = sys.argv[2].strip()
+prerelease = sys.argv[3].strip() == "1"
+rows_path = root / "packages" / ".release_manifest_rows.tsv"
+changelog_path = root / "Changelog.txt"
+out_path = root / "packages" / "release-manifest.json"
+
+packages = {}
+if rows_path.exists():
+    for line in rows_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        key, fname, sha256, md5, sz = line.split("\t")
+        packages[key] = {
+            "file": fname,
+            "sha256": sha256,
+            "md5": md5,
+            "size": int(sz),
+        }
+
+notes = []
+if changelog_path.exists():
+    in_section = False
+    for raw in changelog_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.rstrip()
+        if re.match(rf"^{re.escape(version)}(?:[（(]|\s|$)", line):
+            in_section = True
+            continue
+        if in_section and re.match(r"^[0-9]+\.[0-9]+\.[0-9]+", line):
+            break
+        if in_section:
+            m = re.match(r"^\s*-\s*(?:add|fix|update|perf|refactor)\s+(.+)$", line)
+            if m:
+                txt = m.group(1).strip()
+                txt = re.sub(r"\s+", " ", txt)
+                if len(txt) > 120:
+                    txt = txt[:118].rstrip("，、；： ") + "…"
+                notes.append(txt)
+                if len(notes) >= 5:
+                    break
+
+manifest = {
+    "schema": 1,
+    "name": "fancyss",
+    "version": version,
+    "tag": version,
+    "prerelease": prerelease,
+    "published_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "notes": notes,
+    "packages": packages,
+}
+out_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY
+	rm -f "${CURR_PATH}/packages/.release_manifest_rows.tsv"
+}
+
 finish(){
 	echo "}" >>${CURR_PATH}/packages/version_tmp.json.js
 	cat ${CURR_PATH}/packages/version_tmp.json.js | jq '.' >${CURR_PATH}/packages/version.json.js
 	rm -rf ${CURR_PATH}/packages/version_tmp.json.js
-	echo "完成！生成的离线安装包在：${CURR_PATH}/packages"
+	write_release_manifest
+	echo "完成！生成的离线安装包与 release-manifest.json 在：${CURR_PATH}/packages"
 }
 
 pack(){
-	gen_folder $1 $2 $3
-	build_pkg "$1" "$2" "$3" || exit 1
-	if [ "$3" == "release" ];then
-		do_backup  $1 $2 $3
-	fi
-	rm -rf ${CURR_PATH}/shadowsocks/
+	gen_folder "$1" "$2"
+	build_pkg "$1" "$2" || exit 1
+	do_backup "$1" "$2"
+	rm -rf "${CURR_PATH}/shadowsocks/"
 }
 
 make(){
 	papare
-	# --- for release ---
-	pack hnd full release
-	pack hnd lite release
-	pack hnd_v8 full release
-	pack hnd_v8 lite release
-	pack qca full release
-	pack qca lite release
-	pack arm full release
-	pack arm lite release
-	pack mtk full release
-	pack mtk lite release
-	pack ipq32 full release
-	pack ipq32 lite release
-	pack ipq64 full release
-	pack ipq64 lite release
-	# --- for debug (disabled by default; set BUILD_DEBUG=1 to enable) ---
-	if [ "${BUILD_DEBUG:-0}" = "1" ]; then
-		pack hnd full debug
-		pack hnd_v8 full debug
-		pack qca full debug
-		pack arm full debug
-		pack mtk full debug
-		pack ipq32 full debug
-		pack ipq64 full debug
-	fi
+	pack hnd full
+	pack hnd lite
+	pack hnd_v8 full
+	pack hnd_v8 lite
+	pack qca full
+	pack qca lite
+	pack arm full
+	pack arm lite
+	pack mtk full
+	pack mtk lite
+	pack ipq32 full
+	pack ipq32 lite
+	pack ipq64 full
+	pack ipq64 lite
 	finish
 }
 
-make
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then make; fi

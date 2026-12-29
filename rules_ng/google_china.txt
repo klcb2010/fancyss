@@ -22,7 +22,6 @@ clickserve.dartsearch.net
 clickserver.googleads.com
 clientservices.googleapis.com
 cn.widevine.com
-cnappinstall.googleadapis.com
 connectivitycheck.gstatic.com
 crashlyticsreports-pa.googleapis.com
 crl.pki.goog

@@ -14,7 +14,7 @@ deny() { ID=$rpc_id; http_response "FSS_DENIED" >/dev/null; exit 1; }
 form_allowed() {
 	case "$1" in
 	test-group) [ "$#" = 1 ] ;;
-	start|start_shunt_hot|stop|subscribe|test-settings|smartdns-cache-save|smartdns-custom-save|smartdns-dns-apply|chinadns-cache-save) fss_admin_control_allowed "$@" ;;
+	start|stop|subscribe|status-settings|update-settings|test-settings|smartdns-cache-save|smartdns-custom-save|smartdns-dns-apply|chinadns-cache-save|router-proxy-save) fss_admin_control_allowed "$@" ;;
 	*) return 1 ;;
 	esac
 }
@@ -25,6 +25,40 @@ case "$1" in ''|,*|*,|*,,*|*[!a-zA-Z0-9,._/+=-]*) deny ;; esac
 wire=$1
 IFS=,; set -- $wire; unset IFS
 case "$1" in
+profile-grant)
+	shift
+	. /koolshare/scripts/ss_admin_profile.sh || deny
+	fss_profile_grant "$@" || deny
+	# Do not rely on the global ID or the firmware LAN address in base.sh.
+	# Only the approval for this challenge, phase and RPC is a valid ACK.
+	printf 'FSS-GRANT.%s.%s.%s' "$rpc_id" "$2" "$1" |
+		curl -q -fsS --noproxy '*' --max-time 10 --data-binary @- "http://127.0.0.1:3030/_resp/$rpc_id" >/dev/null || exit 1
+	exit 0 ;;
+profile-http)
+	shift
+	. /koolshare/scripts/ss_admin_profile.sh || deny
+	fss_profile_http_exec "$rpc_id" "$@" || deny
+	exit 0 ;;
+profile-begin)
+	shift
+	. /koolshare/scripts/ss_admin_profile.sh || deny
+	fss_profile_http_begin "$rpc_id" "$@" || deny
+	exit 0 ;;
+profile-part)
+	shift
+	. /koolshare/scripts/ss_admin_profile.sh || deny
+	fss_profile_http_part "$rpc_id" "$@" || deny
+	exit 0 ;;
+profile-commit)
+	shift
+	. /koolshare/scripts/ss_admin_profile.sh || deny
+	fss_profile_http_commit "$rpc_id" "$@" || deny
+	exit 0 ;;
+profile-poll)
+	shift
+	. /koolshare/scripts/ss_admin_profile.sh || deny
+	fss_profile_http_poll "$rpc_id" "$@" || deny
+	exit 0 ;;
 read)
 	shift
 	fss_admin_view_allowed "$@" || deny
@@ -52,12 +86,15 @@ grant)
 	# expected operation, not echo a server-supplied operation.
 	(
 		umask 077
-		cd "/var/run/fancyss-ws/$nonce" || exit 1
+		cd "$fss_ws_session_root/$nonce" || exit 1
 		read -r issued <time && read -r wanted <view || exit 1
 		fss_admin_uint "$issued" && [ "$wanted" = "$*" ] || exit 1
 		read -r now rest </proc/uptime; now=${now%%.*}
 		[ "$now" -ge "$issued" ] && [ "$((now-issued))" -lt 20 ] || exit 1
 		set -C; : >approved
+		if [ -f session ] && [ -f addr ]; then
+			read -r sess <session && read -r addr <addr && fss_ws_session_issue "$sess" "$addr" || :
+		fi
 	) 2>/dev/null || deny
 	http_response "$rpc_id" >/dev/null
 	;;
@@ -101,7 +138,7 @@ apply|commit|run)
 		upload="/tmp/upload/fss_import_$3.yaml"
 		[ -f "/tmp/upload/ss_import_$3.log" ] || { [ -f "$upload" ] && [ ! -L "$upload" ]; } || deny
 	fi
-	case "$1" in start|start_shunt_hot|restart)
+	case "$1" in start|restart)
 		exec 8>/var/lock/fancyss.lock
 		flock -x 8 || deny
 		export FSS_CONFIG_FORM_LOCK=1 ;;
@@ -124,12 +161,19 @@ apply|commit|run)
 			done
 		fi
 	fi
-	case "$1" in start|restart|start_shunt_hot)
+	case "$1" in
+	start|restart)
 		if ! fss_prepare_jq; then
 			[ "$mode" = run ] || rm -rf "$dir"
-			printf '%s\nXU6J03M6\n' "$FSS_JQ_HINT" >/tmp/upload/ss_log.txt
-			ID=$rpc_id; http_response FSS_JQ_UNAVAILABLE >/dev/null
-			exit 1
+			export FSS_ADMIN_RPC=1
+			exec /bin/sh /koolshare/scripts/ss_config.sh "$rpc_id" "$1"
+		fi ;;
+	stop)
+		if [ "$mode" != run ] && ! fss_prepare_jq; then
+			rm -rf "$dir"
+			dbus set ss_basic_enable=0 >/dev/null 2>&1 || :
+			export FSS_ADMIN_RPC=1
+			exec /bin/sh /koolshare/scripts/ss_config.sh "$rpc_id" stop
 		fi ;;
 	esac
 	if [ "$mode" != run ]; then
@@ -149,6 +193,11 @@ apply|commit|run)
 	export FSS_ADMIN_RPC=1
 	if [ "$mode" = run ] && [ "$1" = stop ]; then export FSS_CHECK_STOPPED=1; fi
 	case "$1" in
+	shunt-delete)
+		[ "$mode" = run ] || deny
+		. /koolshare/scripts/ss_shunt_catalog.sh || deny
+		fss_catalog_delete "$2" "$3" || deny
+		ID=$rpc_id; http_response "$rpc_id" >/dev/null ;;
 	ack-heartbeat)
 		consumed=$(
 			exec 9>/var/lock/fancyss-heartbeat.lock
@@ -161,7 +210,9 @@ apply|commit|run)
 			fi
 		) || deny
 		http_response "$consumed" >/dev/null ;;
-	start|start_shunt_hot|restart|stop) exec /bin/sh /koolshare/scripts/ss_config.sh "$rpc_id" "$1" ;;
+	start|restart|stop) exec /bin/sh /koolshare/scripts/ss_config.sh "$rpc_id" "$1" ;;
+	status-settings) exec /bin/sh /koolshare/scripts/ss_status_reset.sh "$rpc_id" ;;
+	update-settings) rm -f /tmp/fancyss_update_index.cache /tmp/fancyss_update_index.meta >/dev/null 2>&1 || :; ID=$rpc_id; http_response "$rpc_id" >/dev/null ;;
 	subscribe) shift; exec /bin/sh /koolshare/scripts/ss_node_subscribe.sh "$rpc_id" "$@" ;;
 	test-single) exec /bin/sh /koolshare/scripts/ss_webtest.sh "$rpc_id" single_test "$2" ;;
 	test-warm) exec /bin/sh /koolshare/scripts/ss_webtest.sh "$rpc_id" schedule_warm ;;
@@ -181,6 +232,24 @@ apply|commit|run)
 	chinadns-cache-save) exec /bin/sh /koolshare/scripts/ss_chinadns_cache.sh "$rpc_id" apply ;;
 	chinadns-cache-flush) exec /bin/sh /koolshare/scripts/ss_chinadns_cache.sh "$rpc_id" flush ;;
 	chinadns-cache-remove) exec /bin/sh /koolshare/scripts/ss_chinadns_cache.sh "$rpc_id" remove "$2" ;;
+	router-proxy-save)
+		ID=$rpc_id
+		out=$(/bin/sh /koolshare/ss/ssconfig.sh reload_router_proxy 2>&1)
+		rc=$?
+		if [ "$rc" = 0 ]; then
+			case "$out" in
+			*ROUTER_PROXY_RELOADED*) http_response "ok:reloaded" >/dev/null ;;
+			*ROUTER_PROXY_SAVED_IDLE*) http_response "ok:saved" >/dev/null ;;
+			*) http_response "err:${out:-router proxy reload failed}" >/dev/null; exit 1 ;;
+			esac
+		else
+			http_response "err:${out:-router proxy reload failed}" >/dev/null
+			exit 1
+		fi ;;
+	runtime-log-enable) shift; exec /bin/sh /koolshare/scripts/ss_runtime_log.sh rpc-enable "$rpc_id" "$@" ;;
+	runtime-log-disable) exec /bin/sh /koolshare/scripts/ss_runtime_log.sh rpc-disable "$rpc_id" "$2" ;;
+	runtime-log-clear) exec /bin/sh /koolshare/scripts/ss_runtime_log.sh rpc-clear "$rpc_id" "$2" ;;
+	runtime-vnode-log-mode) exec /bin/sh /koolshare/scripts/ss_runtime_log.sh rpc-vnode-mode "$rpc_id" "$2" ;;
 	esac
 	;;
 *) deny ;;

@@ -34,10 +34,186 @@ follow_updates() {
 	previous_inode=$inode; previous_lines=$lines
 }
 
-fss_admin_show_view() {
-	local data=/tmp/upload
+fss_plugin_uptime_seconds() {
+	[ "$(dbus get ss_basic_enable 2>/dev/null)" = "1" ] || { printf '%s' "-1"; return 0; }
+	local now_up="" start_up="" proc="" pid="" ticks="" hz="" start_ts="" now_ts="" diff=""
+	read -r now_up _ </proc/uptime 2>/dev/null || now_up=""
+	now_up=${now_up%%.*}
+	if [ -n "$now_up" ] && [ -s /tmp/fancyss-host/start_uptime ]; then
+		read -r start_up </tmp/fancyss-host/start_uptime 2>/dev/null || start_up=""
+		start_up=${start_up%%.*}
+		case "$start_up" in
+		''|*[!0-9]*) ;;
+		*)
+			if [ "$now_up" -ge "$start_up" ] 2>/dev/null; then
+				printf '%s' "$((now_up - start_up))"
+				return 0
+			fi
+			;;
+		esac
+	fi
+	if [ -n "$now_up" ]; then
+		for proc in xray v2ray ss-redir ssr-redir trojan hysteria2 tuic-client naive anytls-client; do
+			pid=$(pidof "$proc" 2>/dev/null | awk '{print $1}')
+			[ -n "$pid" ] && [ -r "/proc/$pid/stat" ] && break
+			pid=""
+		done
+		if [ -n "$pid" ]; then
+			ticks=$(awk -F ') ' '{split($2,a," "); print a[20]; exit}' "/proc/$pid/stat" 2>/dev/null)
+			hz=$(getconf CLK_TCK 2>/dev/null | sed -n '1p')
+			[ -n "$hz" ] || hz=100
+			case "$ticks" in
+			''|*[!0-9]*) ;;
+			*)
+				diff=$((now_up - ticks / hz))
+				[ "$diff" -ge 0 ] 2>/dev/null || diff=0
+				printf '%s' "$diff"
+				return 0
+				;;
+			esac
+		fi
+	fi
+	start_ts=$(dbus get ss_basic_start_ts 2>/dev/null)
+	now_ts=$(date +%s 2>/dev/null)
+	case "$start_ts:$now_ts" in
+	:*|*:|*[!0-9:]*) ;;
+	*)
+		if [ "$start_ts" -ge 1577836800 ] && [ "$now_ts" -ge "$start_ts" ] 2>/dev/null; then
+			printf '%s' "$((now_ts - start_ts))"
+			return 0
+		fi
+		;;
+	esac
+	printf '%s' "-1"
+}
+
+fss_tailscale_peers_view() {
+	local force="${1:-0}" dir="/var/run/fancyss-profile" cache="/var/run/fancyss-profile/tailscale_peers.cache"
+	local ttl=3600 now="" cache_ok=0 peers="[]"
+	if [ ! -x /koolshare/bin/tailscale ] || ! pidof tailscaled >/dev/null 2>&1; then
+		printf '{"ok":true,"running":false,"cached":false,"peers":[]}\n'
+		return 0
+	fi
+	if [ -d "$dir" ] && [ ! -L "$dir" ] &&
+		ls -nd "$dir" 2>/dev/null | awk '$1=="drwx------" && $3==0{ok=1}END{exit !ok}'; then
+		cache_ok=1
+	fi
+	read -r now _ </proc/uptime 2>/dev/null || now=""
+	now=${now%%.*}
+	if [ "$force" != "1" ] && [ "$cache_ok" = "1" ] && [ -s "$cache" ] && [ ! -L "$cache" ]; then
+		case "$now" in
+		''|*[!0-9]*) ;;
+		*)
+			if jq -ce --argjson now "$now" --argjson ttl "$ttl" \
+				'select(.v==2 and (.at|type)=="number" and $now >= .at and ($now - .at) < $ttl and (.peers|type)=="array") | {ok:true,running:true,cached:true,peers:.peers}' \
+				"$cache" 2>/dev/null; then
+				return 0
+			fi
+			;;
+		esac
+	fi
+	peers=$(/koolshare/bin/tailscale status --json 2>/dev/null |
+		jq -ce '[.Peer // {} | to_entries[].value |
+			((.DNSName // "") | split(".")[0]) as $dns |
+			(.HostName // "") as $hn |
+			{name:(if ($dns|length)>0 then $dns else $hn end),
+			 hostName:$hn,
+			 ip:((.TailscaleIPs // []) | map(select(contains(":") | not)) | .[0] // ""),
+			 online:(.Online == true), os:(.OS // ""), source:"tailscale"} |
+			select(.ip != "")] | sort_by((if .online then 0 else 1 end), (.name | ascii_downcase))' 2>/dev/null) || peers="[]"
+	[ -n "$peers" ] || peers="[]"
+	if [ "$cache_ok" = "1" ]; then
+		case "$now" in
+		''|*[!0-9]*) ;;
+		*)
+			(umask 077; jq -cn --argjson at "$now" --argjson p "$peers" '{v:2,at:$at,peers:$p}' >"$cache.tmp.$$" 2>/dev/null &&
+				mv -f "$cache.tmp.$$" "$cache" 2>/dev/null || rm -f "$cache.tmp.$$" 2>/dev/null) ;;
+		esac
+	fi
+	jq -cn --argjson p "$peers" '{ok:true,running:true,cached:false,peers:$p}'
+}
+
+fss_ws_json() {
+	if [ "${FSS_WS_MODE:-0}" != 1 ]; then
+		"$@"
+		return $?
+	fi
+	"$@" | base64 | awk '{
+		gsub(/[ \t\r\n]/, "")
+		s = s $0
+		while (length(s) >= 768) {
+			print "__FSS_B64__ " substr(s, 1, 768)
+			fflush()
+			s = substr(s, 769)
+			n++
+		}
+	} END {
+		if (length(s)) {
+			print "__FSS_B64__ " s
+			fflush()
+			n++
+		}
+		if (!n) exit 1
+	}'
+}
+
+fss_admin_show_view_json_raw() {
 	case "$1" in
-	ping) echo ws_ok ;;
+	shunt-node-refs|shunt-preset-refs)
+		. /koolshare/scripts/ss_shunt_catalog.sh || return 1
+		if [ "$1" = shunt-node-refs ]; then
+			local identity
+			identity=$(/koolshare/bin/node-tool node2json --ids "$2" --format json |
+				jq -er 'select(length==1)|.[0]._identity|select(type=="string" and length>0)') || return 1
+			fss_catalog_usage node "$2" "$identity"
+		else
+			fss_catalog_usage preset "$2"
+		fi ;;
+	shunt-host)
+		local store=/koolshare/configs/fancyss/shunt-ledger mode=protected up_sec=-1
+		local en="" rstate="stopped" scode="" sreason="" ssince=0 active_slot="" wf="" wpid=""
+		if [ -f "$store/archive.json" ] && [ ! -L "$store" ] && [ ! -L "$store/archive.json" ];then
+			mode=managed
+		fi
+		en=$(dbus get ss_basic_enable 2>/dev/null || echo 0)
+		if [ "$en" = "1" ]; then
+			if [ -s /tmp/fancyss-host/active ]; then
+				read -r active_slot </tmp/fancyss-host/active 2>/dev/null || active_slot=""
+				wf="/tmp/fancyss-host/$active_slot/core.worker"
+				if [ -n "$active_slot" ] && [ -r "$wf" ]; then
+					read -r wpid _ <"$wf" 2>/dev/null || wpid=""
+					case "$wpid" in ''|*[!0-9]*) wpid="" ;; esac
+					if [ -n "$wpid" ] && kill -0 "$wpid" 2>/dev/null; then
+						rstate="running"
+					fi
+				fi
+			fi
+			if [ "$rstate" = "running" ]; then
+				up_sec=$(fss_plugin_uptime_seconds)
+			else
+				rstate="suspended"
+				up_sec=-1
+				if [ -r /tmp/fancyss-host/suspended ]; then
+					IFS="$(printf '\t')" read -r scode ssince sreason </tmp/fancyss-host/suspended 2>/dev/null || true
+				fi
+				case "$ssince" in ''|*[!0-9]*) ssince=0 ;; esac
+				[ -n "$scode" ] || scode="service_stopped"
+				[ -n "$sreason" ] || sreason="插件开关已开启，但后台代理核心未运行，等待恢复或请点击立即重试"
+			fi
+		fi
+		jq -cn \
+			--arg mode "$mode" \
+			--argjson up "${up_sec:--1}" \
+			--arg rstate "$rstate" \
+			--arg scode "$scode" \
+			--arg sreason "$sreason" \
+			--argjson ssince "${ssince:-0}" \
+			'{"bridgeVersion":2,"profileSchemaVersion":2,"revision":"s06.1","mode":$mode,"uptimeSeconds":$up,"runtimeState":$rstate,"suspendCode":$scode,"suspendReason":$sreason,"suspendSince":$ssince}' ;;
+	shunt-monitor) /bin/sh /koolshare/scripts/ss_shunt_stats.sh monitor ;;
+	lan-clients) /bin/sh /koolshare/scripts/ss_lan_clients.sh view 0 ;;
+	lan-clients-refresh) /bin/sh /koolshare/scripts/ss_lan_clients.sh view 1 ;;
+	tailscale-peers) fss_tailscale_peers_view 0 ;;
+	tailscale-peers-refresh) fss_tailscale_peers_view 1 ;;
 	wan-dns)
 		. /koolshare/scripts/ss_wan.sh
 		fss_wan_refresh
@@ -59,22 +235,36 @@ fss_admin_show_view() {
 		chnlist:{date:$d,count:(.site.cn.total // 0)},
 		chnroute:{date:$d,count:(.ip.cn.ipv4 // 0),count_ip:(.ip.cn.ipv4_ips // 0)}
 	}' /koolshare/ss/rules_ng2/meta/rule_counts.json ;;
-	status) /bin/sh /koolshare/scripts/ss_status.sh ws ;;
-	status-native) /koolshare/bin/statusctl --socket-path /tmp/status-tool.sock probe-once ;;
+	smartdns-cache) /bin/sh /koolshare/scripts/ss_smartdns_cache.sh view ;;
+	chinadns-cache) /bin/sh /koolshare/scripts/ss_chinadns_cache.sh view ;;
+	log-runtime-status) /bin/sh /koolshare/scripts/ss_runtime_log.sh status ;;
+	update-check) /bin/sh /koolshare/scripts/ss_update.sh check 0 ;;
+	update-check-refresh) /bin/sh /koolshare/scripts/ss_update.sh check 1 ;;
+	process-lite) /bin/sh /koolshare/scripts/ss_proc_status.sh json lite ;;
+	process-net) /bin/sh /koolshare/scripts/ss_proc_status.sh json net ;;
+	process-probe) /bin/sh /koolshare/scripts/ss_proc_status.sh json probe ;;
+	esac
+}
+
+fss_admin_show_view() {
+	local data=/tmp/upload
+	case "$1" in
+	ping) echo ws_ok ;;
+	shunt-node-refs|shunt-preset-refs|shunt-host|shunt-monitor|lan-clients|lan-clients-refresh|tailscale-peers|tailscale-peers-refresh|wan-dns|wan-dns-slots|rule-summary|update-check|update-check-refresh|smartdns-cache|chinadns-cache|log-runtime-status|process-lite|process-net|process-probe)
+		fss_ws_json fss_admin_show_view_json_raw "$@" ;;
+	status) /bin/sh /koolshare/scripts/ss_status.sh ws 2>/dev/null ;;
+	status-native)
+		if [ -S /tmp/status-tool.sock ] && [ -x /koolshare/bin/statusctl ]; then
+			/koolshare/bin/statusctl --socket-path /tmp/status-tool.sock probe-once 2>/dev/null && return 0
+		fi
+		/bin/sh /koolshare/scripts/ss_status.sh ws 2>/dev/null ;;
 	status-cache)
-		local payload heartbeat
-		[ -s "$data/ss_status.txt" ] || return 0
-		IFS= read -r payload <"$data/ss_status.txt" || [ -n "$payload" ] || return 0
-		# Probe results can be cached longer than a failover notification.
-		case "$payload" in *@@0|*@@1|*@@)
-			heartbeat=$(dbus get ss_heart_beat)
-			payload="${payload%@@*}@@${heartbeat:-0}" ;;
-		esac
+		local payload
+		[ -s "$data/ss_status_front.txt" ] || return 0
+		IFS= read -r payload <"$data/ss_status_front.txt" || [ -n "$payload" ] || return 0
 		printf '%s\n' "$payload" ;;
 	process) /bin/sh /koolshare/scripts/ss_proc_status.sh ws ;;
 	shunt) /bin/sh /koolshare/scripts/ss_shunt_stats.sh ws ;;
-	smartdns-cache) /bin/sh /koolshare/scripts/ss_smartdns_cache.sh view ;;
-	chinadns-cache) /bin/sh /koolshare/scripts/ss_chinadns_cache.sh view ;;
 	apply-result)
 		[ ! -f "/var/run/fancyss-apply-results/$2" ] || cat "/var/run/fancyss-apply-results/$2" ;;
 	apply-log)
@@ -95,7 +285,7 @@ fss_admin_show_view() {
 				sent=$lines
 			fi
 		}
-		while [ "$tick" -lt 1200 ]; do
+		while [ "$tick" -lt 2400 ]; do
 			_flush_apply_logs
 			if [ -f "$res_file" ]; then
 				IFS= read -r state <"$res_file" 2>/dev/null || state=""
@@ -114,18 +304,31 @@ fss_admin_show_view() {
 				fi
 			fi
 			tick=$((tick+1))
-			usleep 200000 2>/dev/null || sleep 1
+			usleep 100000 2>/dev/null || sleep 1
 		done ;;
-	log-plugin) [ ! -f "$data/ss_log.txt" ] || cat "$data/ss_log.txt" ;;
-	log-subscribe) [ ! -f "$data/ss_subscribe_log.txt" ] || cat "$data/ss_subscribe_log.txt" ;;
+	log-plugin) [ ! -f "$data/ss_log.txt" ] || awk '{print}' "$data/ss_log.txt" ;;
+	log-subscribe) [ ! -f "$data/ss_subscribe_log.txt" ] || awk '{print}' "$data/ss_subscribe_log.txt" ;;
+	log-xray) /bin/sh /koolshare/scripts/ss_runtime_log.sh read xray ;;
+	log-chinadns) /bin/sh /koolshare/scripts/ss_runtime_log.sh read chinadns ;;
+	log-smartdns-audit) /bin/sh /koolshare/scripts/ss_runtime_log.sh read smartdns-audit ;;
+	log-smartdns-error) /bin/sh /koolshare/scripts/ss_runtime_log.sh read smartdns-error ;;
+	log-vnode) /bin/sh /koolshare/scripts/ss_runtime_log.sh read vnode ;;
 	test-cache) [ ! -f "$data/webtest.txt" ] || cat "$data/webtest.txt" ;;
 	test-backup) [ ! -f "$data/webtest_bakcup.txt" ] || cat "$data/webtest_bakcup.txt" ;;
-	history-foreign) follow_updates "$data/ssf_status.txt" "$data/ssf_status.stream" __FSS_SNAPSHOT ;;
-	history-china) follow_updates "$data/ssc_status.txt" "$data/ssc_status.stream" __FSS_SNAPSHOT ;;
 	test-live) follow_updates "$data/webtest.txt" "$data/webtest.stream" __FSS_WEBTEST_SNAPSHOT ;;
-	history-foreign-file) [ ! -f "$data/ssf_status.txt" ] || cat "$data/ssf_status.txt" ;;
-	history-china-file) [ ! -f "$data/ssc_status.txt" ] || cat "$data/ssc_status.txt" ;;
-	log-import) [ ! -f "$data/ss_import_$2.log" ] || cat "$data/ss_import_$2.log" ;;
+	log-import) [ ! -f "$data/ss_import_$2.log" ] || awk '{print}' "$data/ss_import_$2.log" ;;
+	log-dns)
+		local df=""
+		case "$2" in
+		1) df="$data/dns_cdn.txt" ;;
+		2) df="$data/dns_cdn_apple.txt" ;;
+		3) df="$data/dns_cdn_google.txt" ;;
+		4) df="$data/dns_gfwlist.txt" ;;
+		5) df="$data/dns_cdn_china.txt" ;;
+		6) df="$data/dns_dig_result.txt" ;;
+		*) return 1 ;;
+		esac
+		[ ! -f "$df" ] || awk '{print}' "$df" ;;
 	test-node)
 		if [ -f "$data/webtest.txt" ]; then
 			_lock_alive=0
@@ -145,4 +348,41 @@ fss_admin_show_view() {
 		fi
 		;;
 	esac
+}
+
+# A single finite private response, bound to this controller and nonce.
+# Emit <= 768-char Base64 DATA lines with fflush() so every line stays below
+# libc BUFSIZ (1024) and PIPE_BUF (4096) and lands in ws-tool with its trailing
+# newline intact, preventing mid-line frame flushes on multi-chunk payloads.
+fss_profile_view() {
+	local file="$1" id="$2" want_gz="${3:-0}" sum bytes payload="$1" tag="PROFILE-RESULT" gzfile=""
+	[ -s "$file" ] && [ ! -L "$file" ] || return 1
+	bytes=$(wc -c <"$file" | tr -d ' ') || return 1
+	[ "$bytes" -gt 0 ] && [ "$bytes" -le 8388608 ] || return 1
+	if [ "$want_gz" = 1 ] && [ "$bytes" -gt 2048 ] && type gzip >/dev/null 2>&1; then
+		gzfile="${file}.gz.$$"
+		if gzip -c "$file" >"$gzfile" 2>/dev/null && [ -s "$gzfile" ]; then
+			local gzbytes
+			gzbytes=$(wc -c <"$gzfile" | tr -d ' ') || gzbytes=0
+			if [ "$gzbytes" -gt 0 ] && [ "$gzbytes" -lt "$bytes" ]; then
+				payload=$gzfile
+				bytes=$gzbytes
+				tag="PROFILE-RESULT-GZ"
+			else
+				rm -f "$gzfile" 2>/dev/null || :
+				gzfile=""
+			fi
+		else
+			rm -f "$gzfile" 2>/dev/null || :
+			gzfile=""
+		fi
+	fi
+	sum=$("$profile_tool" shunt-digest --stdin <"$payload") && fss_profile_hash "$sum" || {
+		[ -z "$gzfile" ] || rm -f "$gzfile" 2>/dev/null || :
+		return 1
+	}
+	printf '%s %s %s %s\n' "$tag" "$id" "$bytes" "$sum"
+	base64 <"$payload" | awk '{s=s $0;while(length(s)>=768){print "DATA " n+0 " " substr(s,1,768);fflush();s=substr(s,769);n++}} END{if(length(s)){print "DATA " n+0 " " s;fflush()}}'
+	printf 'PROFILE-END %s\n' "$id"
+	[ -z "$gzfile" ] || rm -f "$gzfile" 2>/dev/null || :
 }
