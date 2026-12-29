@@ -1,5 +1,15 @@
 fancyss Changelog
 
+3.7.1.7（20261229）
+   - update	mod: fix shell variable expansion in webtest lock repair
+   - update	mod: preserve shell variable expansion in cron handler
+   - update	mod: fix cron restore patch quoting
+   - update	mod: include auto-update job in cron restore handling
+   - update	mod: keep auto-update cron independent from proxy service state
+   - update	mod: preserve all upstream rule schedule modes
+   - update	mod: preserve all upstream rule schedule modes
+   - update	mod: keep RPC apply repair when upstream fixes postsave key
+
 3.7.1.6（20261229）
    - update	mod: fix cron function insertion anchors
    - update	mod: persist cron-only auto-update save route in Vue injection
