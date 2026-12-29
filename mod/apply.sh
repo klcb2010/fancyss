@@ -277,15 +277,10 @@ else
   echo "    skip legacy UI patch 3a: upstream uses the new UI"
 fi
 
-if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
-# 4) 「检查并更新」按钮改走 ss_admin.sh 的 update-plugin 动作
+# 4) 插件更新统一走受控管理 RPC（兼容旧 ASP 与新版 Vue）
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_upgrade_channel.py" "${REPO_ROOT}"
-
-else
-  echo "    skip legacy UI patch 4: upstream uses the new UI"
-fi
 
 if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
@@ -307,14 +302,10 @@ python3 "${MOD_DIR}/patch_webtest.py" "${REPO_ROOT}"
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_config_fix.py" "${REPO_ROOT}"
 
-if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
-# 8) 管理会话失效提示节流（升级重启 websocketd 时会反复弹）
+# 8) 管理会话失效提示节流（ss-admin.js 仍由新版 Vue 宿主使用）
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_admin_hint.py" "${REPO_ROOT}"
-else
-  echo "    skip legacy UI patch 8: upstream uses the new UI"
-fi
 
 
 # ---------------------------------------------------------------
