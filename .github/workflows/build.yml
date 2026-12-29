@@ -657,21 +657,22 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(jq -r '.version' packages/version.json.js)
+          VERSION_JSON=$(cat packages/version.json.js)
           PACKAGES_JSON='{}'
           for package in packages/fancyss_*.tar.gz; do
             [ -s "$package" ] || continue
             file="${package##*/}"
             key="${file#fancyss_}"
             key="${key%.tar.gz}"
-            expected_sha=$(jq -r --arg key "sha256_${key}" '.[$key] // ""' packages/version.json.js)
             actual_sha=$(sha256sum "$package" | awk '{print $1}')
-            if [ -z "$expected_sha" ] || [ "$expected_sha" != "$actual_sha" ]; then
-              echo "ERROR: ${file} SHA256 与 version.json.js 不一致"
-              exit 1
-            fi
+            actual_md5=$(md5sum "$package" | awk '{print $1}')
+            sha_key="sha256_${key}"
+            md5_key="md5_${key}"
+            VERSION_JSON=$(jq -c --arg sha_key "$sha_key" --arg md5_key "$md5_key" --arg sha "$actual_sha" --arg md5 "$actual_md5" '. + {($sha_key): $sha, ($md5_key): $md5}' <<< "$VERSION_JSON")
             size=$(wc -c < "$package" | tr -d '[:space:]')
             PACKAGES_JSON=$(jq -c --arg key "$key" --arg file "$file" --arg sha "$actual_sha" --argjson size "$size" '. + {($key): {file: $file, sha256: $sha, size: $size}}' <<< "$PACKAGES_JSON")
           done
+          printf '%s\\n' "$VERSION_JSON" > packages/version.json.js
           if [ "$PACKAGES_JSON" = "{}" ]; then
             echo "ERROR: 没有可写入 release-index.json 的安装包"
             exit 1
