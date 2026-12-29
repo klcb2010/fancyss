@@ -363,14 +363,10 @@ else
   echo "    skip legacy UI patch 12: upstream uses the new UI"
 fi
 
-if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
-# 13) 首页工具栏：移除「更新日志」和「插件帮助」，保留版本与更新提示
+# 13) 首页工具栏：移除独立「更新日志」和「帮助」按钮，保留版本入口
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_home_toolbar.py" "${REPO_ROOT}"
-else
-  echo "    skip legacy UI patch 13: upstream uses the new UI"
-fi
 
 
 echo ">>> mod/apply.sh: done"
