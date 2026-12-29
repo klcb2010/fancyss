@@ -163,7 +163,7 @@ print("    Vue update manager: plugin and rule schedule controls ready")
 asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
 if asp.exists():
     page = read(asp)
-    pattern = re.compile(r'(<script[^>]+src="/res/app/shunt-v2\\.js\\?v=)([^"]+)("></script>)')
+    pattern = re.compile(r'(<script[^>]+src="/res/app/shunt-v2\.js\?v=)([^"]+)("></script>)')
     match = pattern.search(page)
     if match:
         current = match.group(2)
