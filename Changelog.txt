@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.1.8（20261229）
+   - update	mod: correct Vue bundle cache regex
+   - update	mod: bust shunt-v2 bundle cache after UI migration
+   - update	mod: apply home toolbar cleanup to shunt-v2 UI
+   - update	mod: migrate home toolbar cleanup to shunt-v2 Vue
+   - update	mod: fix boot scheduler insertion newline escaping
+
 3.7.1.7（20261229）
    - update	mod: fix shell variable expansion in webtest lock repair
    - update	mod: preserve shell variable expansion in cron handler
