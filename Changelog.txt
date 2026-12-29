@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.1.1（20261229）
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+   - update	chore(rules_ng2): auto-update geodata assets (2026-12-30 04:36)
+   - update	chore(release): publish fancyss 3.7.1 stable release packages and indexes
+   - update	chore(rules): merge latest 2026-12-29 rules_ng2 from origin/3.0 and rebuild geodata with updated rotlist
+
 3.7.1（20261229）
    - update	全面打通主出口热重载并大幅优化全链路响应：节点 ↔ 虚拟节点、虚拟节点 ↔ 虚拟节点切换及虚拟节点成员热增删均支持无中断原地热重载，修复虚拟节点切回物理节点时偶发二次重载的问题；深度压缩热重载脚本开销并瘦身内置工具，新增/修改分流规则与出站热重载耗时显著缩短（高性能机型由约 11–14 秒降至约 1.6–3.7 秒）。
    - add	新增插件「已挂起」中间运行态与外网/NAT 异常自动恢复机制：当 WISP 断网、开机拨号未就绪或防火墙 NAT 未就绪导致启动暂缓时，保留开启态并进入「已挂起」状态，后台轻量守护与 `nat-start` 在网络与防火墙就绪后自动重新拉起；顶部状态卡片同步切为红色告警态（旋转星球飞线/战术雷达变红、总开关保持开启位并标注红色「已挂起」、提供「立即重试」按钮），恢复后无刷新自动切回绿色运行态，手动关闭即清除挂起（#34013）。
