@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.7.1.5（20261229）
+   - update	mod: route legacy auto-update schedule through config RPC
+   - update	mod: apply plugin auto-update schedule through config RPC
+   - update	mod: restore auto-update controls in shunt-v2 UI
+   - update	mod: expose plugin auto-update schedule to Vue host
+   - update	fix: correct indentation in shunt-v2 auto-update patch
+   - update	fix: skip legacy auto-update UI patch safely on shunt-v2
+
 3.7.1.4（20261229）
    - update	fix: correct indentation in shunt-v2 auto-update patch
    - update	fix: skip legacy auto-update UI patch safely on shunt-v2
