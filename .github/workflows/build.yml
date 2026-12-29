@@ -435,6 +435,15 @@ jobs:
         run: |
           set -euo pipefail
 
+          # 构建期间若分支已前进，本次产物基于旧源码，禁止递增版本或移动 Release tag。
+          git fetch origin "+refs/heads/${GITHUB_REF_NAME}:refs/remotes/origin/${GITHUB_REF_NAME}"
+          REMOTE_HEAD="$(git rev-parse "origin/${GITHUB_REF_NAME}")"
+          LOCAL_HEAD="$(git rev-parse HEAD)"
+          if [ "${REMOTE_HEAD}" != "${LOCAL_HEAD}" ]; then
+            echo "ERROR: 分支在构建期间已前进（local=${LOCAL_HEAD} remote=${REMOTE_HEAD}），本次旧产物不发布；由最新分支构建接手。"
+            exit 1
+          fi
+
           # 版本规则：<上游版本>.<本地序号>
           #   上游 3.6.1 -> 本地 3.6.1.1，本地继续迭代 -> 3.6.1.2
           #   上游发布 3.6.2 -> 本地 3.6.2.1（序号从 1 重新开始）
