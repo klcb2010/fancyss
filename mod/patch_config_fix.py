@@ -37,11 +37,10 @@ new = '''\t# fss_fix_postsave_ids: 原代码使用了未定义的 SCHEMA2_POSTSA
 \tcase "${postsave_ids}" in *[!0-9,]*|'') postsave_ids="" ;; esac
 '''
 
-if text.count(old) != 1:
-    print("    WARNING: pre_start anchor not found (%d)" % text.count(old))
-    sys.exit(0)
-
-text = text.replace(old, new)
+if text.count(old) == 1:
+    text = text.replace(old, new)
+else:
+    print("    ss_config.sh: postsave key bug already fixed upstream (or anchor changed)")
 
 old2 = "\t\tdbus remove ${SCHEMA2_POSTSAVE_IDS_KEY}\n"
 new2 = "\t\tdbus remove fss_node_postsave_ids\n"
