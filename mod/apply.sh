@@ -37,6 +37,11 @@ fi
 # 2) Web UI 升级地址 -> 本仓库
 # ---------------------------------------------------------------
 WEB_ASP="fancyss/webs/Module_shadowsocks.asp"
+LEGACY_WEB_UI="false"
+if [ -f "${REPO_ROOT}/${WEB_ASP}" ] && ! grep -q 'fss_app_v2' "${REPO_ROOT}/${WEB_ASP}"; then
+  LEGACY_WEB_UI="true"
+fi
+echo ">>> legacy web UI patches: ${LEGACY_WEB_UI}"
 if [ -f "${REPO_ROOT}/${WEB_ASP}" ]; then
   python3 - "${REPO_ROOT}/${WEB_ASP}" <<'PY'
 import pathlib
@@ -75,6 +80,7 @@ fi
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_auto_update.py" "${REPO_ROOT}"
 
+if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
 # 3b) 规则定时更新：与插件自动更新统一为每天/每周/每月/禁用
 # ---------------------------------------------------------------
@@ -226,6 +232,7 @@ if cron.exists():
 PY_RULE_SCHEDULE
 
 
+if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
 # 3a) 规则定时更新：移除冗余的 cron 计划预览行
 # ---------------------------------------------------------------
@@ -262,15 +269,33 @@ path.write_text(s, encoding="utf-8", errors="surrogateescape")
 print("    rule schedule preview: removed")
 PY
 
+else
+  echo "    skip legacy UI patch 3b-3a: upstream uses the new UI"
+fi
+
+else
+  echo "    skip legacy UI patch 3a: upstream uses the new UI"
+fi
+
+if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
 # 4) 「检查并更新」按钮改走 ss_admin.sh 的 update-plugin 动作
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_upgrade_channel.py" "${REPO_ROOT}"
 
+else
+  echo "    skip legacy UI patch 4: upstream uses the new UI"
+fi
+
+if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
 # 5) 四段版本号（上游版本 + 本地序号）的前端比较
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_version_scheme.py" "${REPO_ROOT}"
+
+else
+  echo "    skip legacy UI patch 5: upstream uses the new UI"
+fi
 
 # ---------------------------------------------------------------
 # 6) 测速残留锁自愈（/tmp/webtest.lock 卡住会让定时测速永久跳过）
@@ -282,10 +307,15 @@ python3 "${MOD_DIR}/patch_webtest.py" "${REPO_ROOT}"
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_config_fix.py" "${REPO_ROOT}"
 
+if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
 # 8) 管理会话失效提示节流（升级重启 websocketd 时会反复弹）
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_admin_hint.py" "${REPO_ROOT}"
+else
+  echo "    skip legacy UI patch 8: upstream uses the new UI"
+fi
+
 
 # ---------------------------------------------------------------
 # 8a) NaiveProxy 原始 release 压缩包缓存（保留 tar.xz 供 Actions cache 复用）
@@ -318,6 +348,7 @@ python3 "${MOD_DIR}/patch_wan_start_guard.py" "${REPO_ROOT}"
 sh -n "${REPO_ROOT}/fancyss/ss/ssconfig.sh"
 sh "${REPO_ROOT}/scripts/tests/wan-start-guard.sh"
 
+if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
 # 12) 规则自动更新：仅修改管理页分组标题（通过 mod 注入，避免上游同步覆盖）
 # ---------------------------------------------------------------
@@ -341,9 +372,18 @@ path.write_text(s, encoding="utf-8", errors="surrogateescape")
 print("    rule schedule title: injected")
 PY_RULE_TITLE
 
+else
+  echo "    skip legacy UI patch 12: upstream uses the new UI"
+fi
+
+if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
 # 13) 首页工具栏：移除「更新日志」和「插件帮助」，保留版本与更新提示
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_home_toolbar.py" "${REPO_ROOT}"
+else
+  echo "    skip legacy UI patch 13: upstream uses the new UI"
+fi
+
 
 echo ">>> mod/apply.sh: done"
