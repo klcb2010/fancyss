@@ -1,5 +1,10 @@
 fancyss Changelog
 
+3.7.1.2（20261229）
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+   - update	chore(rules_ng2): auto-update geodata assets (2026-12-30 04:36)
+
 3.7.1.1（20261229）
    - update	sync upstream + auto patch
    - update	auto resolve merge conflicts
