@@ -16,32 +16,32 @@ if MARK in text:
     print("    ss_webtest.sh: lock selfheal already patched")
 else:
     old = '''wt_has_active_test_runner() {
-\tlocal self_pid="\${1:-$$}"
+\tlocal self_pid="${1:-$$}"
 
 \t[ -f "/tmp/webtest.lock" ] && return 0
 '''
     new = '''wt_has_active_test_runner() {
-\tlocal self_pid="\${1:-$$}"
+\tlocal self_pid="${1:-$$}"
 
 \tif [ -f "/tmp/webtest.lock" ]; then
 \t\t# fss_webtest_lock_selfheal: clear stale lock after a killed test worker.
 \t\tlocal _lock_pid="" _lock_age=0 _now=0 _mtime=0
-\t\t[ -f "\${WT_WEBTEST_PID_FILE}" ] && _lock_pid="$(cat "\${WT_WEBTEST_PID_FILE}" 2>/dev/null)"
+\t\t[ -f "${WT_WEBTEST_PID_FILE}" ] && _lock_pid="$(cat "${WT_WEBTEST_PID_FILE}" 2>/dev/null)"
 \t\t_now=$(date +%s 2>/dev/null || echo 0)
 \t\t_mtime=$(date -r /tmp/webtest.lock +%s 2>/dev/null || echo 0)
-\t\tcase "\${_now}" in ''|*[!0-9]*) _now=0 ;; esac
-\t\tcase "\${_mtime}" in ''|*[!0-9]*) _mtime=0 ;; esac
-\t\tif [ "\${_now}" -gt 0 ] && [ "\${_mtime}" -gt 0 ] && [ "\${_now}" -ge "\${_mtime}" ]; then
+\t\tcase "${_now}" in ''|*[!0-9]*) _now=0 ;; esac
+\t\tcase "${_mtime}" in ''|*[!0-9]*) _mtime=0 ;; esac
+\t\tif [ "${_now}" -gt 0 ] && [ "${_mtime}" -gt 0 ] && [ "${_now}" -ge "${_mtime}" ]; then
 \t\t\t_lock_age=$((_now - _mtime))
 \t\tfi
-\t\tif [ -n "\${_lock_pid}" ] && ps w 2>/dev/null | awk -v p="\${_lock_pid}" '$1 == p && /ss_webtest\\.sh/ {found=1} END {exit(found ? 0 : 1)}'; then
+\t\tif [ -n "${_lock_pid}" ] && ps w 2>/dev/null | awk -v p="${_lock_pid}" '$1 == p && /ss_webtest\\.sh/ {found=1} END {exit(found ? 0 : 1)}'; then
 \t\t\treturn 0
 \t\tfi
-\t\tif [ -z "\${_lock_pid}" ] && [ "\${_lock_age}" -lt 1800 ]; then
+\t\tif [ -z "${_lock_pid}" ] && [ "${_lock_age}" -lt 1800 ]; then
 \t\t\treturn 0
 \t\tfi
-\t\techo "$(date "+%Y-%m-%d %H:%M:%S") 清理残留测速锁（pid=\${_lock_pid:-无}，age=\${_lock_age}s）" >> /tmp/upload/ss_log.txt 2>/dev/null
-\t\trm -f /tmp/webtest.lock "\${WT_WEBTEST_PID_FILE}" >/dev/null 2>&1
+\t\techo "$(date "+%Y-%m-%d %H:%M:%S") 清理残留测速锁（pid=${_lock_pid:-无}，age=${_lock_age}s）" >> /tmp/upload/ss_log.txt 2>/dev/null
+\t\trm -f /tmp/webtest.lock "${WT_WEBTEST_PID_FILE}" >/dev/null 2>&1
 \tfi
 '''
     if text.count(old) == 1:
