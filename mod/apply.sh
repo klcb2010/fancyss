@@ -369,5 +369,18 @@ fi
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_home_toolbar.py" "${REPO_ROOT}"
 
+# ---------------------------------------------------------------
+# 14) 对所有由 mod 修改的后端脚本做语法检查，避免只通过前端构建
+# ---------------------------------------------------------------
+for script in \
+  ss_config.sh ss_cron.sh ss_rule_update.sh ss_update.sh \
+  ss_update_common.sh ss_admin.sh ss_admin_policy.sh ss_webtest.sh; do
+  target="${REPO_ROOT}/fancyss/scripts/${script}"
+  if [ -f "${target}" ]; then
+    bash -n "${target}" || { echo "ERROR: shell syntax check failed: ${target}"; exit 1; }
+  fi
+done
+node --check "${REPO_ROOT}/fancyss/res/ss-admin.js"
+echo "    mod shell/JS syntax checks: passed"
 
 echo ">>> mod/apply.sh: done"
