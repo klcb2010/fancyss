@@ -39,47 +39,47 @@ if asp.exists():
         print("    web ui: upstream uses the new shunt-v2 UI; legacy auto-update controls skipped")
     else:
         if MARK in s:
-        print("    web ui: already patched")
-    else:
-        ok = True
-    
-        # 1a) 配置字段列表（页面初始化时从 dbus 读取）
-        anchor = '\t  "ss_basic_rule_update_time",\n'
-        if s.count(anchor) == 1:
-            s = s.replace(
-                anchor,
-                anchor
-                + '\t  "ss_basic_auto_update",\n'
-                + '\t  "ss_basic_auto_update_time",\n'
-                + '\t  "ss_basic_auto_update_min",\n'
-                + '\t  "ss_basic_auto_update_week",\n'
-                + '\t  "ss_basic_auto_update_day",\n',
-            )
+            print("    web ui: already patched")
         else:
-            ok = False
-            warn("field list anchor not found")
+            ok = True
     
-        # 1b) 显隐联动
-        vis_candidates = [
-            '\tshowhide("ss_basic_rule_update_time", showHour);\n',
-            '\tshowhide("ss_basic_rule_update_time", a);\n',
-        ]
-        anchor = next((c for c in vis_candidates if s.count(c) == 1), None)
-        if anchor:
-            s = s.replace(
-                anchor,
-                anchor
-                + '\tvar _auel = document.getElementById("ss_basic_auto_update");\n'
-                + '\tif (_auel) {\n'
-                + '\t\tvar _aumode = String(_auel.value || "1");\n'
-                + '\t}\n',
-            )
-        else:
-            ok = False
-            warn("update_visibility anchor not found")
+            # 1a) 配置字段列表（页面初始化时从 dbus 读取）
+            anchor = '\t  "ss_basic_rule_update_time",\n'
+            if s.count(anchor) == 1:
+                s = s.replace(
+                    anchor,
+                    anchor
+                    + '\t  "ss_basic_auto_update",\n'
+                    + '\t  "ss_basic_auto_update_time",\n'
+                    + '\t  "ss_basic_auto_update_min",\n'
+                    + '\t  "ss_basic_auto_update_week",\n'
+                    + '\t  "ss_basic_auto_update_day",\n',
+                )
+            else:
+                ok = False
+                warn("field list anchor not found")
     
-        # 独立显隐函数：不依赖规则更新的预览/显隐逻辑。
-        vis_func = """function update_auto_update_visibility() {
+            # 1b) 显隐联动
+            vis_candidates = [
+                '\tshowhide("ss_basic_rule_update_time", showHour);\n',
+                '\tshowhide("ss_basic_rule_update_time", a);\n',
+            ]
+            anchor = next((c for c in vis_candidates if s.count(c) == 1), None)
+            if anchor:
+                s = s.replace(
+                    anchor,
+                    anchor
+                    + '\tvar _auel = document.getElementById("ss_basic_auto_update");\n'
+                    + '\tif (_auel) {\n'
+                    + '\t\tvar _aumode = String(_auel.value || "1");\n'
+                    + '\t}\n',
+                )
+            else:
+                ok = False
+                warn("update_visibility anchor not found")
+    
+            # 独立显隐函数：不依赖规则更新的预览/显隐逻辑。
+            vis_func = """function update_auto_update_visibility() {
     	var modeEl = E("ss_basic_auto_update");
     	if (!modeEl) return;
     	var mode = String(modeEl.value || "1");
@@ -88,104 +88,104 @@ if asp.exists():
     	showhide("ss_basic_auto_update_time", mode !== "0");
     	showhide("ss_basic_auto_update_min", mode !== "0");
     }"""
-        if "function update_auto_update_visibility()" not in s:
-            vis_anchor = "function update_visibility() {"
-            if s.count(vis_anchor) == 1:
-                s = s.replace(vis_anchor, vis_func + vis_anchor, 1)
-            else:
-                ok = False
-                warn("update_visibility function anchor not found")
+            if "function update_auto_update_visibility()" not in s:
+                vis_anchor = "function update_visibility() {"
+                if s.count(vis_anchor) == 1:
+                    s = s.replace(vis_anchor, vis_func + vis_anchor, 1)
+                else:
+                    ok = False
+                    warn("update_visibility function anchor not found")
     
-        # 在统一显隐入口调用，并由插件周期下拉框直接触发。
-        s = s.replace(
-            "\tupdate_rule_schedule_visibility();\n",
-            "\tupdate_rule_schedule_visibility();\n"
-            + '\t$(document).off("change.autoUpdate", "#ss_basic_auto_update").on("change.autoUpdate", "#ss_basic_auto_update", update_auto_update_visibility);\n'
-            + "\tupdate_auto_update_visibility();\n",
-            1,
-        )
-        s = s.replace(
-            "id:'ss_basic_auto_update', type:'select', func:'u',",
-            "id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"',",
-            1,
-        )
-    
-        # 设置页 tab 9 显示完成后再执行一次，确保控件已进入 DOM。
-        tab_anchor = "\t\tupdate_visibility();\n\t},\n\t10: function()"
-        if s.count(tab_anchor) == 1:
+            # 在统一显隐入口调用，并由插件周期下拉框直接触发。
             s = s.replace(
-                tab_anchor,
-                "\t\tupdate_visibility();\n\t\tupdate_auto_update_visibility();\n\t},\n\t10: function()",
+                "\tupdate_rule_schedule_visibility();\n",
+                "\tupdate_rule_schedule_visibility();\n"
+                + '\t$(document).off("change.autoUpdate", "#ss_basic_auto_update").on("change.autoUpdate", "#ss_basic_auto_update", update_auto_update_visibility);\n'
+                + "\tupdate_auto_update_visibility();\n",
                 1,
             )
-        else:
-            ok = False
-            warn("settings tab visibility anchor not found")
-    
-        # 1c) 保存逻辑
-        anchor = "\tif (arg == 1) {\n"
-        block = (
-            "\tif (arg == 3) {\n"
-            '\t\tdbus_post["ss_basic_auto_update"] = E("ss_basic_auto_update").value;\n'
-            '\t\tdbus_post["ss_basic_auto_update_time"] = E("ss_basic_auto_update_time").value;\n'
-            '\t\tdbus_post["ss_basic_auto_update_min"] = E("ss_basic_auto_update_min").value;\n'
-            '\t\tdbus_post["ss_basic_auto_update_week"] = E("ss_basic_auto_update_week").value;\n'
-            '\t\tdbus_post["ss_basic_auto_update_day"] = E("ss_basic_auto_update_day").value;\n'
-            '\t\tpush_data("ss_update.sh", "cron", dbus_post);\n'
-            "\t\treturn;\n"
-            "\t}\n"
-        )
-        if s.count(anchor) == 1:
-            s = s.replace(anchor, block + anchor)
-        else:
-            ok = False
-            warn("updatelist anchor not found")
-    
-        # 1d) 表格新行（紧跟「规则定时更新任务」的保存按钮）
-        marker = "onclick=\"updatelist(1)\">保存设置</a>' },"
-        idx = s.find(marker)
-        if idx > 0:
-            line_start = s.rfind("\n", 0, idx) + 1
-            prefix = s[line_start:idx]
-            prefix = prefix[: len(prefix) - len(prefix.lstrip())]
-            # 该行是「规则定时更新任务」multi 数组的最后一项，
-            # 新行必须插在数组结束标记 ]}, 之后，否则会被并入上一行而不渲染。
-            line_end = s.find("\n", idx)
-            if line_end < 0:
-                line_end = len(s)
-            else:
-                line_end += 1
-            close = s.find("]},\n", line_end)
-            if close < 0:
-                raise SystemExit("ERROR: rule update row close marker not found")
-            # 新行与其它 title 行同缩进（取 ]}, 所在行的前导空白）
-            close_line_start = s.rfind("\n", 0, close) + 1
-            prefix = s[close_line_start:close]
-            line_end = close + len("]},\n")
-            row = (
-                prefix + "{ title: '插件自动更新', hint:'44', multi: [\n"
-                + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"', style:'width:auto', options:[[\"1\", \"每天\"], [\"2\", \"每周\"], [\"3\", \"每月\"], [\"0\", \"禁用\"]], value:'1'},\n"
-                + prefix + "\t{ id:'ss_basic_auto_update_week', type:'select', func:'u', style:'width:auto', options:option_rule_week, value:'1'},\n"
-                + prefix + "\t{ id:'ss_basic_auto_update_day', type:'select', func:'u', style:'width:auto', options:option_rule_day, value:'1'},\n"
-                + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', func:'u', style:'width:auto', options:option_ruleu, value:'4'},\n"
-                + prefix + "\t{ id:'ss_basic_auto_update_min', type:'select', func:'u', style:'width:auto', options:option_rule_min, value:'30'},\n"
-                + prefix + "\t{ suffix: '&nbsp;<a type=\"button\" class=\"ss_btn\" style=\"cursor:pointer\" onclick=\"updatelist(3)\">保存设置</a>' },\n"
-                + prefix + "]},\n"
+            s = s.replace(
+                "id:'ss_basic_auto_update', type:'select', func:'u',",
+                "id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"',",
+                1,
             )
-            s = s[:line_end] + row + s[line_end:]
-        else:
-            ok = False
-            warn("rule update row not found")
     
-        if not ok:
-            raise SystemExit("ERROR: auto-update web UI patch incomplete; refusing to build a broken package")
+            # 设置页 tab 9 显示完成后再执行一次，确保控件已进入 DOM。
+            tab_anchor = "\t\tupdate_visibility();\n\t},\n\t10: function()"
+            if s.count(tab_anchor) == 1:
+                s = s.replace(
+                    tab_anchor,
+                    "\t\tupdate_visibility();\n\t\tupdate_auto_update_visibility();\n\t},\n\t10: function()",
+                    1,
+                )
+            else:
+                ok = False
+                warn("settings tab visibility anchor not found")
     
-        # 防止 Python 字符串转义错误把字面量 \\t / \\n 写进 ASP JavaScript。
-        if "\\\\t\\\\tupdate_visibility" in s or "\\\\n\\\\tupdate_auto_update_visibility" in s:
-            raise SystemExit("ERROR: invalid escaped JavaScript inserted in settings tab callback")
+            # 1c) 保存逻辑
+            anchor = "\tif (arg == 1) {\n"
+            block = (
+                "\tif (arg == 3) {\n"
+                '\t\tdbus_post["ss_basic_auto_update"] = E("ss_basic_auto_update").value;\n'
+                '\t\tdbus_post["ss_basic_auto_update_time"] = E("ss_basic_auto_update_time").value;\n'
+                '\t\tdbus_post["ss_basic_auto_update_min"] = E("ss_basic_auto_update_min").value;\n'
+                '\t\tdbus_post["ss_basic_auto_update_week"] = E("ss_basic_auto_update_week").value;\n'
+                '\t\tdbus_post["ss_basic_auto_update_day"] = E("ss_basic_auto_update_day").value;\n'
+                '\t\tpush_data("ss_update.sh", "cron", dbus_post);\n'
+                "\t\treturn;\n"
+                "\t}\n"
+            )
+            if s.count(anchor) == 1:
+                s = s.replace(anchor, block + anchor)
+            else:
+                ok = False
+                warn("updatelist anchor not found")
     
-        write(asp, s)
-        print("    web ui: patched and validated")
+            # 1d) 表格新行（紧跟「规则定时更新任务」的保存按钮）
+            marker = "onclick=\"updatelist(1)\">保存设置</a>' },"
+            idx = s.find(marker)
+            if idx > 0:
+                line_start = s.rfind("\n", 0, idx) + 1
+                prefix = s[line_start:idx]
+                prefix = prefix[: len(prefix) - len(prefix.lstrip())]
+                # 该行是「规则定时更新任务」multi 数组的最后一项，
+                # 新行必须插在数组结束标记 ]}, 之后，否则会被并入上一行而不渲染。
+                line_end = s.find("\n", idx)
+                if line_end < 0:
+                    line_end = len(s)
+                else:
+                    line_end += 1
+                close = s.find("]},\n", line_end)
+                if close < 0:
+                    raise SystemExit("ERROR: rule update row close marker not found")
+                # 新行与其它 title 行同缩进（取 ]}, 所在行的前导空白）
+                close_line_start = s.rfind("\n", 0, close) + 1
+                prefix = s[close_line_start:close]
+                line_end = close + len("]},\n")
+                row = (
+                    prefix + "{ title: '插件自动更新', hint:'44', multi: [\n"
+                    + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"', style:'width:auto', options:[[\"1\", \"每天\"], [\"2\", \"每周\"], [\"3\", \"每月\"], [\"0\", \"禁用\"]], value:'1'},\n"
+                    + prefix + "\t{ id:'ss_basic_auto_update_week', type:'select', func:'u', style:'width:auto', options:option_rule_week, value:'1'},\n"
+                    + prefix + "\t{ id:'ss_basic_auto_update_day', type:'select', func:'u', style:'width:auto', options:option_rule_day, value:'1'},\n"
+                    + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', func:'u', style:'width:auto', options:option_ruleu, value:'4'},\n"
+                    + prefix + "\t{ id:'ss_basic_auto_update_min', type:'select', func:'u', style:'width:auto', options:option_rule_min, value:'30'},\n"
+                    + prefix + "\t{ suffix: '&nbsp;<a type=\"button\" class=\"ss_btn\" style=\"cursor:pointer\" onclick=\"updatelist(3)\">保存设置</a>' },\n"
+                    + prefix + "]},\n"
+                )
+                s = s[:line_end] + row + s[line_end:]
+            else:
+                ok = False
+                warn("rule update row not found")
+    
+            if not ok:
+                raise SystemExit("ERROR: auto-update web UI patch incomplete; refusing to build a broken package")
+    
+            # 防止 Python 字符串转义错误把字面量 \\t / \\n 写进 ASP JavaScript。
+            if "\\\\t\\\\tupdate_visibility" in s or "\\\\n\\\\tupdate_auto_update_visibility" in s:
+                raise SystemExit("ERROR: invalid escaped JavaScript inserted in settings tab callback")
+    
+            write(asp, s)
+            print("    web ui: patched and validated")
     
     
 
