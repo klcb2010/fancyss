@@ -42,8 +42,21 @@ if "fss_fork_update_repo" not in s:
     elif 'repo: "klcb2010/fancyss",' not in s:
         raise SystemExit("ERROR: ss_update.sh fallback repository anchor not found")
     s = s.replace("tag: $root.version,", 'tag: ("v" + $root.version),', 1)
+    # Preserve the previous mod behavior: run one delayed batch latency test
+    # after a successful package install so the node list is populated immediately.
+    if "fss_post_update_webtest" not in s:
+        install_anchor = 'install_verified_package "$work/package.tar.gz" "$online" "$arch" "$edition" || return 1\n'
+        webtest = install_anchor + """\t# fss_post_update_webtest: repopulate latency values after package installation.
+\tif [ -x /koolshare/scripts/ss_webtest.sh ]; then
+\t\t( sleep 20; /bin/sh /koolshare/scripts/ss_webtest.sh 2 >/dev/null 2>&1 ) >/dev/null 2>&1 &
+\t\tupdate_log "升级后已排队一次延迟测速。"
+\tfi
+"""
+        if install_anchor not in s:
+            raise SystemExit("ERROR: ss_update.sh post-install webtest anchor not found")
+        s = s.replace(install_anchor, webtest, 1)
     write(update, s)
-    print("    ss_update.sh: fork release URLs and four-part version validation patched")
+    print("    ss_update.sh: fork release URLs, four-part versions and post-update test patched")
 else:
     print("    ss_update.sh: fork update source already patched")
 
