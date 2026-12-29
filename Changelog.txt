@@ -1,5 +1,11 @@
 fancyss Changelog
 
+3.7.1.3（20261229）
+   - update	mod: skip legacy auto-update UI injection on shunt-v2
+   - update	mod: guard legacy UI patches on upstream v3.7 UI
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+
 3.7.1.2（20261229）
    - update	sync upstream + auto patch
    - update	auto resolve merge conflicts
