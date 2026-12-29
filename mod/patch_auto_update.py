@@ -480,9 +480,9 @@ config = ROOT / "fancyss/ss/ssconfig.sh"
 if config.exists():
     s = read(config)
     if "[fss_auto_update_boot]" not in s:
-        anchor = "write_cron_job() {\\n"
+        anchor = "write_cron_job() {\n"
         if s.count(anchor) == 1:
-            s = s.replace(anchor, AUTO_BOOT_CRON_FUNCTION + "\\n" + anchor, 1)
+            s = s.replace(anchor, AUTO_BOOT_CRON_FUNCTION + "\n" + anchor, 1)
         else:
             warn("ssconfig.sh: write_cron_job anchor not found for boot scheduler")
     start_anchor = """start)
