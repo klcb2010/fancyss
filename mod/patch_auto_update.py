@@ -33,15 +33,16 @@ def warn(msg):
 # 1) Web UI
 # --------------------------------------------------------------------------
 asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
-if asp.exists() and "fss_app_v2" not in read(asp):
+if asp.exists():
     s = read(asp)
-elif asp.exists():
-    print("    web ui: upstream uses the new shunt-v2 UI; legacy auto-update controls skipped")
-    if MARK in s:
+    if "fss_app_v2" in s:
+        print("    web ui: upstream uses the new shunt-v2 UI; legacy auto-update controls skipped")
+    else:
+        if MARK in s:
         print("    web ui: already patched")
     else:
         ok = True
-
+    
         # 1a) 配置字段列表（页面初始化时从 dbus 读取）
         anchor = '\t  "ss_basic_rule_update_time",\n'
         if s.count(anchor) == 1:
@@ -57,7 +58,7 @@ elif asp.exists():
         else:
             ok = False
             warn("field list anchor not found")
-
+    
         # 1b) 显隐联动
         vis_candidates = [
             '\tshowhide("ss_basic_rule_update_time", showHour);\n',
@@ -76,17 +77,17 @@ elif asp.exists():
         else:
             ok = False
             warn("update_visibility anchor not found")
-
+    
         # 独立显隐函数：不依赖规则更新的预览/显隐逻辑。
         vis_func = """function update_auto_update_visibility() {
-	var modeEl = E("ss_basic_auto_update");
-	if (!modeEl) return;
-	var mode = String(modeEl.value || "1");
-	showhide("ss_basic_auto_update_week", mode === "2");
-	showhide("ss_basic_auto_update_day", mode === "3");
-	showhide("ss_basic_auto_update_time", mode !== "0");
-	showhide("ss_basic_auto_update_min", mode !== "0");
-}"""
+    	var modeEl = E("ss_basic_auto_update");
+    	if (!modeEl) return;
+    	var mode = String(modeEl.value || "1");
+    	showhide("ss_basic_auto_update_week", mode === "2");
+    	showhide("ss_basic_auto_update_day", mode === "3");
+    	showhide("ss_basic_auto_update_time", mode !== "0");
+    	showhide("ss_basic_auto_update_min", mode !== "0");
+    }"""
         if "function update_auto_update_visibility()" not in s:
             vis_anchor = "function update_visibility() {"
             if s.count(vis_anchor) == 1:
@@ -94,7 +95,7 @@ elif asp.exists():
             else:
                 ok = False
                 warn("update_visibility function anchor not found")
-
+    
         # 在统一显隐入口调用，并由插件周期下拉框直接触发。
         s = s.replace(
             "\tupdate_rule_schedule_visibility();\n",
@@ -108,7 +109,7 @@ elif asp.exists():
             "id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"',",
             1,
         )
-
+    
         # 设置页 tab 9 显示完成后再执行一次，确保控件已进入 DOM。
         tab_anchor = "\t\tupdate_visibility();\n\t},\n\t10: function()"
         if s.count(tab_anchor) == 1:
@@ -120,7 +121,7 @@ elif asp.exists():
         else:
             ok = False
             warn("settings tab visibility anchor not found")
-
+    
         # 1c) 保存逻辑
         anchor = "\tif (arg == 1) {\n"
         block = (
@@ -139,7 +140,7 @@ elif asp.exists():
         else:
             ok = False
             warn("updatelist anchor not found")
-
+    
         # 1d) 表格新行（紧跟「规则定时更新任务」的保存按钮）
         marker = "onclick=\"updatelist(1)\">保存设置</a>' },"
         idx = s.find(marker)
@@ -175,16 +176,18 @@ elif asp.exists():
         else:
             ok = False
             warn("rule update row not found")
-
+    
         if not ok:
             raise SystemExit("ERROR: auto-update web UI patch incomplete; refusing to build a broken package")
-
+    
         # 防止 Python 字符串转义错误把字面量 \\t / \\n 写进 ASP JavaScript。
         if "\\\\t\\\\tupdate_visibility" in s or "\\\\n\\\\tupdate_auto_update_visibility" in s:
             raise SystemExit("ERROR: invalid escaped JavaScript inserted in settings tab callback")
-
+    
         write(asp, s)
         print("    web ui: patched and validated")
+    
+    
 
 # --------------------------------------------------------------------------
 # 2) ssconfig.sh：启动/重启时注册定时任务
