@@ -79,8 +79,8 @@ if asp.exists():
 """
     if old_fn in s:
         s = s.replace(old_fn, new_fn, 1)
-        old_re = "|ss_update\\\\.sh)$/.test(String(script || \\"\\")"
-        new_re = "|ss_update\\\\.sh|ss_admin\\\\.sh)$/.test(String(script || \\"\\")"
+        old_re = '|ss_update\\.sh)$/.test(String(script || ""))'
+        new_re = '|ss_update\\.sh|ss_admin\\.sh)$/.test(String(script || ""))'
         if s.count(old_re) == 1: s = s.replace(old_re, new_re, 1)
         write(asp, s); print("    legacy web UI: update action routed through admin RPC")
     elif "[mod-update-plugin-rpc]" in s: print("    legacy web UI: update action already patched")
