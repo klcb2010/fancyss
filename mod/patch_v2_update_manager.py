@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Restore the fork's update schedule controls in the upstream shunt-v2 Vue UI."""
 import pathlib
+import re
 import sys
 ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 def read(path): return path.read_text(encoding="utf-8", errors="surrogateescape")
@@ -156,3 +157,21 @@ if "plugin_auto_update" not in v:
 v = v.replace('<HintLabel text="规则定时更新" hint-key="rule_schedule" />', '<HintLabel text="规则自动更新" hint-key="rule_schedule" />')
 write(view, v)
 print("    Vue update manager: plugin and rule schedule controls ready")
+
+# The Vue source is bundled into shunt-v2.js; bump its query string so browsers
+# do not keep a cached upstream bundle after a mod-only rebuild.
+asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
+if asp.exists():
+    page = read(asp)
+    pattern = re.compile(r'(<script[^>]+src="/res/app/shunt-v2\\.js\\?v=)([^"]+)("></script>)')
+    match = pattern.search(page)
+    if match:
+        current = match.group(2)
+        if not current.endswith("-modui"):
+            page = page[:match.start(2)] + current + "-modui" + page[match.end(2):]
+            write(asp, page)
+            print("    Vue bundle cache version: bumped for mod UI")
+        else:
+            print("    Vue bundle cache version: already bumped")
+    else:
+        print("    WARNING: shunt-v2.js script reference not found; cache version unchanged")
