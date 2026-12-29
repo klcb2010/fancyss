@@ -296,8 +296,8 @@ for path, block in targets:
             "for tag in ssautoupdate ssupdate ssnodeupdate sslatencyjob ss_reboot; do",
         )
         s = s.replace(
-            "case "$tag" in ssupdate|ssnodeupdate|sslatencyjob|ss_reboot)",
-            "case "$tag" in ssautoupdate|ssupdate|ssnodeupdate|sslatencyjob|ss_reboot)",
+            'case "$tag" in ssupdate|ssnodeupdate|sslatencyjob|ss_reboot)',
+            'case "$tag" in ssautoupdate|ssupdate|ssnodeupdate|sslatencyjob|ss_reboot)',
         )
 
     if changed:
