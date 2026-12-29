@@ -273,13 +273,7 @@ for path, block in targets:
         else:
             warn("%s: write_cron_job anchor not found" % path.name)
 
-        anchor_kill = "kill_cron_job() {\n"
-        if s.count(anchor_kill) == 1:
-            s = s.replace(anchor_kill, anchor_kill + "\tcru d ssautoupdate >/dev/null 2>&1\n")
-            changed = True
-        else:
-            warn("%s: kill_cron_job anchor not found" % path.name)
-
+        # Keep ssautoupdate registered when the proxy service is stopped.
     # ss_cron.sh 局部应用时需读取开关字段。
     # 独立判断：旧版本可能只插入了 cron 块、没插 key 列表，不能因为 MARK 存在就跳过。
     if path.name == "ss_cron.sh":
