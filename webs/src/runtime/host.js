@@ -292,6 +292,8 @@ const ALL_SS_INPUT_KEYS = [
   'ss_basic_rule_update', 'ss_basic_rule_update_time', 'ss_basic_rule_update_min', 'ss_basic_rule_update_week',
   'ss_basic_rule_update_day', 'ss_basic_rule_update_inter_pre', 'ss_basic_rule_update_inter_hour',
   'ss_basic_rule_update_inter_day', 'ss_basic_rule_update_custom',
+  'ss_basic_auto_update', 'ss_basic_auto_update_time', 'ss_basic_auto_update_min',
+  'ss_basic_auto_update_week', 'ss_basic_auto_update_day',
   'ssr_subscribe_mode', 'ss_basic_online_links_proxy', 'ss_basic_online_ua',
   'ss_basic_node_update', 'ss_basic_node_update_day', 'ss_basic_node_update_hr',
   'ss_basic_exclude', 'ss_basic_include',
@@ -6066,6 +6068,13 @@ function buildPagesHostBridge() {
         enabled: shellState.enabled,
         pkgType: String(shellState.pkg.type || 'full').toLowerCase(),
         ruleSummary: fallbackSummary,
+        autoUpdateSchedule: {
+          mode: String(db_ss.ss_basic_auto_update || '1'),
+          hour: String(db_ss.ss_basic_auto_update_time || '4'),
+          min: String(db_ss.ss_basic_auto_update_min || '30'),
+          week: String(db_ss.ss_basic_auto_update_week || '1'),
+          day: String(db_ss.ss_basic_auto_update_day || '1'),
+        },
         ruleSchedule: {
           mode: String(db_ss.ss_basic_rule_update || '0'),
           hour: String(db_ss.ss_basic_rule_update_time || '4'),
@@ -6117,6 +6126,30 @@ function buildPagesHostBridge() {
       };
       Object.assign(db_ss, dbus_post);
       push_data('ss_rule_update.sh', 1, dbus_post);
+      return Promise.resolve({ ok: true });
+    },
+    saveAutoUpdateSchedule(sched) {
+      const mode = String(sched.mode || '0');
+      const hour = String(sched.hour || '4');
+      const min = String(sched.min || '30');
+      const week = String(sched.week || '1');
+      const day = String(sched.day || '1');
+      const validInt = (value, low, high) => /^\d+$/.test(value) && Number(value) >= low && Number(value) <= high;
+      if (!['0', '1', '2', '3'].includes(mode)) return Promise.resolve({ ok: false, message: '自动更新周期无效' });
+      if (mode !== '0' && (!validInt(hour, 0, 23) || !validInt(min, 0, 59))) {
+        return Promise.resolve({ ok: false, message: '请选择有效的更新时刻' });
+      }
+      if (mode === '2' && !validInt(week, 1, 7)) return Promise.resolve({ ok: false, message: '请选择有效的星期' });
+      if (mode === '3' && !validInt(day, 1, 31)) return Promise.resolve({ ok: false, message: '请选择有效的日期' });
+      const dbus_post = {
+        ss_basic_auto_update: mode,
+        ss_basic_auto_update_time: hour,
+        ss_basic_auto_update_min: min,
+        ss_basic_auto_update_week: week,
+        ss_basic_auto_update_day: day,
+      };
+      Object.assign(db_ss, dbus_post);
+      push_data('ss_update.sh', 'cron', dbus_post);
       return Promise.resolve({ ok: true });
     },
     updateRulesNow() {
