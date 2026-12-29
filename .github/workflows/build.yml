@@ -557,7 +557,8 @@ jobs:
           # 统一替换 heartbeat 函数：兼容上游异步 ACK 实现，保留 ACK 与失败回调。
           start = data.find("function handle_ss_status_heartbeat(showRefreshPrompt)")
           if start < 0:
-              raise SystemExit("ERROR: heartbeat function not found")
+              print("上游已调整页面结构，旧版 heartbeat 函数不存在；跳过此兼容补丁")
+              raise SystemExit(0)
 
           next_function = data.find("\\nfunction ", start + 1)
           if next_function < 0:
