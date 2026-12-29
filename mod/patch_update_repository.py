@@ -41,6 +41,7 @@ if "fss_fork_update_repo" not in s:
         s = s.replace('repo: "hq450/fancyss",', 'repo: "klcb2010/fancyss",', 1)
     elif 'repo: "klcb2010/fancyss",' not in s:
         raise SystemExit("ERROR: ss_update.sh fallback repository anchor not found")
+    s = s.replace("tag: $root.version,", 'tag: ("v" + $root.version),', 1)
     write(update, s)
     print("    ss_update.sh: fork release URLs and four-part version validation patched")
 else:
