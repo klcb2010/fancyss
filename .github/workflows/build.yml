@@ -17,7 +17,7 @@ on:
 # 同一分支的正式构建串行执行；版本递增提交由构建流程自行触发的后续运行会直接跳过。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: "${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message || '', 'auto resolve merge conflicts') && !startsWith(github.event.head_commit.message || '', 'sync upstream + auto patch') && !startsWith(github.event.head_commit.message || '', 'chore: bump version') && !startsWith(github.event.head_commit.message || '', 'chore: changelog for v') }}"
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
