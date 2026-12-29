@@ -334,11 +334,11 @@ if partial.exists():
 # --------------------------------------------------------------------------
 AUTO_CRU_FUNCTION = """# [fss_auto_update_cru] Apply only the plugin auto-update cron entry.
 auto_update_cron_expr() {
-\tlocal mode="\${ss_basic_auto_update:-1}"
-\tlocal hour="\${ss_basic_auto_update_time:-4}"
-\tlocal min="\${ss_basic_auto_update_min:-30}"
-\tlocal week="\${ss_basic_auto_update_week:-1}"
-\tlocal day="\${ss_basic_auto_update_day:-1}"
+\tlocal mode="${ss_basic_auto_update:-1}"
+\tlocal hour="${ss_basic_auto_update_time:-4}"
+\tlocal min="${ss_basic_auto_update_min:-30}"
+\tlocal week="${ss_basic_auto_update_week:-1}"
+\tlocal day="${ss_basic_auto_update_day:-1}"
 \trule_update_uint_in_range "$hour" 0 23 || return 1
 \trule_update_uint_in_range "$min" 0 59 || return 1
 \thour=$(rule_update_strip_zeros "$hour")
@@ -365,7 +365,7 @@ change_auto_cru() {
 \tlocal schedule rc
 \tread_cron_settings || return 1
 \tcru d ssautoupdate >/dev/null 2>&1 || :
-\tif [ "\${ss_basic_auto_update:-1}" = "0" ]; then
+\tif [ "${ss_basic_auto_update:-1}" = "0" ]; then
 \t\tupdate_log "插件自动更新已关闭。"
 \t\treturn 0
 \tfi
