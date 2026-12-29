@@ -152,33 +152,7 @@ template_block = """    <section class="fss-kv-card">
       <template v-if="!noNodes">"""
 if "plugin_auto_update" not in v:
     v = replace_once(v, template_anchor, template_block, "Vue plugin auto-update UI")
-v = v.replace('              <option value="4">每隔</option>\n              <option value="5">自定义小时</option>\n', '')
-obsolete = """            <select v-if="showRuleInterHour" v-model="ruleSched.interHour" class="fss-select fss-sched-sel" aria-label="间隔小时">
-              <option v-for="h in ['1','2','3','4','6','8','12']" :key="h" :value="h">{{ h }}</option>
-            </select>
-            <select v-if="showRuleInterDay" v-model="ruleSched.interDay" class="fss-select fss-sched-sel" aria-label="间隔天数">
-              <option v-for="d in 30" :key="d" :value="String(d)">{{ d }}</option>
-            </select>
-            <select v-if="showRuleInter" v-model="ruleSched.interPre" class="fss-select fss-sched-sel" aria-label="间隔单位">
-              <option value="2">小时</option>
-              <option value="3">天</option>
-            </select>
-            <input
-              v-if="showRuleCustom"
-              v-model="ruleSched.custom"
-              type="text"
-              class="fss-input fss-mono fss-sched-custom"
-              placeholder="5,17"
-              aria-label="自定义更新小时"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              data-bwignore="true"
-            />
-"""
-if obsolete in v: v = v.replace(obsolete, "", 1)
+# Keep upstream rule scheduling modes (interval and custom-hour modes) intact.
 v = v.replace('<HintLabel text="规则定时更新" hint-key="rule_schedule" />', '<HintLabel text="规则自动更新" hint-key="rule_schedule" />')
-v = v.replace("const showRuleInter = computed(() => ruleSched.value.mode === '4');\nconst showRuleInterHour = computed(() => ruleSched.value.mode === '4' && ruleSched.value.interPre === '2');\nconst showRuleInterDay = computed(() => ruleSched.value.mode === '4' && ruleSched.value.interPre === '3');\nconst showRuleCustom = computed(() => ruleSched.value.mode === '5');\n", "")
-v = v.replace("const showRuleHour = computed(() => ['1', '2', '3'].includes(ruleSched.value.mode) || (ruleSched.value.mode === '4' && ruleSched.value.interPre === '3'));", "const showRuleHour = computed(() => ['1', '2', '3'].includes(ruleSched.value.mode));")
 write(view, v)
 print("    Vue update manager: plugin and rule schedule controls ready")
