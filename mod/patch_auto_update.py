@@ -379,7 +379,7 @@ if cron_lib.exists():
     if "[fss_auto_update_cru]" in s:
         print("    ss_cron.sh: dedicated auto-update cron action already patched")
     else:
-        anchor = "write_cron_job() {\\\\n"
+        anchor = "write_cron_job() {\n"
         if s.count(anchor) == 1:
             write(cron_lib, s.replace(anchor, AUTO_CRU_FUNCTION + "\n" + anchor, 1))
             print("    ss_cron.sh: dedicated auto-update cron action patched")
