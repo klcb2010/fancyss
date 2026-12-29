@@ -290,6 +290,16 @@ for path, block in targets:
         else:
             warn("ss_cron.sh: read_cron_settings key list not found")
 
+        # Include the auto-update tag in cron backup/restore handling.
+        s = s.replace(
+            "for tag in ssupdate ssnodeupdate sslatencyjob ss_reboot; do",
+            "for tag in ssautoupdate ssupdate ssnodeupdate sslatencyjob ss_reboot; do",
+        )
+        s = s.replace(
+            "case "$tag" in ssupdate|ssnodeupdate|sslatencyjob|ss_reboot)",
+            "case "$tag" in ssautoupdate|ssupdate|ssnodeupdate|sslatencyjob|ss_reboot)",
+        )
+
     if changed:
         write(path, s)
         print("    %s: patched" % path.name)
