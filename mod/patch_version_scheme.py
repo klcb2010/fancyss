@@ -77,3 +77,47 @@ else:
 
 write(asp, s)
 print("    version compare: patched" if changed >= 2 else "    version compare: partially patched")
+
+# ---------------------------------------------------------------- Vue 3 four-part comparator
+utils = ROOT / "webs/src/runtime/utils.js"
+if utils.exists():
+    u = read(utils)
+    if "fss_four_part_version" in u:
+        print("    Vue version compare: already supports four-part versions")
+    else:
+        old_parse = """function parseSemverParts(v) {
+  const s = String(v || '').trim().replace(/^v/i, '');
+  const m = s.match(/^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$/);
+  if (!m) {
+    const nums = s.split('.').map((x) => parseInt(x, 10) || 0);
+    return { core: [nums[0] || 0, nums[1] || 0, nums[2] || 0], pre: [] };
+  }
+  return {
+    core: [parseInt(m[1], 10) || 0, parseInt(m[2], 10) || 0, parseInt(m[3], 10) || 0],
+    pre: m[4] ? m[4].split('.') : [],
+  };
+}"""
+        new_parse = """// fss_four_part_version: compare upstream version plus local fourth segment.
+function parseSemverParts(v) {
+  const s = String(v || '').trim().replace(/^v/i, '');
+  const m = s.match(/^(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$/);
+  if (!m) {
+    const nums = s.split('.').map((x) => parseInt(x, 10) || 0);
+    return { core: [nums[0] || 0, nums[1] || 0, nums[2] || 0, nums[3] || 0], pre: [] };
+  }
+  return {
+    core: [parseInt(m[1], 10) || 0, parseInt(m[2], 10) || 0, parseInt(m[3], 10) || 0, parseInt(m[4] || '0', 10) || 0],
+    pre: m[5] ? m[5].split('.') : [],
+  };
+}"""
+        if u.count(old_parse) != 1:
+            raise SystemExit("ERROR: Vue semver parser anchor changed; refusing unsafe patch")
+        u = u.replace(old_parse, new_parse, 1)
+        old_loop = "  for (let i = 0; i < 3; i++) {"
+        if u.count(old_loop) != 1:
+            raise SystemExit("ERROR: Vue semver comparison loop anchor changed")
+        u = u.replace(old_loop, "  for (let i = 0; i < 4; i++) {", 1)
+        write(utils, u)
+        print("    Vue version compare: four-part comparator injected")
+else:
+    print("    WARNING: Vue runtime utils.js not found")
