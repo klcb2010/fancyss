@@ -49,7 +49,7 @@ import re
 asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
 if asp.exists():
     page = asp.read_text(encoding="utf-8", errors="surrogateescape")
-    pattern = re.compile(r'(<script[^>]+src="/res/ss-admin\\.js\\?v=)([^"]+)("></script>)')
+    pattern = re.compile(r'(<script[^>]+src="/res/ss-admin\.js\?v=)([^"]+)("></script>)')
     match = pattern.search(page)
     if match:
         current = match.group(2)
