@@ -14,11 +14,10 @@ on:
       - "security/xray-mptcp-2026"
   workflow_dispatch:
 
-# 同一分支的正式构建必须串行，避免多个运行同时递增版本、写入 Changelog 或推送源码缓存。
-# 不取消正在运行的构建；等待中的运行启动后会重新读取分支最新提交。
+# 新的源码提交取消过期构建；工作流自己生成的同步/版本/Changelog 提交不取消当前构建。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message || '', 'auto resolve merge conflicts') && !startsWith(github.event.head_commit.message || '', 'sync upstream + auto patch') && !startsWith(github.event.head_commit.message || '', 'chore: bump version') && !startsWith(github.event.head_commit.message || '', 'chore: changelog for v') }}
 
 jobs:
   build-and-release:
@@ -127,7 +126,7 @@ jobs:
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest")"
           release_tag="$(jq -r '.tag_name // empty' <<< "${release_json}")"
-          expected_assets='["fancyss_hnd_full.tar.gz","fancyss_hnd_v8_full.tar.gz","fancyss_qca_full.tar.gz","fancyss_arm_full.tar.gz","fancyss_mtk_full.tar.gz","fancyss_ipq32_full.tar.gz","fancyss_ipq64_full.tar.gz","version.json.js"]'
+          expected_assets='["fancyss_hnd_full.tar.gz","fancyss_hnd_v8_full.tar.gz","fancyss_qca_full.tar.gz","fancyss_arm_full.tar.gz","fancyss_mtk_full.tar.gz","fancyss_ipq32_full.tar.gz","fancyss_ipq64_full.tar.gz","version.json.js","release-index.json"]'
           missing_assets="$(jq -r --argjson expected "${expected_assets}" '
             .assets // [] | [.[].name] as $actual |
             $expected[] | select(. as $name | $actual | index($name) | not)
@@ -654,6 +653,44 @@ jobs:
           echo "全部 7 个平台安装包及版本清单均已生成"
           ls -lh packages/*.tar.gz packages/version.json.js
 
+      - name: Generate fork release index
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r '.version' packages/version.json.js)
+          PACKAGES_JSON='{}'
+          for package in packages/fancyss_*.tar.gz; do
+            [ -s "$package" ] || continue
+            file="${package##*/}"
+            key="${file#fancyss_}"
+            key="${key%.tar.gz}"
+            expected_sha=$(jq -r --arg key "sha256_${key}" '.[$key] // ""' packages/version.json.js)
+            actual_sha=$(sha256sum "$package" | awk '{print $1}')
+            if [ -z "$expected_sha" ] || [ "$expected_sha" != "$actual_sha" ]; then
+              echo "ERROR: ${file} SHA256 与 version.json.js 不一致"
+              exit 1
+            fi
+            size=$(wc -c < "$package" | tr -d '[:space:]')
+            PACKAGES_JSON=$(jq -c --arg key "$key" --arg file "$file" --arg sha "$actual_sha" --argjson size "$size" '. + {($key): {file: $file, sha256: $sha, size: $size}}' <<< "$PACKAGES_JSON")
+          done
+          if [ "$PACKAGES_JSON" = "{}" ]; then
+            echo "ERROR: 没有可写入 release-index.json 的安装包"
+            exit 1
+          fi
+          PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          NOTES_JSON=$(sed -n '1,30p' Changelog.txt | jq -Rsc 'split("\n") | map(select(length > 0))')
+          jq -n \
+            --arg version "$VERSION" \
+            --arg tag "v${VERSION}" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg published "$PUBLISHED_AT" \
+            --argjson packages "$PACKAGES_JSON" \
+            --argjson notes "$NOTES_JSON" \
+            '{schema:1,name:"fancyss",repo:$repo,updated_at:$published,stable:{version:$version,tag:$tag,prerelease:false,published_at:$published,notes:$notes,packages:$packages},prerelease:null}' \
+            > packages/release-index.json
+          jq -e --arg version "$VERSION" '.repo == "klcb2010/fancyss" and .stable.version == $version and (.stable.packages|length)>0' packages/release-index.json >/dev/null
+          echo "已生成指向 ${GITHUB_REPOSITORY} 的正式版 release-index.json（v${VERSION}）"
+
       # =========================
       # 13. release info
       # =========================
@@ -690,6 +727,7 @@ jobs:
           files: |
             packages/*.tar.gz
             packages/version.json.js
+            packages/release-index.json
           fail_on_unmatched_files: true
           overwrite_files: true
           make_latest: true
