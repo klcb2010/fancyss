@@ -50,6 +50,11 @@ const ruleSched = ref({
   custom: '',
 });
 const ruleSchedSaving = ref(false);
+const autoUpdateSched = ref({ mode: '1', hour: '4', min: '30', week: '1', day: '1' });
+const autoUpdateSaving = ref(false);
+const showAutoUpdateWeek = computed(() => autoUpdateSched.value.mode === '2');
+const showAutoUpdateDay = computed(() => autoUpdateSched.value.mode === '3');
+const showAutoUpdateTime = computed(() => autoUpdateSched.value.mode !== '0');
 
 const subTab = ref('profiles'); // 'profiles' | 'uri' | 'file'
 const profiles = ref([]);
@@ -113,11 +118,7 @@ const subPromoAd = computed(() => {
 const ruleSchedulePreview = computed(() => buildRuleSchedulePreview(ruleSched.value));
 const showRuleWeek = computed(() => ruleSched.value.mode === '2');
 const showRuleDay = computed(() => ruleSched.value.mode === '3');
-const showRuleInter = computed(() => ruleSched.value.mode === '4');
-const showRuleInterHour = computed(() => ruleSched.value.mode === '4' && ruleSched.value.interPre === '2');
-const showRuleInterDay = computed(() => ruleSched.value.mode === '4' && ruleSched.value.interPre === '3');
-const showRuleCustom = computed(() => ruleSched.value.mode === '5');
-const showRuleHour = computed(() => ['1', '2', '3'].includes(ruleSched.value.mode) || (ruleSched.value.mode === '4' && ruleSched.value.interPre === '3'));
+const showRuleHour = computed(() => ['1', '2', '3'].includes(ruleSched.value.mode));
 const showRuleMin = computed(() => ruleSched.value.mode !== '0');
 
 const geositeStats = computed(() => {
@@ -152,6 +153,7 @@ async function refreshAll() {
   if (snap) {
     if (snap.ruleSummary) ruleSummary.value = snap.ruleSummary;
     if (snap.ruleSchedule) ruleSched.value = { ...ruleSched.value, ...snap.ruleSchedule };
+    if (snap.autoUpdateSchedule) autoUpdateSched.value = { ...autoUpdateSched.value, ...snap.autoUpdateSchedule };
     if (Array.isArray(snap.profiles)) profiles.value = snap.profiles;
   }
   if (pagesHost.value?.refreshRuleSummary) {
@@ -211,6 +213,23 @@ async function handleSaveRuleSchedule() {
     flashNotice('error', e?.message || '保存规则定时设置失败');
   } finally {
     ruleSchedSaving.value = false;
+  }
+}
+
+async function handleSaveAutoUpdateSchedule() {
+  if (autoUpdateSaving.value) return;
+  autoUpdateSaving.value = true;
+  try {
+    const res = await pagesHost.value?.saveAutoUpdateSchedule?.({ ...autoUpdateSched.value });
+    if (!res || res.ok === false) {
+      flashNotice('error', res?.message || '保存插件自动更新设置失败');
+      return;
+    }
+    flashNotice('success', '插件自动更新设置已保存');
+  } catch (e) {
+    flashNotice('error', e?.message || '保存插件自动更新设置失败');
+  } finally {
+    autoUpdateSaving.value = false;
   }
 }
 
@@ -392,6 +411,46 @@ function executeDangerDelete(action) {
 
     <!-- Unified Single Card: Rules Update (hidden when no nodes) + Subscription Update -->
     <section class="fss-kv-card">
+      <div class="fss-kv-band">
+        <span class="fss-kv-band-left"><span>插件自动更新</span></span>
+        <span class="fss-kv-band-right">
+          <span class="fss-badge" :class="autoUpdateSched.mode === '0' ? 'fss-badge--muted' : 'fss-badge--direct'">
+            {{ autoUpdateSched.mode === '0' ? '定时关闭' : '定时开启' }}
+          </span>
+        </span>
+      </div>
+      <div class="fss-kv-row">
+        <div class="fss-kv-key"><HintLabel text="插件自动更新" hint-key="plugin_auto_update" /></div>
+        <div class="fss-kv-val">
+          <div class="fss-kv-ctrl fss-sched-controls">
+            <select v-model="autoUpdateSched.mode" class="fss-select" aria-label="选择插件自动更新周期">
+              <option value="0">禁用</option>
+              <option value="1">每天</option>
+              <option value="2">每周</option>
+              <option value="3">每月</option>
+            </select>
+            <select v-if="showAutoUpdateWeek" v-model="autoUpdateSched.week" class="fss-select fss-sched-sel" aria-label="选择插件自动更新星期">
+              <option v-for="w in [['1','周一'],['2','周二'],['3','周三'],['4','周四'],['5','周五'],['6','周六'],['7','周日']]" :key="w[0]" :value="w[0]">{{ w[1] }}</option>
+            </select>
+            <select v-if="showAutoUpdateDay" v-model="autoUpdateSched.day" class="fss-select fss-sched-sel" aria-label="选择插件自动更新日期">
+              <option v-for="d in 31" :key="d" :value="String(d)">{{ d }} 日</option>
+            </select>
+            <select v-if="showAutoUpdateTime" v-model="autoUpdateSched.hour" class="fss-select fss-sched-sel" aria-label="选择插件自动更新时间">
+              <option v-for="h in 24" :key="h - 1" :value="String(h - 1)">{{ String(h - 1).padStart(2, '0') }} 时</option>
+            </select>
+            <select v-if="showAutoUpdateTime" v-model="autoUpdateSched.min" class="fss-select fss-sched-sel" aria-label="选择插件自动更新分钟">
+              <option v-for="m in 60" :key="m - 1" :value="String(m - 1)">{{ String(m - 1).padStart(2, '0') }} 分</option>
+            </select>
+            <button type="button" class="fss-form-btn" :disabled="autoUpdateSaving" @click="handleSaveAutoUpdateSchedule">
+              <FssIcon name="check" size="xs" />
+              <span>{{ autoUpdateSaving ? '保存中…' : '保存设置' }}</span>
+            </button>
+          </div>
+          <div class="fss-sched-preview">
+            默认每天 04:30 检查正式版更新；禁用后不会注册自动更新任务。
+          </div>
+        </div>
+      </div>
       <template v-if="!noNodes">
       <!-- Band 1: Rules Update -->
       <div class="fss-kv-band">
@@ -445,7 +504,7 @@ function executeDangerDelete(action) {
       </div>
 
       <div class="fss-kv-row">
-        <div class="fss-kv-key"><HintLabel text="规则定时更新" hint-key="rule_schedule" /></div>
+        <div class="fss-kv-key"><HintLabel text="规则自动更新" hint-key="rule_schedule" /></div>
         <div class="fss-kv-val">
           <div class="fss-kv-ctrl fss-sched-controls">
             <select
@@ -458,8 +517,6 @@ function executeDangerDelete(action) {
               <option value="1">每天</option>
               <option value="2">每周</option>
               <option value="3">每月</option>
-              <option value="4">每隔</option>
-              <option value="5">自定义小时</option>
             </select>
             <select v-if="showRuleWeek" v-model="ruleSched.week" class="fss-select fss-sched-sel" aria-label="选择星期">
               <option v-for="w in [['1','周一'],['2','周二'],['3','周三'],['4','周四'],['5','周五'],['6','周六'],['7','周日']]" :key="w[0]" :value="w[0]">{{ w[1] }}</option>
@@ -467,28 +524,6 @@ function executeDangerDelete(action) {
             <select v-if="showRuleDay" v-model="ruleSched.day" class="fss-select fss-sched-sel" aria-label="选择日期">
               <option v-for="d in 31" :key="d" :value="String(d)">{{ d }} 日</option>
             </select>
-            <select v-if="showRuleInterHour" v-model="ruleSched.interHour" class="fss-select fss-sched-sel" aria-label="间隔小时">
-              <option v-for="h in ['1','2','3','4','6','8','12']" :key="h" :value="h">{{ h }}</option>
-            </select>
-            <select v-if="showRuleInterDay" v-model="ruleSched.interDay" class="fss-select fss-sched-sel" aria-label="间隔天数">
-              <option v-for="d in 30" :key="d" :value="String(d)">{{ d }}</option>
-            </select>
-            <select v-if="showRuleInter" v-model="ruleSched.interPre" class="fss-select fss-sched-sel" aria-label="间隔单位">
-              <option value="2">小时</option>
-              <option value="3">天</option>
-            </select>
-            <input
-              v-if="showRuleCustom"
-              v-model="ruleSched.custom"
-              type="text"
-              class="fss-input fss-mono fss-sched-custom"
-              placeholder="5,17"
-              aria-label="自定义更新小时"
-              autocomplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              data-bwignore="true"
-            />
             <select v-if="showRuleHour" v-model="ruleSched.hour" class="fss-select fss-sched-sel" aria-label="选择小时">
               <option v-for="h in 24" :key="h - 1" :value="String(h - 1)">{{ String(h - 1).padStart(2, '0') }} 时</option>
             </select>
