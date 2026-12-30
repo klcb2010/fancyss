@@ -76,7 +76,7 @@ if "fss_rule_schedule_simple_v2" not in h:
       return Promise.resolve({ ok: true });
     },
     saveAutoUpdateSchedule(sched) {"""
-    h, count = pattern.subn(replacement, h, count=1)
+    h, count = pattern.subn(lambda _match: replacement, h, count=1)
     if count != 1:
         raise SystemExit("ERROR: Vue saveRuleSchedule method boundary not found")
     write(host, h)
