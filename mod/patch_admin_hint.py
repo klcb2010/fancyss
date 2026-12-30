@@ -14,17 +14,17 @@ if not target.exists():
 text = target.read_text(encoding="utf-8", errors="surrogateescape")
 if MARK not in text:
     pattern = re.compile(
-        r"(function\\s+fssAdminSessionHint\\s*\\(\\s*\\)\\s*\\{\\s*)"
-        r"if\\s*\\(\\s*Date\\.now\\(\\)\\s*-\\s*fssAdminLastHint\\s*<\\s*10000\\s*\\)\\s*return\\s*;",
+        r"(function\s+fssAdminSessionHint\s*\(\s*\)\s*\{\s*)"
+        r"if\s*\(\s*Date\.now\(\)\s*-\s*fssAdminLastHint\s*<\s*10000\s*\)\s*return\s*;",
         re.M,
     )
     replacement = (
-        r"\\1// fss_hint_throttle: websocketd restarts can briefly invalidate the page session.\n"
-        r"\\tif (Date.now() - fssAdminLastHint < 120000) return;"
+        r"\1// fss_hint_throttle: websocketd restarts can briefly invalidate the page session.\n"
+        r"\tif (Date.now() - fssAdminLastHint < 120000) return;"
     )
     text, count = pattern.subn(replacement, text, count=1)
     if count != 1:
-        if re.search(r"function\\s+fssAdminSessionHint\\s*\\(\\s*\\)\\s*\\{[\\s\\S]{0,240}Date\\.now\\(\\)\\s*-\\s*fssAdminLastHint\\s*<\\s*120000", text):
+        if re.search(r"function\s+fssAdminSessionHint\s*\(\s*\)\s*\{[\s\S]{0,240}Date\.now\(\)\s*-\s*fssAdminLastHint\s*<\s*120000", text):
             print("    ss-admin.js: 120-second hint throttle already present")
         else:
             raise SystemExit("ERROR: fssAdminSessionHint 10-second throttle anchor not found")
@@ -38,7 +38,7 @@ else:
 asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
 if asp.exists():
     page = asp.read_text(encoding="utf-8", errors="surrogateescape")
-    pattern = re.compile(r'(<script[^>]+src="/res/ss-admin\\.js\\?v=)([^"]+)("></script>)')
+    pattern = re.compile(r'(<script[^>]+src="/res/ss-admin\.js\?v=)([^"]+)("></script>)')
     match = pattern.search(page)
     if not match:
         raise SystemExit("ERROR: ss-admin.js script reference not found; refusing stale cache")
