@@ -60,7 +60,7 @@ if "saveAutoUpdateSchedule(sched)" not in h:
         ss_basic_auto_update_day: day,
       };
       Object.assign(db_ss, dbus_post);
-      push_data('ss_rule_update.sh', 3, dbus_post);
+      push_data('ss_rule_update.sh', 1, dbus_post);
       return Promise.resolve({ ok: true });
     },
     updateRulesNow() {
