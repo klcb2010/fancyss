@@ -7,7 +7,7 @@
 #       这样上游同步（git merge upstream/3.0 -X theirs）不会把改动覆盖掉。
 #
 # 1) mod/files/<仓库相对路径>：整文件覆盖到同路径
-# 2) Module_shadowsocks.asp：把 Web UI「检查并更新」的版本地址指向本仓库
+# 2) 新版 shunt-v2 更新入口由专用补丁接管，不再修改旧 ASP 版本地址
 
 set -euo pipefail
 
@@ -34,49 +34,8 @@ if [ -d "${MOD_DIR}/files" ]; then
 fi
 
 # ---------------------------------------------------------------
-# 2) Web UI 升级地址 -> 本仓库
-# ---------------------------------------------------------------
-WEB_ASP="fancyss/webs/Module_shadowsocks.asp"
-LEGACY_WEB_UI="false"
-if [ -f "${REPO_ROOT}/${WEB_ASP}" ] && ! grep -q 'fss_app_v2' "${REPO_ROOT}/${WEB_ASP}"; then
-  LEGACY_WEB_UI="true"
-fi
-echo ">>> legacy web UI patches: ${LEGACY_WEB_UI}"
-if [ -f "${REPO_ROOT}/${WEB_ASP}" ]; then
-  python3 - "${REPO_ROOT}/${WEB_ASP}" <<'PY'
-import pathlib
-import sys
-
-FORK_URL = "https://api.github.com/repos/klcb2010/fancyss/releases/latest"
-UPSTREAM_MARKERS = (
-    "https://raw.githubusercontent.com/hq450/fancyss/3.0/packages/version.json.js",
-    "https://raw.githubusercontent.com/hq450/fancyss/master/packages/version.json.js",
-    "https://raw.githubusercontent.com/hq450/fancyss/main/packages/version.json.js",
-    "https://raw.githubusercontent.com/klcb2010/fancyss/security/xray-mptcp-2026/packages/version.json.js",
-)
-
-path = pathlib.Path(sys.argv[1])
-# 保持字节级原样：ASP 里可能混有非 UTF-8 内容
-text = path.read_text(encoding="utf-8", errors="surrogateescape")
-
-patched = text
-for marker in UPSTREAM_MARKERS:
-    patched = patched.replace(marker, FORK_URL)
-
-if patched == text:
-    if FORK_URL in text:
-        print("    upgrade url already points to fork")
-    else:
-        print("    WARNING: version.json.js url not found, skipped")
-    sys.exit(0)
-
-path.write_text(patched, encoding="utf-8", errors="surrogateescape")
-print("    upgrade url -> klcb2010/fancyss")
-PY
-fi
-
-# ---------------------------------------------------------------
-# 3) 更新管理页：插件自动更新开关（默认开启）
+# 2) 新版 shunt-v2 更新管理与规则计划
+#    更新源、插件自动更新和规则自动更新均由 Vue / 后端补丁接管。
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_auto_update.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_update_repository.py" "${REPO_ROOT}"
