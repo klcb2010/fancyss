@@ -1,5 +1,14 @@
 fancyss Changelog
 
+3.7.3.1（20261230）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	docs(changelog): merge 3.7.2-3.7.3 changelog and sync release-index notes
+   - update	chore(release): publish fancyss 3.7.3 stable hotfix packages and indexes
+   - update	fix(install): harden loopback curl SOCKS5 probe for tcp6/timeouts and always trust bundled curl-fancyss
+   - update	chore(release): publish fancyss 3.7.2 stable release packages and indexes
+   - update	chore(release): bump version to 3.7.2
+
 3.7.3（20261230）
    - update	同步上游版本；本次上游未提供对应版本的 Changelog 条目。
 
