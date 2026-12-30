@@ -1,15 +1,7 @@
 #!/usr/bin/env python3
-"""延长管理会话失效提示的间隔。
-
-fancyss/res/ss-admin.js 的 fssAdminSessionHint() 在 RPC 被 FSS_DENIED 时
-弹「管理请求未获授权，请确认已登录。」，原本 10 秒节流。
-
-插件升级/应用过程中 install.sh 会重启 websocketd，页面持有的授权 nonce
-必然短暂失效，于是升级期间这个提示会反复弹。改为 120 秒一次，
-既保留真实授权问题的提醒，又避免升级时刷屏。幂等。
-"""
-
+"""Throttle transient unauthorised-session hints during plugin restarts."""
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
@@ -17,47 +9,43 @@ target = ROOT / "fancyss/res/ss-admin.js"
 MARK = "fss_hint_throttle"
 
 if not target.exists():
-    print("    WARNING: fancyss/res/ss-admin.js not found")
-    sys.exit(0)
+    raise SystemExit("ERROR: fancyss/res/ss-admin.js not found")
 
 text = target.read_text(encoding="utf-8", errors="surrogateescape")
-if MARK in text:
+if MARK not in text:
+    pattern = re.compile(
+        r"(function\\s+fssAdminSessionHint\\s*\\(\\s*\\)\\s*\\{\\s*)"
+        r"if\\s*\\(\\s*Date\\.now\\(\\)\\s*-\\s*fssAdminLastHint\\s*<\\s*10000\\s*\\)\\s*return\\s*;",
+        re.M,
+    )
+    replacement = (
+        r"\\1// fss_hint_throttle: websocketd restarts can briefly invalidate the page session.\n"
+        r"\\tif (Date.now() - fssAdminLastHint < 120000) return;"
+    )
+    text, count = pattern.subn(replacement, text, count=1)
+    if count != 1:
+        if re.search(r"function\\s+fssAdminSessionHint\\s*\\(\\s*\\)\\s*\\{[\\s\\S]{0,240}Date\\.now\\(\\)\\s*-\\s*fssAdminLastHint\\s*<\\s*120000", text):
+            print("    ss-admin.js: 120-second hint throttle already present")
+        else:
+            raise SystemExit("ERROR: fssAdminSessionHint 10-second throttle anchor not found")
+    else:
+        target.write_text(text, encoding="utf-8", errors="surrogateescape")
+        print("    ss-admin.js: session hint throttle changed to 120 seconds")
+else:
     print("    ss-admin.js: already patched")
-    sys.exit(0)
 
-old = """var fssAdminLastHint = 0;
-function fssAdminSessionHint() {
-\tif (Date.now()-fssAdminLastHint < 10000) return;
-"""
-
-new = """var fssAdminLastHint = 0;
-function fssAdminSessionHint() {
-\t// fss_hint_throttle: 升级/应用期间 websocketd 会重启、会话短暂失效属正常，
-\t// 放宽到 120 秒一次，避免升级过程中反复弹"管理请求未获授权"。
-\tif (Date.now()-fssAdminLastHint < 120000) return;
-"""
-
-if text.count(old) != 1:
-    print("    WARNING: fssAdminSessionHint anchor not found (%d)" % text.count(old))
-    sys.exit(0)
-
-target.write_text(text.replace(old, new), encoding="utf-8", errors="surrogateescape")
-print("    ss-admin.js: patched")
-
-# 管理会话提示逻辑变更后同步递增静态资源查询版本，兼容新版页面的版本化 URL。
-import re
+# Bust the browser cache whenever this patch is present.
 asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
 if asp.exists():
     page = asp.read_text(encoding="utf-8", errors="surrogateescape")
-    pattern = re.compile(r'(<script[^>]+src="/res/ss-admin\.js\?v=)([^"]+)("></script>)')
+    pattern = re.compile(r'(<script[^>]+src="/res/ss-admin\\.js\\?v=)([^"]+)("></script>)')
     match = pattern.search(page)
-    if match:
-        current = match.group(2)
-        if not current.endswith("-modhint"):
-            page = page[:match.start(2)] + current + "-modhint" + page[match.end(2):]
-            asp.write_text(page, encoding="utf-8", errors="surrogateescape")
-            print("    ss-admin.js cache version: bumped for mod hint")
-        else:
-            print("    ss-admin.js cache version: already bumped")
-    else:
+    if not match:
         raise SystemExit("ERROR: ss-admin.js script reference not found; refusing stale cache")
+    current = match.group(2)
+    if not current.endswith("-modhint"):
+        page = page[:match.start(2)] + current + "-modhint" + page[match.end(2):]
+        asp.write_text(page, encoding="utf-8", errors="surrogateescape")
+        print("    ss-admin.js cache version: bumped for mod hint")
+    else:
+        print("    ss-admin.js cache version: already bumped")
