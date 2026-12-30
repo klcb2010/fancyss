@@ -1,117 +1,29 @@
 fancyss Changelog
 
-3.7.3.1（20261230）
-   - update	sync upstream + auto patch
-   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
-   - update	docs(changelog): merge 3.7.2-3.7.3 changelog and sync release-index notes
-   - update	chore(release): publish fancyss 3.7.3 stable hotfix packages and indexes
-   - update	fix(install): harden loopback curl SOCKS5 probe for tcp6/timeouts and always trust bundled curl-fancyss
-   - update	chore(release): publish fancyss 3.7.2 stable release packages and indexes
-   - update	chore(release): bump version to 3.7.2
+3.7.4（20261231）
+   - add	新增 Mieru 协议全链路支持：将官方 Mieru 客户端原生内嵌至定制版 Xray 核心（`full` 与 `lite` 双包型均可用、零额外旁路进程，整包仅增加约 `230 KB`），支持单端口与端口范围、TCP / UDP 传输（含 IPv6 服务端）、多路复用等级、标准与 `0-RTT (NO_WAIT)` 握手、自定义 MTU 及流量特征，全面打通手动编辑、`mierus://` / `mieru://`（含 Protobuf 格式）分享链接与 Clash/Mihomo YAML 订阅导入、二维码分享、延迟测速、高级分流、虚拟节点优选、无中断热重载、配置备份恢复及链式代理（同时支持前置与落地节点）。
+   - add	优化透明代理嗅探目标域名覆写并在「附加功能 → 代理行为」新增「域名覆写」开关与「排除域名」管理弹窗（默认开启）：定制版 Xray 现将目标域名覆写严格限定在 Web / CDN 端口（`80`、`443`、`8080`、`8443`、`8880` 及 Cloudflare 备用端口 `2052/2053/2082/2083/2086/2087/2095/2096`），非 Web 端口（如 KakaoTalk PC `995`、邮件 `465/587/993`、APNs `5223`、FCM `5228`、MQTT `8883` 等）自动回落为纯路由模式，彻底避免直连动态 IP + 泛用 SNI 的应用被误改写为根域名导致无法登录；内置排除名单同步吸收同类主流插件规则并升级为原生 trie 匹配（`push.apple.com`、`Mijia Cloud`、`dlg.io.mi.com`、`oray.com`、`sunlogin.net`、`vivox.com`、`c2c.wechat.com`、`kakao.com`），且透明代理下命中排除名单或关闭覆写开关时仍完整保留本地 Xray 域名分流（仅不覆写目标 IP）；同时支持用户按需补充自定义排除域名或一键关闭覆写（#34026）。
+   - update	全面打通全站 DBus 读取与控制/写入 RPC 的 WebSocket 优先通道（自动兼容回退 HTTP `/_api/`）：新增 `dbus-bundle` / `dbus-fss` / `dbus-get` 视图与 `__FSS_B64GZ__` 流式 gzip 压缩传输（节点表等大体积读取实测可压缩 8–9 倍且由原 3–4 路并发 `GET /_api/*` 合并为单次 WS 请求）；为 `websocket` 与 `fssAdminControl` / `fssAdminRequest` 新增受同源与会话票据门禁保护的 WS `rpc` 通道（支持单帧指令与单连接大表单流式分片上传，彻底消除大配置/批量链接提交时的连续 `POST /_api/` 分片风暴），并将此前散落的 14 处直调 `/_api/`（节点增删改与排序、链式校验、订阅分组增删、备份/导出/重置/迁移、规则/核心/插件更新、定时重启、界面偏好、自动测速与缓存清理等）全部收口至 `ss_admin.sh` 策略白名单；在 WS 可用的局域网 HTTP 环境下，除登录会话首次 1 次轻量鉴权外全站读写与操作不再触碰固件 `httpd /_api/`（彻底规避老旧 EOF 固件 `httpd` 崩溃风险），在 HTTPS、反向代理或 `:803` 不可达时自动无缝回退 HTTP `/_api/`。
+   - update	重构「DNS 设定 → DNS 重定向」并打通底层防火墙规则（支持 IPv4 / IPv6 同步与 Tier 2 无中断防火墙热切），提供三档模式：默认「劫持到分流 DNS（1053）」、兼容模式「劫持到本机 53 端口（兼容 dnsmasq / AdGuard Home）」（使监听 53 端口的 AdGuard Home 完整保留局域网客户端真实 IP、日志与去广告，同时恢复「自定义 dnsmasq 附加配置」的域名屏蔽、`bogus-nxdomain`、`server=` 等全部规则对局域网设备生效）以及「关闭 DNS 重定向」（适配旁路 AGH / Pi-hole / 内网 AD DNS，同时保留 `1053` 端口防火墙防护）；由于默认将局域网 53 端口直接劫持到 1053 分流 DNS 的效果已经与旧版「替换 dnsmasq」无异且无端口抢占与停用断网风险，不再需要并已移除原「替换 dnsmasq（实验）」开关（#34024）。
+   - fix	修复部分用户在「帐号设置」选择虚拟节点保存/应用时提示「配置存在无效字段，请检查后重试」的问题：自动清洗订阅或手动导入节点名称中的异常控制字符、修正探活参数与回退策略校验边界，并在遇到真实配置异常时明确指出具体位置与原因。
+   - fix	修复「附加功能 → 本机代理 → 配置域名」保存时恒报「保存失败，请检查运行状态后重试」无法使用的问题（同时修复高级分流跳转黑白名单入口未生效及后端错误未透传的问题），保存自定义本机代理域名现可正常热重载分流 DNS 生效而不中断现有代理连接（#34023）。
+   - fix	修复部分自建面板（如 3x-ui）生成的 VLESS 等分享链接在离线导入时静默提示「离线节点解析失败！跳过！」的问题（兼容端口后尾随 `/`、备注或 `spx`/路径中未转义裸 `%`、XHTTP `extra` / FinalMask `fm` 空占位或二次编码 JSON、移动端复制混入不可见空白字符及同源 Trojan/VMess/SS 边界），并在全部链接解析失败时于导入日志中输出脱敏后的具体失败原因。
+   - fix	修复旧主节点被删除、同编号替换或订阅轮转身份后，或存在未应用的高级分流草稿时，改选新主节点重新启动/应用插件报「`节点或规则库有冲突（当前主节点）`」并紧接着报「`error: RevisionConflict`」进入挂起的问题：允许从已失效旧主节点直接切换至新有效主节点、兼容订阅轮转前后的 `fromIdentity` 并平滑对齐分流草稿主节点；全量启动/应用时合并消化节点目录变更事件避免假冲突告警，同时在 DBus 主节点失效时兼容虚拟节点主出口自动锚定或输出明确中文提示。
+   - fix	修复从 `3.6.x`（如 `3.6.11`）原地升级或在新版中恢复 `3.6.x` 配置备份时，因旧版自定义/定制分流规则内混入非标准行（如 3.6.11 原先静默跳过的 `geosite:` 条目、Clash 逗号三段式或带空格写法、无掩码 IPv6、裸 IP/CIDR）或历史残留规则（已清空目标节点、全注释空定制规则、旧 ACL 标志/端口格式）导致高级分流档案转换失败（`InvalidCustomPresets` / `InvalidLegacyRules`）并中断升级或恢复的问题：旧版分流迁移器现自动清洗并按行过滤无效条目、平滑保留其余全部有效定制规则与设备分流配置。
+   - fix	修复「DNS 设定 → Dig 实时诊断」在部分环境下执行时误报「错误：请选择要测试的域名，或填写自定义域名！」的问题：将批量解析测试与 Dig 诊断统一接入受鉴权管理通道并直接透传目标域名（不再依赖 `httpdb` 写入 `skipd` 后回读，同时保留偏好记忆与前端域名规整校验）；同步修复 Dig 诊断结果中 IPv4 解析条数为空、海外 IP 行残留上一条国内 IP 延迟，以及仅切换 Dig 测试域名却误触发「未保存更改」提示的问题。
+   - fix	修复高级分流中启用内置 `Cloudflare` 规则集并置于自定义站点规则（如套 Cloudflare CDN 的第三方站点）上方时，开启 IPv6 代理或关闭「域名覆写」后因该规则集附带全网 `geoip:cloudflare` 网段导致下方站点分流被提前劫持的问题：现将内置预设拆分为纯域名的 `Cloudflare`（默认，仅匹配 Cloudflare 控制台 / Workers / Pages / R2 / 1.1.1.1 / WARP 等 76 条自有域名，不再误伤第三方站点，已有配置升级自动生效）与新增的 `Cloudflare CDN（含 IP）`（`cloudflare-cdn`，同时包含全网 914 条 Cloudflare CDN IPv4/IPv6 网段，供按需选用并附排序提示）。
 
-3.7.3（20261230）
-   - update	同步上游版本；本次上游未提供对应版本的 Changelog 条目。
-
-3.7.1.14（20261230）
-   - update	mod: retain legacy UI detection after update cleanup
-   - update	mod: document current shunt-v2 customization layer
-   - update	mod: remove obsolete legacy update URL rewrite
-   - update	fix: preserve regex escapes in Vue rule schedule patch
-   - update	mod: apply simplified Vue rule schedule patch
-   - update	mod: add simplified rule schedule migration for Vue UI
-
-3.7.1.13（20261230）
-   - update	fix: preserve regex escapes in Vue rule schedule patch
-   - update	mod: apply simplified Vue rule schedule patch
-   - update	mod: add simplified rule schedule migration for Vue UI
-   - update	fix: use dedicated cron-only auto-update settings action
-   - update	fix: correct regex escaping in admin hint patch
-   - update	fix: reliably apply admin session hint throttle to Vue host
-
-3.7.1.12（20261230）
-   - update	mod: apply simplified Vue rule schedule patch
-   - update	mod: add simplified rule schedule migration for Vue UI
-   - update	fix: use dedicated cron-only auto-update settings action
-   - update	fix: correct regex escaping in admin hint patch
-   - update	fix: reliably apply admin session hint throttle to Vue host
-   - update	fix: persist Vue auto-update schedule through settings action
-
-3.7.1.11（20261230）
-   - update	fix: use dedicated cron-only auto-update settings action
-   - update	fix: correct regex escaping in admin hint patch
-   - update	fix: reliably apply admin session hint throttle to Vue host
-   - update	fix: persist Vue auto-update schedule through settings action
-
-3.7.1.10（20261230）
-   - update	mod: retire legacy updater override in favor of Vue RPC backend
-   - update	mod: protect upstream updater from build-custom override
-   - update	mod: preserve patched upstream updater through build-custom
-   - update	mod: restore post-update latency refresh in new updater
-
-3.7.1.9（20261229）
-   - update	mod: validate patched shell and admin JavaScript syntax
-   - update	mod: use v-prefixed fork release tags in legacy fallback
-   - update	mod: apply fork release source and four-part backend version patch
-   - update	mod: target fork release assets and compare four-part versions
-
-3.7.1.8（20261229）
-   - update	mod: correct Vue bundle cache regex
-   - update	mod: bust shunt-v2 bundle cache after UI migration
-   - update	mod: apply home toolbar cleanup to shunt-v2 UI
-   - update	mod: migrate home toolbar cleanup to shunt-v2 Vue
-   - update	mod: fix boot scheduler insertion newline escaping
-
-3.7.1.7（20261229）
-   - update	mod: fix shell variable expansion in webtest lock repair
-   - update	mod: preserve shell variable expansion in cron handler
-   - update	mod: fix cron restore patch quoting
-   - update	mod: include auto-update job in cron restore handling
-   - update	mod: keep auto-update cron independent from proxy service state
-   - update	mod: preserve all upstream rule schedule modes
-   - update	mod: preserve all upstream rule schedule modes
-   - update	mod: keep RPC apply repair when upstream fixes postsave key
-
-3.7.1.6（20261229）
-   - update	mod: fix cron function insertion anchors
-   - update	mod: persist cron-only auto-update save route in Vue injection
-   - update	mod: save plugin auto-update schedule without restarting proxy
-   - update	mod: make plugin auto-update cron executable and save without restart
-   - update	mod: apply Vue update manager migration after upstream sync
-   - update	mod: add shunt-v2 update schedule migration
-   - update	mod: correct admin script cache regex
-   - update	mod: support versioned shunt-v2 admin script cache
-
-3.7.1.5（20261229）
-   - update	mod: route legacy auto-update schedule through config RPC
-   - update	mod: apply plugin auto-update schedule through config RPC
-   - update	mod: restore auto-update controls in shunt-v2 UI
-   - update	mod: expose plugin auto-update schedule to Vue host
-   - update	fix: correct indentation in shunt-v2 auto-update patch
-   - update	fix: skip legacy auto-update UI patch safely on shunt-v2
-
-3.7.1.4（20261229）
-   - update	fix: correct indentation in shunt-v2 auto-update patch
-   - update	fix: skip legacy auto-update UI patch safely on shunt-v2
-   - update	mod: skip legacy auto-update UI injection on shunt-v2
-   - update	mod: guard legacy UI patches on upstream v3.7 UI
-
-3.7.1.3（20261229）
-   - update	mod: skip legacy auto-update UI injection on shunt-v2
-   - update	mod: guard legacy UI patches on upstream v3.7 UI
-   - update	sync upstream + auto patch
-   - update	auto resolve merge conflicts
-
-3.7.1.2（20261229）
-   - update	sync upstream + auto patch
-   - update	auto resolve merge conflicts
-   - update	chore(rules_ng2): auto-update geodata assets (2026-12-30 04:36)
-
-3.7.1.1（20261229）
-   - update	sync upstream + auto patch
-   - update	auto resolve merge conflicts
-   - update	chore(rules_ng2): auto-update geodata assets (2026-12-30 04:36)
-   - update	chore(release): publish fancyss 3.7.1 stable release packages and indexes
-   - update	chore(rules): merge latest 2026-12-29 rules_ng2 from origin/3.0 and rebuild geodata with updated rotlist
+3.7.2 - 3.7.3（20261230）
+   - fix	修复部分安卓设备（尤其是国行 ROM）在使用部分机场或自建节点时 Google Play 商店无法下载或更新应用的问题：定制版 Xray 核心透明代理嗅探在保留海外域名远端解析能力的同时，对 `.cn` 后缀域名保留本地可信 DNS 解析出的目标 IP 发往代理服务端，避免命中服务端防回国规则被拦截；同步在 Xray 分流模式下自动保护 `googleapis.cn`、`connectivitycheck.gstatic.com` 等域名不被「国内常见（chnlist）→ 直连」规则误分流至直连。
+   - fix	修复 ChinaDNS-NG 未手动保存分流策略时后端默认回落为「国内优先」而非「智能模式」的问题，同时确保 GFW 列表模式始终正确加载 `chnroute` 集合避免退化；修复 SmartDNS 在 GFW 列表模式下本机代理列表与防继承跳过列表冲突导致连通性检测域名漏入代理集合的问题。
+   - fix	修复高级分流选择「全局引流」并确认纯全局风险后，后端在生成运行配置阶段仍报「未确认全局引流风险」并触发回滚的问题；同时确保已确认的纯全局配置在后续切换主节点、更新规则库、刷新订阅、调整黑白名单或恢复备份时自动保持有效，不再被重复拦截。
+   - fix	修复「黑白名单」页面新增、修改或清空域名/IP 白名单与黑名单保存时触发热重载校验失败并提示「无法核验主节点或当前策略，未发布修改」的问题：现已完整支持黑白名单规则、DNS 名单与内核 `ipset` 集合的 Tier 3 无中断热重载，同时在热重载预检判定需冷启时自动平滑回退至受控重启（#34017）。
+   - fix	修复依赖机场专属 DNS（如 Nexitally 等定制 DoH 上游）的节点在冷启动、从「已挂起」恢复或使用 SmartDNS 时无法正常解析与启动的问题：在代理核心拉起前即完成本机 `dnsmasq` 与 `:1053` 分流 DNS 衔接并修正专属节点域名分桶，确保首连即命中机场专属 DNS；同步修复 AnyTLS 节点在缓存未命中时测速必败的问题，并补齐本地端口占用、DNS 装配与启动失败的清晰日志诊断。
+   - fix	修复无法恢复 `3.6.x`（如 `3.6.11`）导出的 JSON 配置文件并误报格式错误的问题：在保持 `3.7.x` 签名备份严格校验的同时，为 `3.6.x`（`schema_version=2`）及 `.sh` 旧版备份补齐兼容规整（自动兼容 UTF-8 BOM、过滤旧版导出附带的非本插件键、修正失效节点排序/主节点/故障转移/next_id 引用、规避 `ss_basic_type` 与当前节点能力冲突及旧模式号拦截），并在校验或转换失败时输出具体原因。
+   - fix	修复 GFW 列表模式下 Telegram 客户端因直接连接官方 DC 裸 IP（不走 DNS）而无法登录，以及回国模式下海外访问 Telegram 裸 IP 误绕回国代理的问题：启动及 Tier 3 热重载重建 `gfwlist` 集合时自动预置来自 `geoip.dat` 的 Telegram 全量 IPv4/IPv6 网段及常用海外公共 DNS（Google / Cloudflare / Quad9 / OpenDNS）IP。
+   - fix	修复运行旧版软件中心数据库（`skipdbv2`，常见于 `arm` 2.6.36 及部分 `hnd` 388 固件）的机型在升级安装或启动插件时因读取配置值尾随 `\0` 空字节导致 `node-tool` 报错「`node-tool currently only supports schema2 storage`」或「高级分流档案转换失败」并挂起的问题（#34021, #34022）。
+   - fix	修复部分固件（如 RT-AC1900P 梅林 386.2_0 等）系统 `curl` 虽带 `HTTPS-proxy` 标识但实际忽略 `--socks5-hostname` 参数，导致安装脚本误软链系统 `curl`、插件启动时「代理通道连通性检测失败」并挂起的问题：安装预检改为基于 `/proc/net/tcp` + `/proc/net/tcp6` 避让高位非冲突端口的零外网回环 SOCKS5 实际行为自检，系统 `curl` 未通过时直接信任并安装随包内置的独立静态 `curl-fancyss`（同步将 `arm` 平台 `bin-arm/curl-fancyss` 替换为去 UPX 静态精简版 `curl 8.24.0`，摆脱对固件 `libcurl.so.4` 的依赖）；启动代理通道检测失败日志同步补充 `curl` 退出码与 HTTP 状态码便于排障（#34019）。
+   - fix	修复「详细状态」诊断看板在非 Xray 分流主模式下搭配 AnyTLS / SSR / TUIC / Naïve 节点（同时启用 Xray 设备分流或虚拟节点，或切换设置失败回滚后配置偏移）时误报「核心进程异常停止：未运行组件 `ipt2socks`」并遗漏实际运行中的 `Xray` 进程与旁路监听端口的问题：诊断看板现优先以运行槽位实际核心与模式为准并支持展示旁路监听端口及配置偏移提醒；同时修复运行中切换代理模式、主节点、IPv6、本机代理或 DNS 方案校验失败回滚时未同步恢复已写入的 DBus 设置，导致界面显示与实际运行态不一致的问题（#34020）。
 
 3.7.1（20261229）
    - update	全面打通主出口热重载并大幅优化全链路响应：节点 ↔ 虚拟节点、虚拟节点 ↔ 虚拟节点切换及虚拟节点成员热增删均支持无中断原地热重载，修复虚拟节点切回物理节点时偶发二次重载的问题；深度压缩热重载脚本开销并瘦身内置工具，新增/修改分流规则与出站热重载耗时显著缩短（高性能机型由约 11–14 秒降至约 1.6–3.7 秒）。

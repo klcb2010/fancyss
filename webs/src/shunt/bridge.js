@@ -34,7 +34,8 @@ export const REAL_PRESET_CATALOG = [
   { id: 'google', name: 'Google', label: 'Google', group: '代理与平台', policy: 'proxy', site: ['google'], ip: [], sampleDomains: ['google.com', 'googleapis.com', 'gstatic.com', 'gmail.com'] },
   { id: 'cryptocurrency', name: '加密货币', label: '加密货币', group: '代理与平台', policy: 'proxy', site: ['cryptocurrency'], ip: [], sampleDomains: ['binance.com', 'okx.com', 'coinbase.com', 'bybit.com'] },
   { id: 'paypal', name: 'PayPal', label: 'PayPal', group: '代理与平台', policy: 'proxy', site: ['paypal'], ip: [], sampleDomains: ['paypal.com', 'paypalobjects.com'] },
-  { id: 'cloudflare', name: 'Cloudflare', label: 'Cloudflare', group: '网络与平台', policy: 'proxy', site: ['cloudflare'], ip: ['cloudflare'], sampleDomains: ['cloudflare.com', 'dash.cloudflare.com'], sampleCidrs: ['104.16.0.0/13', '172.64.0.0/13'] },
+  { id: 'cloudflare', name: 'Cloudflare', label: 'Cloudflare', group: '网络与平台', policy: 'proxy', site: ['cloudflare'], ip: [], sampleDomains: ['cloudflare.com', 'dash.cloudflare.com', 'workers.dev', 'pages.dev'] },
+  { id: 'cloudflare-cdn', name: 'Cloudflare CDN（含 IP）', label: 'Cloudflare CDN（含 IP）', group: '网络与平台', policy: 'proxy', site: ['cloudflare'], ip: ['cloudflare'], sampleDomains: ['cloudflare.com', 'dash.cloudflare.com'], sampleCidrs: ['104.16.0.0/13', '172.64.0.0/13'] },
   { id: 'games', name: '游戏平台', label: '游戏平台', group: '网络与平台', policy: 'proxy', site: ['games'], ip: [], sampleDomains: ['steampowered.com', 'epicgames.com', 'nintendo.net'] },
   { id: 'gfw', name: 'GFW 扩展', label: 'GFW 扩展', group: '网络与平台', policy: 'proxy', site: ['gfw'], ip: [], sampleDomains: ['google.com', 'wikipedia.org', 'bbc.com'] },
   { id: 'proxy', name: '代理扩展', label: '代理扩展', group: '网络与平台', policy: 'proxy', site: ['proxy'], ip: [], sampleDomains: ['medium.com', 'reddit.com', 'quora.com'] },
@@ -141,7 +142,8 @@ export function createMockBridge(options = {}) {
       google: { label: 'Google', description: 'Google 搜索、Gmail、Cloud、Workspace 等主域名集', policy: 'proxy', siteCount: 412, ipCount: 0, sources: ['https://github.com/v2fly/domain-list-community/blob/master/data/google'] },
       cryptocurrency: { label: '加密货币', description: 'Binance / OKX / Coinbase / Bybit 等交易所与 Web3 域名', policy: 'proxy', siteCount: 138, ipCount: 0, sources: ['https://github.com/v2fly/domain-list-community/blob/master/data/category-cryptocurrency'] },
       paypal: { label: 'PayPal', description: 'PayPal 国际支付相关域名', policy: 'proxy', siteCount: 18, ipCount: 0, sources: ['https://github.com/v2fly/domain-list-community/blob/master/data/paypal'] },
-      cloudflare: { label: 'Cloudflare', description: 'Cloudflare 控制台与 Anycast IP 段', policy: 'proxy', siteCount: 42, ipCount: 22, sources: ['https://www.cloudflare.com/ips-v4', 'https://www.cloudflare.com/ips-v6'] },
+      cloudflare: { label: 'Cloudflare', description: 'Cloudflare 自有域名（控制台 / Workers / Pages / R2 / 1.1.1.1 / WARP，不含 CDN IP，不误伤第三方站点）', policy: 'proxy', siteCount: 76, ipCount: 0, sources: ['https://raw.githubusercontent.com/666OS/rules/geo/site/cloudflare.txt'] },
+      'cloudflare-cdn': { label: 'Cloudflare CDN（含 IP）', description: 'Cloudflare 域名及全网 CDN IP 段（会匹配所有套 Cloudflare 的第三方网站，请放置于具体站点规则下方）', policy: 'proxy', siteCount: 76, ipCount: 914, sources: ['https://raw.githubusercontent.com/666OS/rules/geo/site/cloudflare.txt', 'https://raw.githubusercontent.com/666OS/rules/geo/ip/cloudflare.txt'] },
       games: { label: '游戏平台', description: 'Steam / Epic / PlayStation / Xbox / Nintendo 商店与联机域名', policy: 'proxy', siteCount: 295, ipCount: 0, sources: ['https://github.com/v2fly/domain-list-community/blob/master/data/category-games'] },
       gfw: { label: 'GFW 扩展', description: 'GFWList 扩展被封锁域名集合', policy: 'proxy', siteCount: 6420, ipCount: 0, sources: ['https://github.com/gfwlist/gfwlist'] },
       proxy: { label: '代理扩展', description: '常见海外社区、技术博客与非大陆域名扩展集', policy: 'proxy', siteCount: 11250, ipCount: 0, sources: ['https://github.com/Loyalsoldier/v2ray-rules-dat'] },
@@ -545,7 +547,7 @@ export function createMockBridge(options = {}) {
       }
       const id = String(n.id);
       const t = Number(n.type);
-      const typeLabel = n.typeName || (t === 8 ? 'HY2' : t === 9 ? 'AnyTLS' : t === 6 ? 'Naïve' : t === 7 ? 'TUIC' : t === 10 ? 'Chain' : 'VLESS');
+      const typeLabel = n.typeName || (t === 8 ? 'HY2' : t === 9 ? 'AnyTLS' : t === 11 ? 'Mieru' : t === 6 ? 'Naïve' : t === 7 ? 'TUIC' : t === 10 ? 'Chain' : 'VLESS');
       secMap.get(key).nodes.push({
         id,
         identity: String(n.identity || ''),
@@ -637,10 +639,10 @@ export function createMockBridge(options = {}) {
         type: t,
         typeLabel: n.typeName || PROTOCOL_TABS.find((p) => p.type === t)?.short || `类型 ${t}`,
         group: n.group || '本地节点',
-        host: n.server || n.hy2_server || n.anytls_server || n.tuic_server || '',
+        host: n.server || n.hy2_server || n.anytls_server || n.mieru_server || n.tuic_server || '',
         airportKey: n.group && n.group !== '手动节点' && n.group !== '本地节点' ? `sub:${n.group}` : '',
         airportName: n.group || '',
-        isQuicUdp: t === 8 || t === 7,
+        isQuicUdp: t === 8 || t === 7 || (t === 11 && String(n.mieru_transport || 'TCP').toUpperCase() === 'UDP'),
       };
       if (!(t === 4 && n.xray_prot === 'socks')) relays.push(entry);
       landings.push(entry);
@@ -653,6 +655,7 @@ export function createMockBridge(options = {}) {
     if (type === 7) return { server: form.tuic_server || '', port: form.tuic_port || '' };
     if (type === 8) return { server: form.hy2_server || '', port: form.hy2_port || '' };
     if (type === 9) return { server: form.anytls_server || '', port: form.anytls_port || '' };
+    if (type === 11) return { server: form.mieru_server || '', port: form.mieru_port || '' };
     if (type === 10) return { server: '', port: '' };
     return { server: form.server || '', port: form.port || '' };
   }
@@ -710,8 +713,8 @@ export function createMockBridge(options = {}) {
       const t = Number(target.type);
       const name = String(target.name || `节点 #${sid}`);
       const typeLabel = target.typeName || PROTOCOL_TABS.find((p) => p.type === t)?.short || `类型 ${t}`;
-      const hostStr = target.server || target.hy2_server || target.anytls_server || target.tuic_server || `node-${sid}.demo.example`;
-      const portStr = target.port || target.hy2_port || target.anytls_port || target.tuic_port || '443';
+      const hostStr = target.server || target.hy2_server || target.anytls_server || target.mieru_server || target.tuic_server || `node-${sid}.demo.example`;
+      const portStr = target.port || target.hy2_port || target.anytls_port || target.mieru_port || target.tuic_port || '443';
       const remark = encodeURIComponent(name);
       if (t === 10) {
         const r = nodes.find((x) => String(x.id) === String(target.chain_relay_id || ''));
@@ -748,6 +751,9 @@ export function createMockBridge(options = {}) {
         uri = `hysteria2://demo-auth-token@${hostStr}:${portStr}/?sni=${hostStr}&alpn=h3#${remark}`;
       } else if (t === 9) {
         uri = `anytls://demo-anytls-pass@${hostStr}:${portStr}/?sni=${hostStr}#${remark}`;
+      } else if (t === 11) {
+        const tr = String(target.mieru_transport || 'TCP').toUpperCase() === 'UDP' ? 'UDP' : 'TCP';
+        uri = `mierus://${encodeURIComponent(target.mieru_user || 'demo')}:${encodeURIComponent(target.mieru_pass || 'demo-pass')}@${hostStr}?profile=${remark}&port=${encodeURIComponent(portStr)}&protocol=${tr}#${remark}`;
       } else if (t === 7) {
         uri = `tuic://11111111-2222-3333-4444-555555555555:demo-pass@${hostStr}:${portStr}/?congestion_control=bbr&alpn=h3&sni=${hostStr}#${remark}`;
       } else if (t === 5) {
@@ -782,6 +788,14 @@ export function createMockBridge(options = {}) {
       if (payload?.normalizedHy2) {
         form.hy2_port = payload.normalizedHy2.port;
         form.hy2_hop_interval = payload.normalizedHy2.hopInterval;
+      }
+      if (payload?.normalizedMieru) {
+        form.mieru_port = payload.normalizedMieru.port;
+        form.mieru_transport = payload.normalizedMieru.transport;
+        form.mieru_mux = payload.normalizedMieru.mux;
+        form.mieru_handshake = payload.normalizedMieru.handshake;
+        form.mieru_mtu = payload.normalizedMieru.mtu;
+        form.mieru_tp = payload.normalizedMieru.tp;
       }
       const type = Number.isInteger(Number(payload?.type)) ? Number(payload.type) : Number(protocolFlagToType(form.flag));
       const { server, port } = extractMockHostAndPort(form, type);
@@ -866,6 +880,14 @@ export function createMockBridge(options = {}) {
           if (payload?.normalizedHy2) {
             form.hy2_port = payload.normalizedHy2.port;
             form.hy2_hop_interval = payload.normalizedHy2.hopInterval;
+          }
+          if (payload?.normalizedMieru) {
+            form.mieru_port = payload.normalizedMieru.port;
+            form.mieru_transport = payload.normalizedMieru.transport;
+            form.mieru_mux = payload.normalizedMieru.mux;
+            form.mieru_handshake = payload.normalizedMieru.handshake;
+            form.mieru_mtu = payload.normalizedMieru.mtu;
+            form.mieru_tp = payload.normalizedMieru.tp;
           }
           const type = Number.isInteger(Number(payload.type)) ? Number(payload.type) : Number(protocolFlagToType(form.flag));
           const { server, port } = extractMockHostAndPort(form, type);
@@ -1453,8 +1475,7 @@ export function createMockBridge(options = {}) {
         ipv6DropDirect: false,
         ipv6DropProxy: true,
         blockResov: false,
-        dnsServerx: false,
-        dnsHijack: true,
+        dnsHijack: '1',
         digOpt: 'www.google.com',
         digUsr: '',
         customDnsmasq: '# address=/nas.home/192.168.3.88\n',
@@ -1797,9 +1818,11 @@ export function createMockBridge(options = {}) {
           enabled: mockEnabled,
           mode: String(mainMode || 7),
           routerDomains: mockAddonsState.routerDomains || '',
+          sniffExclude: mockAddonsState.sniffExclude || '',
+          savedSniffOverride: mockAddonsState.behavior?.sniffOverride !== false,
           reboot: mockAddonsState.reboot,
           uiPrefs: mockAddonsState.uiPrefs,
-          behavior: { routerProxy: true, ...mockAddonsState.behavior, proxyIpv6 },
+          behavior: { routerProxy: true, sniffOverride: true, ...mockAddonsState.behavior, proxyIpv6 },
         }),
         exportBackup: async (kind) => {
           await delay(140);
@@ -1850,6 +1873,15 @@ export function createMockBridge(options = {}) {
           await delay(140);
           emit();
           return { ok: true, result: mockEnabled ? 'ok:reloaded' : 'ok:saved' };
+        },
+        saveSniffExcludeDomains: async (text) => {
+          mockAddonsState.sniffExclude = String(text || '');
+          await delay(140);
+          emit();
+          return {
+            ok: true,
+            result: mockEnabled && mockAddonsState.behavior?.sniffOverride !== false ? 'ok:applying' : 'ok:saved',
+          };
         },
       };
     })(),

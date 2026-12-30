@@ -316,7 +316,7 @@
 		var tasks = [];
 		var hasCssLink = !!(d.querySelector('link[href="/res/app/shunt-v2.css"]') || el('fss_shunt_v2_css_fresh'));
 		if (!hasCssLink) tasks.push(asset('link', '/res/app/shunt-v2.css'));
-		if (!bundleApiValid(w.FssShuntV2)) tasks.push(asset('script', '/res/app/shunt-v2.js?v=3.7.3'));
+		if (!bundleApiValid(w.FssShuntV2)) tasks.push(asset('script', '/res/app/shunt-v2.js?v=3.7.4'));
 		assetLoading = (tasks.length ? Promise.all(tasks) : Promise.resolve()).then(function () {
 			var app = w.FssShuntV2;
 			if (!bundleApiValid(app)) {
@@ -635,6 +635,7 @@
 			saveDnsCache: function (mode, cfg, nc) { return h().saveDnsCache ? h().saveDnsCache(mode, cfg, nc) : Promise.resolve({ ok: false }); },
 			actionDnsCache: function (mode, act, arg) { return h().actionDnsCache ? h().actionDnsCache(mode, act, arg) : Promise.resolve({ ok: false }); },
 			getWblistSnapshot: function () { return h().getWblistSnapshot ? h().getWblistSnapshot() : null; },
+			openWblistTab: function () { return h().openWblistTab ? h().openWblistTab() : (typeof w.fssSwitchTab === 'function' ? w.fssSwitchTab(4) : false); },
 			applyWblist: function (payload) { return h().applyWblist ? h().applyWblist(payload) : Promise.resolve({ ok: false }); },
 			getUpdateSnapshot: function () { return h().getUpdateSnapshot ? h().getUpdateSnapshot() : null; },
 			refreshRuleSummary: function () { return h().refreshRuleSummary ? h().refreshRuleSummary(read) : Promise.resolve(null); },
@@ -658,7 +659,8 @@
 			resetAllConfig: function () { return h().resetAllConfig ? h().resetAllConfig() : Promise.resolve({ ok: false }); },
 			saveRebootCron: function (sched) { return h().saveRebootCron ? h().saveRebootCron(sched) : Promise.resolve({ ok: false }); },
 			saveAddonsUiPref: function (key, val) { return h().saveAddonsUiPref ? h().saveAddonsUiPref(key, val) : Promise.resolve({ ok: false }); },
-			applyAddons: function (beh) { return h().applyAddons ? h().applyAddons(beh) : Promise.resolve({ ok: false }); }
+			applyAddons: function (beh) { return h().applyAddons ? h().applyAddons(beh) : Promise.resolve({ ok: false }); },
+			saveRouterProxyDomains: function (domainsText) { return h().saveRouterProxyDomains ? h().saveRouterProxyDomains(domainsText) : Promise.resolve({ ok: false, message: '宿主接口未就绪，请刷新页面后重试' }); }
 		};
 	}
 	function ensureBridge() {

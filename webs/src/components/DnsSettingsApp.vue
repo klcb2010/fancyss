@@ -7,6 +7,7 @@ import DnsTestModal from './DnsTestModal.vue';
 import { useShuntStore } from '../shared/useShuntStore.js';
 import {
   DIG_DOMAIN_GROUPS,
+  DNS_HIJACK_OPTIONS,
   DNS_PLAN_OPTIONS,
   DNS_STRATEGY_OPTIONS,
   DNS_TEST_ACTIONS,
@@ -44,8 +45,7 @@ const trustSlots = ref([]);
 const ipv6DropDirect = ref(false);
 const ipv6DropProxy = ref(true);
 const blockResov = ref(false);
-const dnsServerx = ref(false);
-const dnsHijack = ref(true);
+const dnsHijack = ref('1');
 const digOpt = ref('www.google.com');
 const digUsr = ref('');
 const customDnsmasq = ref('');
@@ -120,10 +120,7 @@ function captureSnapshotPayload() {
     ipv6DropDirect: ipv6DropDirect.value,
     ipv6DropProxy: ipv6DropProxy.value,
     blockResov: blockResov.value,
-    dnsServerx: dnsServerx.value,
     dnsHijack: dnsHijack.value,
-    digOpt: digOpt.value,
-    digUsr: digUsr.value,
     customDnsmasq: customDnsmasq.value,
     smrtChnSelected: smrtChnSelected.value.map((x) => ({ ...x })),
     smrtGfwSelected: smrtGfwSelected.value.map((x) => ({ ...x })),
@@ -160,10 +157,11 @@ function hydrateFromHost(force = false) {
   ipv6DropDirect.value = Boolean(snap.ipv6DropDirect);
   ipv6DropProxy.value = Boolean(snap.ipv6DropProxy);
   blockResov.value = Boolean(snap.blockResov);
-  dnsServerx.value = Boolean(snap.dnsServerx);
-  dnsHijack.value = Boolean(snap.dnsHijack);
-  digOpt.value = String(snap.digOpt || 'www.google.com');
-  digUsr.value = String(snap.digUsr || '');
+  dnsHijack.value = ['0', '1', '2'].includes(String(snap.dnsHijack ?? '')) ? String(snap.dnsHijack) : '1';
+  if (force) {
+    digOpt.value = String(snap.digOpt || 'www.google.com');
+    digUsr.value = String(snap.digUsr || '');
+  }
   customDnsmasq.value = String(snap.customDnsmasq || '');
   smrtChnSelected.value = (snap.smrtChnSelected || []).map((x) => ({ ...x }));
   smrtGfwSelected.value = (snap.smrtGfwSelected || []).map((x) => ({ ...x }));
@@ -827,16 +825,6 @@ async function handleSaveApply() {
         </div>
       </div>
 
-      <div class="fss-kv-row">
-        <div class="fss-kv-key"><HintLabel text="替换 dnsmasq（实验）" hint-key="dns_serverx" /></div>
-        <div class="fss-kv-val">
-          <label class="fss-kv-check">
-            <input v-model="dnsServerx" type="checkbox" @change="recomputeDirty" />
-            <span>开启</span>
-          </label>
-        </div>
-      </div>
-
       <!-- Band 2: Other DNS Options & Diagnostics -->
       <div class="fss-kv-band">
         <span class="fss-kv-band-left">其它 DNS 设置与解析诊断</span>
@@ -845,10 +833,13 @@ async function handleSaveApply() {
       <div class="fss-kv-row">
         <div class="fss-kv-key"><HintLabel text="DNS 重定向" hint-key="dns_hijack" /></div>
         <div class="fss-kv-val">
-          <label class="fss-kv-check">
-            <input v-model="dnsHijack" type="checkbox" @change="recomputeDirty" />
-            <span>开启（推荐）</span>
-          </label>
+          <div class="fss-kv-ctrl">
+            <select v-model="dnsHijack" class="fss-select fss-ctrl-auto" aria-label="DNS 重定向模式" @change="recomputeDirty">
+              <option v-for="opt in DNS_HIJACK_OPTIONS" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -874,7 +865,7 @@ async function handleSaveApply() {
         <div class="fss-kv-key"><HintLabel text="Dig 实时诊断" hint-key="dns_diag_tools" /></div>
         <div class="fss-kv-val">
           <div class="fss-kv-ctrl">
-            <select v-model="digOpt" class="fss-select fss-ctrl-auto" aria-label="选择 Dig 测试域名" @change="recomputeDirty">
+            <select v-model="digOpt" class="fss-select fss-ctrl-auto" aria-label="选择 Dig 测试域名">
               <optgroup v-for="g in DIG_DOMAIN_GROUPS" :key="g.label" :label="g.label">
                 <option
                   v-for="it in g.items"
@@ -895,7 +886,6 @@ async function handleSaveApply() {
               data-1p-ignore="true"
               data-lpignore="true"
               data-bwignore="true"
-              @input="recomputeDirty"
             />
             <button type="button" class="fss-form-btn" @click="runDnsTest(6)">
               <FssIcon name="terminal" size="xs" />
@@ -917,31 +907,35 @@ async function handleSaveApply() {
         </div>
       </div>
 
-      <!-- Band 3: Custom dnsmasq (hidden when 替换 dnsmasq is enabled, matching 3.6.11) -->
-      <template v-if="!dnsServerx">
-        <div class="fss-kv-band">
-          <span class="fss-kv-band-left"><HintLabel text="自定义 dnsmasq 附加配置" hint-key="dns_custom_dnsmasq" /></span>
-          <span class="fss-kv-band-right">
-            <span class="fss-badge fss-badge--muted">
-              {{ customDnsmasq.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).length }} 条有效指令
-            </span>
+      <!-- Band 3: Custom dnsmasq -->
+      <div class="fss-kv-band">
+        <span class="fss-kv-band-left"><HintLabel text="自定义 dnsmasq 附加配置" hint-key="dns_custom_dnsmasq" /></span>
+        <span class="fss-kv-band-right">
+          <span
+            class="fss-badge"
+            :class="dnsHijack === '2' ? 'fss-badge--ok' : (dnsHijack === '0' ? 'fss-badge--muted' : 'fss-badge--warn')"
+          >
+            {{ dnsHijack === '2' ? '经本机 53 · 完整生效' : (dnsHijack === '0' ? '未劫持 · 仅直连 53 生效' : '直达 1053 · 仅同步静态 hosts') }}
           </span>
-        </div>
-        <div class="fss-kv-block">
-          <textarea
-            v-model="customDnsmasq"
-            class="fss-textarea fss-mono fss-dnsmasq-ta"
-            rows="8"
-            spellcheck="false"
-            autocomplete="off"
-            data-1p-ignore="true"
-            data-lpignore="true"
-            data-bwignore="true"
-            placeholder="# 填入自定义的 dnsmasq 设置，一行一个&#10;# 例如静态 hosts：address=/nas.home/192.168.50.10&#10;# 例如防劫持：bogus-nxdomain=220.250.64.18"
-            @input="recomputeDirty"
-          />
-        </div>
-      </template>
+          <span class="fss-badge fss-badge--muted">
+            {{ customDnsmasq.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).length }} 条有效指令
+          </span>
+        </span>
+      </div>
+      <div class="fss-kv-block">
+        <textarea
+          v-model="customDnsmasq"
+          class="fss-textarea fss-mono fss-dnsmasq-ta"
+          rows="8"
+          spellcheck="false"
+          autocomplete="off"
+          data-1p-ignore="true"
+          data-lpignore="true"
+          data-bwignore="true"
+          placeholder="# 填入自定义的 dnsmasq 设置，一行一个&#10;# 例如静态 hosts：address=/nas.home/192.168.50.10&#10;# 例如防劫持：bogus-nxdomain=220.250.64.18"
+          @input="recomputeDirty"
+        />
+      </div>
 
       <!-- Integrated Save Footer (consistent with AccountSettingsApp) -->
       <footer class="fss-kv-foot" :class="{ 'is-dirty': dirty }">

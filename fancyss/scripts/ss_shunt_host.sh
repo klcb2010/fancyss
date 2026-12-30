@@ -56,7 +56,7 @@ host_settings_sig() (
 		$0 !~ /^[a-zA-Z0-9_]+=/ {exit 1}
 		$1 ~ /^(ss_heart_beat|fss_node_postsave_ids|ss_subprof_[a-zA-Z0-9_]+_state|ss_subscribe_profile_[a-zA-Z0-9_]+_result|sslinks_login_result|ss_basic_(status|wait|start_ts|webtest_ts|webtest_ts_epoch|webtest_all|score|latency_val|latency_batch|action|tablet|dig_opt|dig_opt_usr|logname|node_cards|node_card_order|noserver|row|hero_theme|version_web|internet6_flag))$/ {next}
 		$1 ~ /^(fss_node_current(_identity)?|ssconf_basic_node)$/ {print > (d "/main"); next}
-		$1 ~ /^(fss_node_[0-9]+|ss_basic_mode|ss_basic_proxy_ipv6|ss_basic_router_proxy|ss_basic_dns_plan|ss_basic_proxy_newb|ss_wan_(white|black)_(domain|ip))$/ {print > (d "/catalog"); next}
+		$1 ~ /^(fss_node_[0-9]+|ss_basic_mode|ss_basic_proxy_ipv6|ss_basic_router_proxy|ss_basic_dns_hijack|ss_basic_sniff_override|ss_basic_sniff_exclude|ss_basic_dns_plan|ss_basic_proxy_newb|ss_wan_(white|black)_(domain|ip))$/ {print > (d "/catalog"); next}
 		$1 ~ /^(ss_basic_chng($|_)|ss_basic_smrt($|_)|ss_basic_block_resov$|ss_basic_add_ispdns$|ss_basic_router_domains$)/ {print > (d "/dns"); next}
 		{print > (d "/runtime")}
 		END {if (!has_enable) exit 1}' "$dir/settings" || exit 1
@@ -125,10 +125,27 @@ host_save_dns_sig() {
 }
 
 # Collect current DBus/catalog/capabilities environment without reading the archive.
+host_sniff_exclude_json() {
+	local data=""
+	data=$(dbus get ss_basic_sniff_exclude 2>/dev/null)
+	if [ -z "$data" ]; then
+		printf '[]\n'
+		return 0
+	fi
+	printf '%s' "$data" | base64 -d 2>/dev/null | jq -Rsc '
+		split("\n") | map(
+			if test("^\\s*#") then ""
+			elif test("^\\s*regexp:"; "i") then gsub("^\\s+|\\s+$";"")
+			else sub("#.*$";"") | gsub("^\\s+|\\s+$";"") end
+		) | map(select(length>0))
+		| reduce .[] as $x ([]; if index($x) then . else . + [$x] end)
+	' 2>/dev/null || printf '[]\n'
+}
+
 host_prepare_env() {
-	local dns main mode ipv6 rproxy
+	local dns main mode ipv6 rproxy dhijack sover
 	host_load_modules
-	fss_catalog_input >catalog && host_lists >lists || return 1
+	fss_catalog_input >catalog && host_lists >lists && host_sniff_exclude_json >sniff_exclude || return 1
 	dns=$(dbus get ss_basic_dns_plan)
 	main=$(dbus get fss_node_current)
 	[ -n "$main" ] || main=$(dbus get ssconf_basic_node)
@@ -136,11 +153,14 @@ host_prepare_env() {
 	case "$mode" in 1|2|3|5|6|7) ;; *) mode="7" ;; esac
 	ipv6=$(dbus get ss_basic_proxy_ipv6)
 	rproxy=$(dbus get ss_basic_router_proxy 2>/dev/null)
+	dhijack=$(dbus get ss_basic_dns_hijack 2>/dev/null)
+	case "$dhijack" in 0|1|2) ;; *) dhijack="1" ;; esac
+	sover=$(dbus get ss_basic_sniff_override 2>/dev/null)
 	jq -cn --arg d "$dns" '{global:{ss_basic_dns_plan:$d}}' >dns.settings &&
 		fss_restore_host dns.settings >caps || return 1
-	jq -cen --slurpfile cat catalog --slurpfile caps caps --slurpfile lists lists \
-		--arg main "$main" --arg mode "$mode" --arg ipv6 "$ipv6" --arg rproxy "$rproxy" '
-		$cat[0].catalog + ($caps[0] | .capabilities.routerProxy = ($rproxy != "0")) + {
+	jq -cen --slurpfile cat catalog --slurpfile caps caps --slurpfile lists lists --slurpfile sexcl sniff_exclude \
+		--arg main "$main" --arg mode "$mode" --arg ipv6 "$ipv6" --arg rproxy "$rproxy" --arg dhijack "$dhijack" --arg sover "$sover" '
+		$cat[0].catalog + ($caps[0] | .capabilities.routerProxy = ($rproxy != "0") | .capabilities.dnsHijack = ($dhijack|tonumber) | .capabilities.sniffOverride = ($sover != "0") | .capabilities.sniffExclude = ($sexcl[0] // [])) + {
 			mainId:$main,mainMode:($mode|tonumber),proxyIpv6:($ipv6=="1"),xrayLists:$lists[0]}' >env.current
 }
 
@@ -188,14 +208,47 @@ host_refresh_settings() {
 		txn_action load applied >prior || return 1
 		cp prior settings.prior || return 1
 		host_prepare_env || { rm -f settings.prior; return 1; }
+		# If DBus main node is unset/removed (e.g. deleted while stopped or dropped by subscription)
+		# but a Virtual Node is bound as main_target, anchor mainId to its first valid member
+		# (matching host_first_start) so startup does not fail on a dead legacy fallback mainId.
+		if ! jq -e '(.mainId // "") as $m | $m != "" and ([(.nodes // [])[] | select(.id == $m and ((.identity // "") | length) > 0)] | length > 0)' env.current >/dev/null 2>&1 &&
+			jq -e '(.snapshot.profiles.main_target.kind // "") == "group"' prior >/dev/null 2>&1 &&
+			jq -e '((.nodes // []) | length > 0)' env.current >/dev/null 2>&1; then
+			jq -ce --slurpfile p prior '
+				(.nodes // []) as $ns |
+				($p[0].snapshot.profiles.main_target.group_id // "") as $gid |
+				([($p[0].snapshot.profiles.node_groups // [])[] | select(.id == $gid)][0] // null) as $grp |
+				([($grp.members // [])[] | .node_id as $nid | $ns[] | select(.id == $nid)][0].id
+					// [$ns[] | select(((.type // 0) | tostring) != "6")][0].id
+					// $ns[0].id // "") as $anchor |
+				if $anchor != "" then .mainId = $anchor else . end
+			' env.current >env.anchor && mv env.anchor env.current || { rm -f settings.prior; return 1; }
+		fi
+		if ! jq -e '(.mainId // "") as $m | $m != "" and ([(.nodes // [])[] | select(.id == $m and ((.identity // "") | length) > 0)] | length > 0)' env.current >/dev/null 2>&1; then
+			echo_date "⚠️ 当前选中的主节点已不存在或已失效，请先在【帐号设置】或【节点管理】重新选择一个可用节点后再启动。"
+			rm -f settings.prior
+			return 1
+		fi
 		jq -cen --slurpfile from prior --slurpfile to env.current '
 			$from[0].snapshot as $a | $to[0] as $b |
+			([$a.nodes[]? | select(.id==$a.mainId)][0].identity // "") as $a_ident |
+			([$b.nodes[]? | select(.id==$b.mainId)][0].identity // "") as $b_ident |
 			{op:"catalog-prepare",catalog:($b|{mainMode,proxyIpv6,capabilities,xrayLists,presets,rulesetRev,nodes})} |
-			if $a.mainId==$b.mainId then . else
-				.switchMain={fromId:$a.mainId,fromIdentity:([$a.nodes[]|select(.id==$a.mainId)][0].identity),
-					toId:$b.mainId,toIdentity:([$b.nodes[]|select(.id==$b.mainId)][0].identity)}
+			if $a.mainId==$b.mainId and $a_ident==$b_ident then . else
+				.switchMain={fromId:$a.mainId,fromIdentity:$a_ident,toId:$b.mainId,toIdentity:$b_ident}
 			end' >settings || { rm -f settings.prior; return 1; }
 		fss_catalog_apply "$PWD/settings" "$PWD/settings.reply" || { rm -f settings.prior; return 1; }
+	fi
+	if [ -s settings.reply ] && jq -e '.status=="blocked"' settings.reply >/dev/null 2>&1; then
+		local blocked_detail=""
+		[ -s settings.prior ] && blocked_detail=$(host_report_blocked settings.reply settings.prior)
+		if [ -n "$blocked_detail" ]; then
+			echo_date "⚠️ 节点或规则库存在冲突（${blocked_detail}），请前往【高级分流】修复失效引用后重试。"
+		else
+			echo_date "⚠️ 节点或规则库存在冲突，请前往【高级分流】修复失效引用后重试。"
+		fi
+		rm -f settings.prior
+		return 1
 	fi
 	result=$(jq -er 'select(.ok)|.status' settings.reply) || { rm -f settings.prior; return 1; }
 	rm -f settings.prior
@@ -205,8 +258,8 @@ host_refresh_settings() {
 # Sync snapshot-owned DBus runtime controls back from the authoritative applied
 # generation after a failed/rolled-back live apply, preventing DBus/slot drift.
 host_restore_dbus_from_applied() {
-	local snap_src="" active_slot="" mode="" main_id="" main_ident="" ipv6="" rproxy="" dns_plan=""
-	local cur_mode="" cur_main="" cur_ident="" cur_legacy="" cur_v6="" cur_rp="" cur_dns="" reverted=""
+	local snap_src="" active_slot="" mode="" main_id="" main_ident="" ipv6="" rproxy="" dhijack="" sover="" sexcl_b64="" dns_plan=""
+	local cur_mode="" cur_main="" cur_ident="" cur_legacy="" cur_v6="" cur_rp="" cur_dh="" cur_so="" cur_se="" cur_dns="" reverted=""
 	[ -s /tmp/fancyss-host/active ] || return 0
 	if [ -n "${txn_work:-}" ] && [ -d "${txn_work}" ] && txn_action load applied >"$txn_work/.restore_applied.json" 2>/dev/null; then
 		snap_src="$txn_work/.restore_applied.json"
@@ -217,17 +270,21 @@ host_restore_dbus_from_applied() {
 		esac
 	fi
 	[ -n "$snap_src" ] && [ -r "$snap_src" ] || return 0
-	IFS='|' read -r mode main_id main_ident ipv6 rproxy dns_plan <<-EOF
+	IFS='|' read -r mode main_id main_ident ipv6 rproxy dhijack sover sexcl_b64 dns_plan <<-EOF
 	$(jq -r '
 		(.snapshot // .) as $s |
 		(($s.mainId // "") | tostring) as $mid |
 		(([$s.nodes[]? | select((.id | tostring) == $mid)][0].identity // "") | tostring) as $mident |
+		(($s.capabilities.sniffExclude // []) | join("\n")) as $se_raw |
 		[
 			(($s.mainMode // "") | tostring),
 			$mid,
 			$mident,
 			(if $s.proxyIpv6 == true then "1" else "0" end),
 			(if $s.capabilities.routerProxy == false then "0" else "1" end),
+			(($s.capabilities.dnsHijack // 1) | tostring),
+			(if $s.capabilities.sniffOverride == false then "0" else "1" end),
+			(if ($se_raw | length) > 0 then ($se_raw | @base64) else "" end),
 			(if ($s.capabilities.dnsPlan // "") == "smartdns" then "2" else "1" end)
 		] | join("|")
 	' "$snap_src" 2>/dev/null || true)
@@ -269,6 +326,25 @@ host_restore_dbus_from_applied() {
 			dbus set ss_basic_router_proxy="$rproxy" >/dev/null 2>&1 && reverted="${reverted:+${reverted}、}本机代理" || :
 		fi ;;
 	esac
+	case "$dhijack" in
+	0|1|2)
+		cur_dh=$(dbus get ss_basic_dns_hijack 2>/dev/null || true)
+		case "$cur_dh" in 0|1|2) ;; *) cur_dh="1" ;; esac
+		if [ "$cur_dh" != "$dhijack" ]; then
+			dbus set ss_basic_dns_hijack="$dhijack" >/dev/null 2>&1 && reverted="${reverted:+${reverted}、}DNS重定向" || :
+		fi ;;
+	esac
+	case "$sover" in
+	0|1)
+		cur_so=$(dbus get ss_basic_sniff_override 2>/dev/null || true)
+		if [ "${cur_so:-1}" != "$sover" ]; then
+			dbus set ss_basic_sniff_override="$sover" >/dev/null 2>&1 && reverted="${reverted:+${reverted}、}域名覆写" || :
+		fi ;;
+	esac
+	cur_se=$(dbus get ss_basic_sniff_exclude 2>/dev/null || true)
+	if [ "$cur_se" != "$sexcl_b64" ]; then
+		dbus set ss_basic_sniff_exclude="$sexcl_b64" >/dev/null 2>&1 && reverted="${reverted:+${reverted}、}覆写排除域名" || :
+	fi
 	case "$dns_plan" in
 	1|2)
 		cur_dns=$(dbus get ss_basic_dns_plan 2>/dev/null || true)
@@ -540,6 +616,7 @@ host_emit_env_summary() {
 		8) exit_desc="单节点(Hy2)" ;;
 		9) exit_desc="单节点(AnyTLS)" ;;
 		10) exit_desc="链式代理" ;;
+		11) exit_desc="单节点(Mieru)" ;;
 		*) exit_desc="单节点" ;;
 		esac
 	fi
@@ -2113,7 +2190,7 @@ host_service() (
 	umask 077
 	local settings_applied=0 catalog_hot=0 catalog_tier=4 catalog_verify_mode=full host_banner_shown=0 ledger txn_dir txn_tool=/koolshare/bin/node-tool ingress txn_id="" txn_work action="$1" rc=0
 	local FSS_HOST_VERBOSE_LOG=1
-	case "$action" in catalog_sync|reload_chinadns_cache|reload_smartdns_cache|failover|refresh_node_direct_dns) FSS_HOST_VERBOSE_LOG=0 ;; esac
+	case "$action" in catalog_sync|reload_chinadns_cache|reload_smartdns_cache|reload_router_proxy|failover|refresh_node_direct_dns) FSS_HOST_VERBOSE_LOG=0 ;; esac
 	export FSS_HOST_VERBOSE_LOG
 	exec 8>/var/lock/koolss.lock 9>/var/lock/fss_shunt_hot_reload.lock
 	flock -x 8 && flock -x 9 || exit 1
@@ -2122,6 +2199,9 @@ host_service() (
 		exit $?
 	fi
 	if [ ! -d /koolshare/configs/fancyss/shunt-ledger ]; then
+		if [ "$action" = reload_chinadns_cache ]; then host_dns_cache_reload chinadns "${2:-apply}" "${3:-}"; exit $?; fi
+		if [ "$action" = reload_smartdns_cache ]; then host_dns_cache_reload smartdns "${2:-apply}"; exit $?; fi
+		if [ "$action" = reload_router_proxy ]; then host_router_proxy_reload; exit $?; fi
 		if [ "$action" = stop ]; then
 			host_banner stop
 			host_pre_stop_hooks
@@ -2330,8 +2410,14 @@ host_service() (
 			fi
 		fi
 	fi
-	if fss_catalog_drain; then
-		rm -f "${profile_root:-/var/run/fancyss-profile}/view.cache" 2>/dev/null || :
+	local will_full_refresh=0 pdir="${profile_root:-/var/run/fancyss-profile}"
+	if [ "$main_only" != 1 ] && { [ "$action" = restart ] || [ "${FSS_GLOBAL_APPLY:-0}" = 1 ] || [ ! -s /tmp/fancyss-host/active ]; }; then
+		will_full_refresh=1
+	fi
+	if [ "$will_full_refresh" = 1 ]; then
+		[ ! -f "$pdir/catalog.event" ] || mv -f "$pdir/catalog.event" "$pdir/catalog.processing" 2>/dev/null || :
+	elif fss_catalog_drain; then
+		rm -f "$pdir/view.cache" 2>/dev/null || :
 	else
 		local blocked_detail=""
 		if [ -s "$txn_work/catalog.reply" ] && jq -e '.status=="blocked"' "$txn_work/catalog.reply" >/dev/null 2>&1 &&
@@ -2375,6 +2461,7 @@ host_service() (
 				exit 1
 			}
 		fi
+		[ "$will_full_refresh" != 1 ] || rm -f "$pdir/catalog.processing" "$pdir/view.cache" 2>/dev/null || :
 		if [ "$settings_applied" = 1 ];then
 			host_clear_suspended
 			dbus set ss_basic_status=1

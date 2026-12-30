@@ -36,6 +36,7 @@ import {
   Socks5Form,
   build_anytls_standard_link,
   build_hy2_standard_link,
+  build_mieru_standard_link,
   build_naive_standard_link,
   build_node_derived_info,
   build_schema2_postsave_request_pure,
@@ -311,8 +312,8 @@ const ALL_SS_CHECK_KEYS = [
   'ss_basic_chng_china_dns_1_chk', 'ss_basic_chng_china_dns_2_chk', 'ss_basic_chng_china_dns_3_chk',
   'ss_basic_chng_trust_dns_1_chk', 'ss_basic_chng_trust_dns_2_chk', 'ss_basic_chng_trust_dns_3_chk',
   'ss_basic_chng_ipv6_drop_direc', 'ss_basic_chng_ipv6_drop_proxy',
-  'ss_basic_block_resov', 'ss_basic_dns_serverx',
-  'ss_basic_proxy_newb', 'ss_basic_proxy_ipv6', 'ss_basic_router_proxy', 'ss_basic_node_ipv4_only',
+  'ss_basic_block_resov',
+  'ss_basic_proxy_newb', 'ss_basic_proxy_ipv6', 'ss_basic_router_proxy', 'ss_basic_sniff_override', 'ss_basic_node_ipv4_only',
   'ss_basic_udpoff', 'ss_basic_udpall', 'ss_basic_block_quic',
   'ss_basic_sub_ai', 'ss_basic_sub_node_log', 'ss_basic_sub_keep_info_node',
 ];
@@ -320,7 +321,7 @@ const ALL_SS_CHECK_KEYS = [
 const ALL_SS_B64_KEYS = [
   'ss_dnsmasq', 'ss_wan_white_ip', 'ss_wan_white_domain',
   'ss_wan_black_ip', 'ss_wan_black_domain', 'ss_online_links', 'ss_basic_custom',
-  'ss_basic_router_domains',
+  'ss_basic_router_domains', 'ss_basic_sniff_exclude',
 ];
 
 function jq() {
@@ -487,6 +488,7 @@ export const ChainHelper = {
     if (t === '6') return this.normalizeHost(c.naive_server);
     if (t === '8') return this.normalizeHost(c.hy2_server);
     if (t === '9') return this.normalizeHost(c.anytls_server);
+    if (t === '11') return this.normalizeHost(c.mieru_server);
     if (t === '7' && c.tuic_json) {
       try {
         return this.normalizeHost(get_tuic_relay_host(JSON.parse(Base64.decode(c.tuic_json))));
@@ -528,7 +530,7 @@ export const ChainHelper = {
     const c = confs && confs[sid];
     if (!c || get_node_cfg_err_info(sid, c)) return false;
     const t = String(c.type || '');
-    if (['0', '1', '3', '4', '5', '8', '9'].includes(t)) return true;
+    if (['0', '1', '3', '4', '5', '8', '9', '11'].includes(t)) return true;
     if (t === '7') return String(shellState.pkg.type || 'full').toLowerCase() !== 'lite';
     return false;
   },
@@ -538,7 +540,7 @@ export const ChainHelper = {
     if (!c || get_node_cfg_err_info(sid, c)) return false;
     const t = String(c.type || '');
     if (t === '0') return String(c.ss_obfs || '0') !== 'tls';
-    return ['3', '4', '5', '8'].includes(t);
+    return ['3', '4', '5', '8', '11'].includes(t);
   },
   getDisableReason(candidateId, otherId) {
     const cid = String(candidateId || '');
@@ -597,6 +599,7 @@ export const ChainHelper = {
     if (!c) return false;
     const t = String(c.type || '');
     if (t === '8') return true;
+    if (t === '11' && String(c.mieru_transport || 'TCP').toUpperCase() === 'UDP') return true;
     return (
       t === '4' &&
       String(c.xray_network || '') === 'xhttp' &&
@@ -614,21 +617,27 @@ export const ChainHelper = {
     if (!this.isLandingSupported(lId)) return callback(false, '所选落地节点协议不支持作为链式落地（落地仅支持 Xray 原生协议）！');
     const localErr = this.getDisableReason(rId, lId);
     if (localErr) return callback(false, `链式节点校验失败：${localErr}`);
+    const reqId = 1 + Math.floor(Math.random() * 99999999);
+    const onReply = (response) => {
+      const res = String((response && response.result) || '');
+      if (res.indexOf('ERR:') === 0) return callback(false, res.slice(4));
+      callback(true, '');
+    };
+    if (typeof w.fssAdminRequest === 'function') {
+      w.fssAdminRequest(reqId, ['run', 'validate-chain', rId, lId], onReply, () => callback(true, ''), { timeout: 10000 });
+      return;
+    }
     const $ = jq();
     if (!$) return callback(true, '');
-    const reqId = Math.floor(Math.random() * 100000000);
     $.ajax({
       type: 'POST',
+      contentType: 'application/json',
       cache: false,
       url: '/_api/',
       data: JSON.stringify({ id: reqId, method: 'ss_node_postsave.sh', params: ['validate_chain', rId, lId], fields: {} }),
       dataType: 'json',
       timeout: 10000,
-      success(response) {
-        const res = String((response && response.result) || '');
-        if (res.indexOf('ERR:') === 0) return callback(false, res.slice(4));
-        callback(true, '');
-      },
+      success: onReply,
       error() {
         callback(true, '');
       },
@@ -671,6 +680,7 @@ function is_shunt_protocol_supported(nodeId) {
     case '5':
     case '8':
     case '9':
+    case '11':
       return true;
     case '10':
       return ChainHelper.resolveChainPair(c).valid;
@@ -969,14 +979,19 @@ function cancel_schema2_postchange_jobs() {
 
 function schedule_schema2_node_direct_refresh() {
   if (get_node_storage_schema() !== 2) return;
-  const $ = jq();
-  if (!$) return;
   if (schema2NodeDirectTimer) clearTimeout(schema2NodeDirectTimer);
   schema2NodeDirectTimer = setTimeout(() => {
     schema2NodeDirectTimer = 0;
-    const id = Math.floor(Math.random() * 100000000);
+    const id = 1 + Math.floor(Math.random() * 99999999);
+    if (typeof w.fssAdminRequest === 'function') {
+      w.fssAdminRequest(id, ['run', 'node-direct-refresh'], () => {}, () => {});
+      return;
+    }
+    const $ = jq();
+    if (!$) return;
     $.ajax({
       type: 'POST',
+      contentType: 'application/json',
       cache: false,
       url: '/_api/',
       data: JSON.stringify({ id, method: 'ss_admin.sh', params: ['run,node-direct-refresh'], fields: {} }),
@@ -987,14 +1002,19 @@ function schedule_schema2_node_direct_refresh() {
 
 function schedule_schema2_webtest_warm() {
   if (get_node_storage_schema() !== 2) return;
-  const $ = jq();
-  if (!$) return;
   if (schema2WebtestWarmTimer) clearTimeout(schema2WebtestWarmTimer);
   schema2WebtestWarmTimer = setTimeout(() => {
     schema2WebtestWarmTimer = 0;
-    const id = Math.floor(Math.random() * 100000000);
+    const id = 1 + Math.floor(Math.random() * 99999999);
+    if (typeof w.fssAdminRequest === 'function') {
+      w.fssAdminRequest(id, ['run', 'test-warm'], () => {}, () => {});
+      return;
+    }
+    const $ = jq();
+    if (!$) return;
     $.ajax({
       type: 'POST',
+      contentType: 'application/json',
       cache: false,
       url: '/_api/',
       data: JSON.stringify({ id, method: 'ss_admin.sh', params: ['run,test-warm'], fields: {} }),
@@ -1025,7 +1045,7 @@ function sync_pkg_runtime_meta() {
   shellState.pkg.exta = nextExta;
   shellState.pkg.fullName = fullName;
   shellState.pkg.model = env.model || env.odmpid || env.productid || w.MODEL || 'Router';
-  shellState.pkg.versionLocal = db_ss.ss_basic_version_local || '3.7.3';
+  shellState.pkg.versionLocal = db_ss.ss_basic_version_local || '3.7.4';
   const v6Svc = env.ipv6_service || env.ipv6Service || '';
   shellState.ipv6ServiceEnabled = Boolean(v6Svc && v6Svc !== 'disabled');
   shellState.skin = (typeof document !== 'undefined' && document.body && document.body.getAttribute('skin')) || env.sc_skin || env.skin || 'ASUSWRT';
@@ -1582,22 +1602,53 @@ function apply_subscription_profiles_result(result) {
   set_subscription_profiles_state(payload);
 }
 
+function unwrap_dbus_result_entry(raw) {
+  return raw && raw.result && raw.result[0] && typeof raw.result[0] === 'object' ? raw.result[0] : {};
+}
+
+function fetch_dbus_ws_json(view, wantGz) {
+  return wait_ws_probe_ready(2000).then((wsOk) => {
+    if (!wsOk || typeof w.fssAdminReadWs !== 'function') return null;
+    return new Promise((resolve) => {
+      w.fssAdminReadWs(view, {
+        gzip: !!wantGz,
+        timeout: 15000,
+        success(text) {
+          try {
+            const parsed = JSON.parse(String(text || ''));
+            resolve(parsed && typeof parsed === 'object' ? parsed : null);
+          } catch {
+            resolve(null);
+          }
+        },
+        error() {
+          resolve(null);
+        },
+      });
+    });
+  });
+}
+
+function fetch_dbus_prefix(prefix, extraOpts) {
+  const wantGz = prefix === 'fss_node' || prefix === 'ss';
+  return fetch_dbus_ws_json(`dbus-get ${prefix}`, wantGz).then((parsed) => {
+    if (parsed && parsed.result) {
+      return { ok: true, result: unwrap_dbus_result_entry(parsed) };
+    }
+    const $ = jq();
+    if (!$) return { ok: false, result: null };
+    return fetch_dbus_json($, `/_api/${prefix}`, extraOpts);
+  });
+}
+
 function fetch_subscription_profiles_dbus(cb) {
-  const $ = jq();
-  if (!$) { if (typeof cb === 'function') cb(false, subscribeProfilesState); return; }
-  $.ajax({
-    type: 'GET',
-    url: '/_api/ss_subprof_',
-    dataType: 'json',
-    cache: false,
-    success(data) {
-      const result = data && data.result && data.result[0] ? data.result[0] : {};
-      apply_subscription_profiles_result(result);
+  fetch_dbus_prefix('ss_subprof_').then((res) => {
+    if (res && res.ok) {
+      apply_subscription_profiles_result(res.result || {});
       if (typeof cb === 'function') cb(true, subscribeProfilesState);
-    },
-    error() {
+    } else {
       if (typeof cb === 'function') cb(false, subscribeProfilesState);
-    },
+    }
   });
 }
 
@@ -1620,21 +1671,10 @@ function apply_fss_data_result(result) {
 }
 
 function get_fss_data(cb) {
-  const $ = jq();
-  if (!$) { if (typeof cb === 'function') cb(db_fss); return; }
-  return $.ajax({
-    type: 'GET',
-    url: '/_api/fss_data',
-    dataType: 'json',
-    cache: false,
-    success(data) {
-      const result = data && data.result && data.result[0] ? data.result[0] : {};
-      apply_fss_data_result(result);
-      if (typeof cb === 'function') cb(db_fss);
-    },
-    error() {
-      if (typeof cb === 'function') cb(db_fss);
-    },
+  return fetch_dbus_prefix('fss_data').then((res) => {
+    if (res && res.ok) apply_fss_data_result(res.result || {});
+    if (typeof cb === 'function') cb(db_fss);
+    return db_fss;
   });
 }
 
@@ -1649,21 +1689,10 @@ function apply_fss_node_result(result) {
 }
 
 function get_fss_node_data(cb) {
-  const $ = jq();
-  if (!$) { if (typeof cb === 'function') cb(db_fss); return; }
-  return $.ajax({
-    type: 'GET',
-    url: '/_api/fss_node',
-    dataType: 'json',
-    cache: false,
-    success(data) {
-      const result = data && data.result && data.result[0] ? data.result[0] : {};
-      apply_fss_node_result(result);
-      if (typeof cb === 'function') cb(db_fss);
-    },
-    error() {
-      if (typeof cb === 'function') cb(db_fss);
-    },
+  return fetch_dbus_prefix('fss_node').then((res) => {
+    if (res && res.ok) apply_fss_node_result(res.result || {});
+    if (typeof cb === 'function') cb(db_fss);
+    return db_fss;
   });
 }
 
@@ -1691,15 +1720,38 @@ function apply_fss_bundle_results(fssDataRes, fssNodeRes, subProfRes) {
   if (subProfRes && subProfRes.ok) apply_subscription_profiles_result(subProfRes.result);
 }
 
+function fetch_dbus_bundle_or_http(includeSs, ssExtraOpts) {
+  const view = includeSs ? 'dbus-bundle' : 'dbus-fss';
+  return fetch_dbus_ws_json(view, true).then((parsed) => {
+    if (parsed && (!includeSs || (parsed.ss && parsed.ss.result)) && parsed.fss_data && parsed.fss_node) {
+      return {
+        ssRes: includeSs ? { ok: true, result: unwrap_dbus_result_entry(parsed.ss) } : null,
+        fssDataRes: { ok: true, result: unwrap_dbus_result_entry(parsed.fss_data) },
+        fssNodeRes: { ok: true, result: unwrap_dbus_result_entry(parsed.fss_node) },
+        subProfRes: { ok: true, result: unwrap_dbus_result_entry(parsed.ss_subprof) },
+      };
+    }
+    const $ = jq();
+    if (!$) return null;
+    if (includeSs) {
+      return Promise.all([
+        fetch_dbus_json($, '/_api/ss', ssExtraOpts),
+        fetch_dbus_json($, '/_api/fss_data'),
+        fetch_dbus_json($, '/_api/fss_node'),
+        fetch_dbus_json($, '/_api/ss_subprof_'),
+      ]).then(([ssRes, fssDataRes, fssNodeRes, subProfRes]) => ({ ssRes, fssDataRes, fssNodeRes, subProfRes }));
+    }
+    return Promise.all([
+      fetch_dbus_json($, '/_api/fss_data'),
+      fetch_dbus_json($, '/_api/fss_node'),
+      fetch_dbus_json($, '/_api/ss_subprof_'),
+    ]).then(([fssDataRes, fssNodeRes, subProfRes]) => ({ ssRes: null, fssDataRes, fssNodeRes, subProfRes }));
+  });
+}
+
 function refresh_fss_bundle(cb) {
-  const $ = jq();
-  if (!$) { if (typeof cb === 'function') cb(db_fss); return; }
-  Promise.all([
-    fetch_dbus_json($, '/_api/fss_data'),
-    fetch_dbus_json($, '/_api/fss_node'),
-    fetch_dbus_json($, '/_api/ss_subprof_'),
-  ]).then(([fssDataRes, fssNodeRes, subProfRes]) => {
-    apply_fss_bundle_results(fssDataRes, fssNodeRes, subProfRes);
+  return fetch_dbus_bundle_or_http(false).then((bundle) => {
+    if (bundle) apply_fss_bundle_results(bundle.fssDataRes, bundle.fssNodeRes, bundle.subProfRes);
     if (typeof cb === 'function') cb(db_fss);
   });
 }
@@ -1718,8 +1770,7 @@ function need_auto_migrate_nodes() {
 function auto_migrate_node_storage(cb) {
   node_auto_migrate_attempted = true;
   fssUi.showHotToast({ running: true, title: '正在升级节点数据结构', step: '检测到旧版节点格式，自动迁移至 schema2…' });
-  const $ = jq();
-  const id = Math.floor(Math.random() * 100000000);
+  const id = 1 + Math.floor(Math.random() * 99999999);
   const poll = (retry) => {
     get_fss_data((d) => {
       if (d && d.fss_data_schema == '2') {
@@ -1736,38 +1787,39 @@ function auto_migrate_node_storage(cb) {
       setTimeout(() => poll(retry + 1), 500);
     });
   };
+  const onErr = () => {
+    fssUi.hideHotToast();
+    fssUi.msg('节点数据自动升级失败，暂时继续使用旧版结构', { tone: 'warn' });
+    if (typeof cb === 'function') cb(false);
+    return true;
+  };
+  if (typeof w.fssAdminControl === 'function') {
+    w.fssAdminControl(id, ['conf-action', 'migrate_schema2'], null, () => poll(0), onErr);
+    return;
+  }
+  const $ = jq();
   $.ajax({
     type: 'POST',
+    contentType: 'application/json',
     url: '/_api/',
     data: JSON.stringify({ id, method: 'ss_conf.sh', params: ['migrate_schema2'], fields: '' }),
     dataType: 'json',
     success() { poll(0); },
-    error() {
-      fssUi.hideHotToast();
-      fssUi.msg('节点数据自动升级失败，暂时继续使用旧版结构', { tone: 'warn' });
-      if (typeof cb === 'function') cb(false);
-    },
+    error: onErr,
   });
 }
 
 export function refresh_dbss(cb) {
-  const $ = jq();
-  if (!$) { if (typeof cb === 'function') cb(); return; }
-  return Promise.all([
-    fetch_dbus_json($, '/_api/ss'),
-    fetch_dbus_json($, '/_api/fss_data'),
-    fetch_dbus_json($, '/_api/fss_node'),
-    fetch_dbus_json($, '/_api/ss_subprof_'),
-  ]).then(([ssRes, fssDataRes, fssNodeRes, subProfRes]) => {
-    if (!ssRes.ok) {
+  return fetch_dbus_bundle_or_http(true).then((bundle) => {
+    if (!bundle || !bundle.ssRes || !bundle.ssRes.ok) {
       if (typeof cb === 'function') cb(false);
       return;
     }
-    db_ss = ssRes.result || {};
+    db_ss = bundle.ssRes.result || {};
     sync_pkg_runtime_meta();
     normalize_latency_val();
     hydrateSmartdnsFromDb();
-    apply_fss_bundle_results(fssDataRes, fssNodeRes, subProfRes);
+    apply_fss_bundle_results(bundle.fssDataRes, bundle.fssNodeRes, bundle.subProfRes);
     generate_node_info();
     notify_vue_nodes_sync(true);
     sync_status_polling_after_dbus_refresh();
@@ -1793,25 +1845,18 @@ export function refresh_table(cb) {
 }
 
 export function get_dbus_data(cb) {
-  const $ = jq();
-  if (!$) { if (typeof cb === 'function') cb(false); return; }
-  return Promise.all([
-    fetch_dbus_json($, '/_api/ss', { timeout: 0 }),
-    fetch_dbus_json($, '/_api/fss_data'),
-    fetch_dbus_json($, '/_api/fss_node'),
-    fetch_dbus_json($, '/_api/ss_subprof_'),
-  ]).then(([ssRes, fssDataRes, fssNodeRes, subProfRes]) => {
-    if (!ssRes.ok) {
+  return fetch_dbus_bundle_or_http(true, { timeout: 0 }).then((bundle) => {
+    if (!bundle || !bundle.ssRes || !bundle.ssRes.ok) {
       shellState.loading = false;
       shellState.loadError = 'skipd 数据读取错误，请检查路由器连接或重新登录。';
       fssUi.alert('数据读取失败', 'skipd 数据读取错误，请检查管理会话或刷新后重试！', 'danger');
       if (typeof cb === 'function') cb(false);
       return;
     }
-    db_ss = ssRes.result || {};
+    db_ss = bundle.ssRes.result || {};
     sync_pkg_runtime_meta();
     normalize_latency_val();
-    apply_fss_bundle_results(fssDataRes, fssNodeRes, subProfRes);
+    apply_fss_bundle_results(bundle.fssDataRes, bundle.fssNodeRes, bundle.subProfRes);
 
     function finishHydrate() {
       hydrateSmartdnsFromDb();
@@ -1854,15 +1899,22 @@ export function get_dbus_data(cb) {
 
 function close_node_migration_notice() {
   if (db_fss.fss_data_migration_notice != '1') return;
+  const id = 1 + Math.floor(Math.random() * 99999999);
+  const fields = { fss_data_migration_notice: '0' };
+  const onOk = () => { db_fss.fss_data_migration_notice = '0'; };
+  if (typeof w.fssAdminControl === 'function') {
+    w.fssAdminControl(id, ['dismiss-notice', 'migration'], fields, onOk, () => true);
+    return;
+  }
   const $ = jq();
-  const id = Math.floor(Math.random() * 100000000);
   $.ajax({
     type: 'POST',
+    contentType: 'application/json',
     cache: false,
     url: '/_api/',
-    data: JSON.stringify({ id, method: 'dummy_script.sh', params: [], fields: { fss_data_migration_notice: '0' } }),
+    data: JSON.stringify({ id, method: 'dummy_script.sh', params: [], fields }),
     dataType: 'json',
-    success() { db_fss.fss_data_migration_notice = '0'; },
+    success: onOk,
   });
 }
 
@@ -1897,29 +1949,31 @@ function check_node_migration_notice() {
 
 function close_reference_notice() {
   if (!db_fss.fss_data_reference_notice && !db_fss.fss_data_reference_notice_ts) return;
+  const id = 1 + Math.floor(Math.random() * 99999999);
+  const fields = {
+    fss_data_reference_notice: '',
+    fss_data_reference_notice_ts: '',
+    fss_reference_notice: '',
+    fss_reference_notice_ts: '',
+  };
+  const onOk = () => {
+    db_fss.fss_data_reference_notice = '';
+    db_fss.fss_data_reference_notice_ts = '';
+    referenceNoticeShownTs = '';
+  };
+  if (typeof w.fssAdminControl === 'function') {
+    w.fssAdminControl(id, ['dismiss-notice', 'reference'], fields, onOk, () => true);
+    return;
+  }
   const $ = jq();
-  const id = Math.floor(Math.random() * 100000000);
   $.ajax({
     type: 'POST',
+    contentType: 'application/json',
     cache: false,
     url: '/_api/',
-    data: JSON.stringify({
-      id,
-      method: 'dummy_script.sh',
-      params: [],
-      fields: {
-        fss_data_reference_notice: '',
-        fss_data_reference_notice_ts: '',
-        fss_reference_notice: '',
-        fss_reference_notice_ts: '',
-      },
-    }),
+    data: JSON.stringify({ id, method: 'dummy_script.sh', params: [], fields }),
     dataType: 'json',
-    success() {
-      db_fss.fss_data_reference_notice = '';
-      db_fss.fss_data_reference_notice_ts = '';
-      referenceNoticeShownTs = '';
-    },
+    success: onOk,
   });
 }
 
@@ -2023,7 +2077,7 @@ function show_socks5_direct_confirm_dialog(items, onContinue) {
     items: [
       '明文无加密传输：SOCKS5 是无加密明文代理协议，不具备任何流量混淆与抗审查能力。',
       '海外直连易被封锁：若为海外住宅 IP / 家宽落地，路由器直连极易触发特征拦截或目标封锁。',
-      '推荐用法：在「添加节点 → 链式」中设为落地节点，前置搭配加密节点（VLESS / Trojan / Hysteria2 / AnyTLS）转发。',
+      '推荐用法：在「添加节点 → 链式」中设为落地节点，前置搭配加密节点（VLESS / Trojan / Hysteria2 / AnyTLS / Mieru）转发。',
       '例外情况：若该 SOCKS5 位于内网或已经过本地加密隧道转发，可安全继续启用。',
     ],
     confirmText: '已知晓风险，继续使用',
@@ -2121,6 +2175,16 @@ function collectAccountNodeFieldsIntoDbus(dbus, nodeSel, payload) {
   } else if (flag === 'anytls') {
     ['anytls_server', 'anytls_port', 'anytls_sni', 'anytls_pcs', 'anytls_pass'].forEach((k) => setF(k, trimF(k)));
     setF('anytls_ai', isTruthy(f.anytls_ai) ? '1' : '0');
+  } else if (flag === 'mieru') {
+    ['mieru_server', 'mieru_port', 'mieru_transport', 'mieru_user', 'mieru_pass', 'mieru_mux', 'mieru_handshake', 'mieru_mtu', 'mieru_tp'].forEach((k) => setF(k, trimF(k)));
+    if (payload.normalizedMieru) {
+      setF('mieru_port', payload.normalizedMieru.port);
+      setF('mieru_transport', payload.normalizedMieru.transport);
+      setF('mieru_mux', payload.normalizedMieru.mux);
+      setF('mieru_handshake', payload.normalizedMieru.handshake);
+      setF('mieru_mtu', payload.normalizedMieru.mtu);
+      setF('mieru_tp', payload.normalizedMieru.tp);
+    }
   } else if (flag === 'chain') {
     const rId = trimF('chain_relay_id');
     const lId = trimF('chain_landing_id');
@@ -2699,7 +2763,7 @@ export function get_realtime_log() {
 export function push_data(script, arg, obj, flag) {
   const $ = jq();
   if (!flag) showSSLoadingBar();
-  const id = Math.floor(Math.random() * 100000000);
+  const id = 1 + Math.floor(Math.random() * 99999999);
   const actionProfile = get_backend_action_profile(script, flag);
   if (script === 'ss_config.sh') attach_schema2_postsave_marker(obj);
   let postData = { id, method: script, params: [arg], fields: obj };
@@ -2715,18 +2779,34 @@ export function push_data(script, arg, obj, flag) {
       fssUi.msg('已有更新任务正在执行，请稍后重试。', { tone: 'warn' });
       return;
     }
-    if (!response || response.result != id) return;
+    if (!response || String(response.result) !== String(id)) return;
     if (flag == '1') {
       if (typeof location !== 'undefined') location.reload();
     } else if (flag != '2' && actionProfile.logMode !== 'realtime') {
       get_realtime_log();
     }
   }
-  if (script === 'ss_config.sh' && typeof w.fssAdminControl === 'function') {
-    w.fssAdminControl(id, [arg], obj, success);
-    return;
+  function onFail(msg) {
+    clear_realtime_log_start();
+    if (!flag) dismiss_loading_bar_without_refresh();
+    fssUi.msg(msg || '操作未确认，请检查管理会话、参数和任务状态。', { tone: 'danger' });
+    return true;
   }
-  $.ajax({ type: 'POST', cache: false, url: '/_api/', data: JSON.stringify(postData), dataType: 'json', success });
+  if (typeof w.fssAdminControl === 'function') {
+    const argStr = String(arg == null ? '' : arg);
+    let adminOp = null;
+    if (script === 'ss_config.sh') adminOp = [argStr];
+    else if (script === 'ss_conf.sh') adminOp = ['conf-action', argStr];
+    else if (script === 'ss_update.sh') adminOp = ['plugin-update', argStr];
+    else if (script === 'ss_rule_update.sh') adminOp = ['rule-update', argStr];
+    else if (script === 'ss_xray.sh') adminOp = ['xray-update', argStr];
+    else if (script === 'ss_reboot_job.sh') adminOp = ['reboot-job', argStr];
+    if (adminOp) {
+      w.fssAdminControl(id, adminOp, obj, success, onFail);
+      return;
+    }
+  }
+  $.ajax({ type: 'POST', contentType: 'application/json', cache: false, url: '/_api/', data: JSON.stringify(postData), dataType: 'json', success });
 }
 
 // ============================================================================
@@ -3146,7 +3226,7 @@ function readDiagJsonView(viewName, timeoutMs = 15000) {
               pluginUptimeSec: shellState.enabled ? 3642 : -1,
               loadAvg: '0.18 0.22 0.19',
               pkgName: shellState.pkg.fullName || 'fancyss_mtk_full',
-              pkgVersion: shellState.pkg.versionLocal || '3.7.3',
+              pkgVersion: shellState.pkg.versionLocal || '3.7.4',
               mem: { totalKb: 2035324, availKb: 1492100, usedKb: 543224, usedPct: 27 },
               jffs: { totalKb: 15188776, availKb: 13285200, usedPct: 8 },
               tmp: { totalKb: 1017660, availKb: 952100, usedPct: 6 },
@@ -3877,44 +3957,51 @@ export function latency_test(action) {
     batch_ws_completed = false;
   }
   autoLatencyCheckInFlight = true;
-  const id = Math.floor(Math.random() * 100000000);
+  const id = 1 + Math.floor(Math.random() * 99999999);
+  const onSuccess = (resp) => {
+    autoLatencyCheckInFlight = false;
+    const r = String((resp && resp.result) || '');
+    if (action == '2' && (r.indexOf('ok1') === 0 || r.indexOf('ok4') === 0 || r.indexOf('ok5') === 0)) {
+      reset_latency_reads();
+      if (r.indexOf('ok4') === 0) invalidLatencyIds = {};
+      batch_test_running = true;
+      batch_stop_pending = false;
+      if (r.indexOf('ok5') === 0) fssUi.msg('节点配置缓存正在重建，请稍候。', { tone: 'info' });
+      notify_vue_nodes_sync(true);
+      if (!start_latency_ws(action)) {
+        batchLatencyPollSeq += 1;
+        get_latency_data(action, batchLatencyPollSeq);
+      }
+      return;
+    }
+    batch_test_running = false;
+    batch_stop_pending = false;
+    close_latency_ws();
+    load_latency_cache();
+    notify_vue_nodes_sync(true);
+  };
+  const onError = () => {
+    autoLatencyCheckInFlight = false;
+    batch_test_running = false;
+    batch_stop_pending = false;
+    close_latency_ws();
+    notify_vue_nodes_sync(true);
+  };
+  if (typeof w.fssAdminRequest === 'function') {
+    w.fssAdminRequest(id, ['run', 'test-auto'], onSuccess, onError, { timeout: 60000 });
+    return;
+  }
   $.ajax({
     type: 'POST',
+    contentType: 'application/json',
     async: true,
     cache: false,
     url: '/_api/',
     data: JSON.stringify({ id, method: 'ss_admin.sh', params: ['run,test-auto'], fields: {} }),
     dataType: 'json',
     timeout: 60000,
-    success(resp) {
-      autoLatencyCheckInFlight = false;
-      const r = String((resp && resp.result) || '');
-      if (action == '2' && (r.indexOf('ok1') === 0 || r.indexOf('ok4') === 0 || r.indexOf('ok5') === 0)) {
-        reset_latency_reads();
-        if (r.indexOf('ok4') === 0) invalidLatencyIds = {};
-        batch_test_running = true;
-        batch_stop_pending = false;
-        if (r.indexOf('ok5') === 0) fssUi.msg('节点配置缓存正在重建，请稍候。', { tone: 'info' });
-        notify_vue_nodes_sync(true);
-        if (!start_latency_ws(action)) {
-          batchLatencyPollSeq += 1;
-          get_latency_data(action, batchLatencyPollSeq);
-        }
-        return;
-      }
-      batch_test_running = false;
-      batch_stop_pending = false;
-      close_latency_ws();
-      load_latency_cache();
-      notify_vue_nodes_sync(true);
-    },
-    error() {
-      autoLatencyCheckInFlight = false;
-      batch_test_running = false;
-      batch_stop_pending = false;
-      close_latency_ws();
-      notify_vue_nodes_sync(true);
-    },
+    success: onSuccess,
+    error: onError,
   });
 }
 
@@ -4448,6 +4535,20 @@ function prepare_route_file(arg, cb) {
     return;
   }
   const id = 1 + Math.floor(Math.random() * 99999999);
+  const onResp = (resp) => {
+    if (resp && String(resp.result) === String(id)) {
+      setTimeout(() => poll_route_file_ready(arg, meta, 0, 0, 0), meta.probeDelay || 600);
+    } else {
+      flush_route_file_callbacks(arg, false, '路由器未确认导出任务（可能登录已过期），请刷新后重试。', false);
+    }
+  };
+  if (typeof w.fssAdminControl === 'function') {
+    w.fssAdminControl(id, ['conf-action', String(arg)], null, onResp, (msg) => {
+      flush_route_file_callbacks(arg, false, msg || '路由器未确认导出任务（可能登录已过期），请刷新后重试。', false);
+      return true;
+    }, { timeout: 30000 });
+    return;
+  }
   $.ajax({
     type: 'POST',
     contentType: 'application/json',
@@ -4457,13 +4558,7 @@ function prepare_route_file(arg, cb) {
     timeout: 30000,
     data: JSON.stringify({ id, method: 'ss_conf.sh', params: [String(arg)], fields: {} }),
     dataType: 'json',
-    success(resp) {
-      if (resp && String(resp.result) === String(id)) {
-        setTimeout(() => poll_route_file_ready(arg, meta, 0, 0, 0), meta.probeDelay || 600);
-      } else {
-        flush_route_file_callbacks(arg, false, '路由器未确认导出任务（可能登录已过期），请刷新后重试。', false);
-      }
-    },
+    success: onResp,
     error(xhr, textStatus) {
       flush_route_file_callbacks(arg, false, format_route_http_error('发起导出任务', xhr, textStatus), false);
     },
@@ -4644,6 +4739,40 @@ export function download_route_file(arg, cb) {
     return;
   }
   const id = 1 + Math.floor(Math.random() * 99999999);
+  const onFail = (msg) => {
+    const errMsg = msg || (arg == 2 ? '路由器未确认插件打包请求（可能登录已过期），请刷新后重试。' : '路由器未确认下载请求，请刷新后重试。');
+    if (arg == 2) {
+      prepared_route_files[2] = false;
+      route_file_log_outcomes[2] = 'err';
+      route_file_log_errors[2] = errMsg;
+      clear_realtime_log_start();
+      clear_text_file_poll_state('realtime_log');
+      fssUi.finishLogModal({ note: errMsg, ok: false });
+    }
+    if (typeof cb === 'function') cb(false, errMsg);
+    return true;
+  };
+  const onResp = (resp) => {
+    if (resp && String(resp.result) === String(id)) {
+      if (arg == 2) {
+        setTimeout(() => poll_plugin_pack_ready(0, cb, 0, 0), 800);
+      } else if (arg == 10) {
+        const fname = `${dns_log.ss_basic_logname || 'dns_cdn'}.txt`;
+        direct_download_file(`/_root/files/${fname}`, fname);
+        if (typeof cb === 'function') cb(true, '');
+      } else if (arg == 11) {
+        direct_download_file('/_root/files/dns_dig_result.txt', 'dns_dig_result.txt');
+        if (typeof cb === 'function') cb(true, '');
+      }
+    } else {
+      onFail('');
+    }
+  };
+  if (typeof w.fssAdminControl === 'function') {
+    const postFields = arg == 10 ? { ss_basic_logname: String(dns_log.ss_basic_logname || 'dns_cdn') } : null;
+    w.fssAdminControl(id, ['conf-action', String(arg)], postFields, onResp, onFail, { timeout: 30000 });
+    return;
+  }
   $.ajax({
     type: 'POST',
     contentType: 'application/json',
@@ -4653,42 +4782,9 @@ export function download_route_file(arg, cb) {
     timeout: 30000,
     data: JSON.stringify({ id, method: 'ss_conf.sh', params: [String(arg)], fields: dbusTmp }),
     dataType: 'json',
-    success(resp) {
-      if (resp && String(resp.result) === String(id)) {
-        if (arg == 2) {
-          setTimeout(() => poll_plugin_pack_ready(0, cb, 0, 0), 800);
-        } else if (arg == 10) {
-          const fname = `${dns_log.ss_basic_logname || 'dns_cdn'}.txt`;
-          direct_download_file(`/_root/files/${fname}`, fname);
-          if (typeof cb === 'function') cb(true, '');
-        } else if (arg == 11) {
-          direct_download_file('/_root/files/dns_dig_result.txt', 'dns_dig_result.txt');
-          if (typeof cb === 'function') cb(true, '');
-        }
-      } else {
-        const msg = arg == 2 ? '路由器未确认插件打包请求（可能登录已过期），请刷新后重试。' : '路由器未确认下载请求，请刷新后重试。';
-        if (arg == 2) {
-          prepared_route_files[2] = false;
-          route_file_log_outcomes[2] = 'err';
-          route_file_log_errors[2] = msg;
-          clear_realtime_log_start();
-          clear_text_file_poll_state('realtime_log');
-          fssUi.finishLogModal({ note: msg, ok: false });
-        }
-        if (typeof cb === 'function') cb(false, msg);
-      }
-    },
+    success: onResp,
     error(xhr, textStatus) {
-      const msg = format_route_http_error(arg == 2 ? '发起插件打包任务' : '发起下载任务', xhr, textStatus);
-      if (arg == 2) {
-        prepared_route_files[2] = false;
-        route_file_log_outcomes[2] = 'err';
-        route_file_log_errors[2] = msg;
-        clear_realtime_log_start();
-        clear_text_file_poll_state('realtime_log');
-        fssUi.finishLogModal({ note: msg, ok: false });
-      }
-      if (typeof cb === 'function') cb(false, msg);
+      onFail(format_route_http_error(arg == 2 ? '发起插件打包任务' : '发起下载任务', xhr, textStatus));
     },
   });
 }
@@ -4793,7 +4889,7 @@ export function check_plugin_update(force = false) {
       return;
     }
     // Preview / standalone mock fallback
-    const localVer = shellState.pkg.versionLocal || db_ss.ss_basic_version_local || '3.7.3';
+    const localVer = shellState.pkg.versionLocal || db_ss.ss_basic_version_local || '3.7.4';
     setTimeout(() => {
       finish({
         ok: true,
@@ -4989,11 +5085,17 @@ export function message_show() {
 // ============================================================================
 
 function schedule_schema2_node_cache_prune(nodeId) {
+  if (!nodeId) return;
+  const id = 1 + Math.floor(Math.random() * 99999999);
+  if (typeof w.fssAdminRequest === 'function') {
+    w.fssAdminRequest(id, ['run', 'node-cache-prune', String(nodeId)], () => {}, () => {});
+    return;
+  }
   const $ = jq();
-  if (!$ || !nodeId) return;
-  const id = Math.floor(Math.random() * 100000000);
+  if (!$) return;
   $.ajax({
     type: 'POST',
+    contentType: 'application/json',
     cache: false,
     url: '/_api/',
     data: JSON.stringify({ id, method: 'ss_admin.sh', params: [`run,node-cache-prune,${nodeId}`], fields: {} }),
@@ -5106,10 +5208,32 @@ export function switchTab(tabIdx) {
 // ============================================================================
 
 export function call_script_api(method, params, fields, cb, timeout) {
+  const id = 1 + Math.floor(Math.random() * 99999999);
+  if (method === 'ss_subscribe_profile.sh' && typeof w.fssAdminControl === 'function') {
+    const act = Array.isArray(params) && params[0] ? String(params[0]) : '';
+    const op = act === 'save' ? ['subprof-save'] : (act === 'delete' ? ['subprof-delete'] : null);
+    if (op) {
+      w.fssAdminControl(
+        id,
+        op,
+        fields || {},
+        (resp) => {
+          if (resp && String(resp.result) === String(id)) cb(true, resp.payload || null, null);
+          else cb(false, null, (resp && (resp.error || resp.result)) || null);
+        },
+        (_msg, reason) => {
+          cb(false, null, reason || null);
+          return true;
+        },
+        { timeout: Math.max(timeout || 0, 60000) }
+      );
+      return;
+    }
+  }
   const $ = jq();
-  const id = Math.floor(Math.random() * 100000000);
   $.ajax({
     type: 'POST',
+    contentType: 'application/json',
     cache: false,
     timeout,
     url: '/_api/',
@@ -5283,6 +5407,7 @@ function getAccountHostSnapshot() {
     ? [
         node.id, node.name, node.type, node.mode, node.server, node.port,
         node.hy2_server, node.hy2_port, node.anytls_server, node.anytls_port,
+        node.mieru_server, node.mieru_port, node.mieru_transport,
         node.naive_server, node.xray_use_json, node.v2ray_use_json,
         node.chain_relay_id, node.chain_landing_id,
         (node.xray_json || '').length, (node.v2ray_json || '').length, (node.tuic_json || '').length,
@@ -5319,6 +5444,7 @@ function getNodesHostSnapshot() {
       if (t === 8) { srv = String(c.hy2_server || ''); port = String(c.hy2_port || ''); }
       else if (t === 6) { srv = String(c.naive_server || ''); port = String(c.naive_port || ''); }
       else if (t === 9) { srv = String(c.anytls_server || ''); port = String(c.anytls_port || ''); }
+      else if (t === 11) { srv = String(c.mieru_server || ''); port = String(c.mieru_port || ''); }
       else if (t === 10) { srv = String(ChainHelper.getChainSummaryText(c) || ''); port = ''; }
       const isPureSocks = is_pure_socks_node_conf(c);
       const chainBroken = get_chain_broken_badge_info(c);
@@ -5451,8 +5577,8 @@ function getNodeQrData(nodeId) {
   if (t === '10') {
     serverSummary = ChainHelper.getChainSummaryText(c);
   } else {
-    const h = t === '6' ? c.naive_server : t === '7' ? c.server : t === '8' ? c.hy2_server : t === '9' ? c.anytls_server : c.server;
-    const pt = t === '6' ? c.naive_port : t === '8' ? c.hy2_port : t === '9' ? c.anytls_port : c.port;
+    const h = t === '6' ? c.naive_server : t === '7' ? c.server : t === '8' ? c.hy2_server : t === '9' ? c.anytls_server : t === '11' ? c.mieru_server : c.server;
+    const pt = t === '6' ? c.naive_port : t === '8' ? c.hy2_port : t === '9' ? c.anytls_port : t === '11' ? c.mieru_port : c.port;
     if (h) serverSummary = String(h) + (pt ? `:${pt}` : '');
   }
   const base = { ok: true, id: sid, name, typeLabel, serverSummary };
@@ -5502,6 +5628,7 @@ function getNodeQrData(nodeId) {
   else if (t === '7') code = build_tuic_standard_link(c);
   else if (t === '8') code = build_hy2_standard_link(c);
   else if (t === '9') code = build_anytls_standard_link(c);
+  else if (t === '11') code = build_mieru_standard_link(c);
   else if (t === '10') code = 'chain-no-qr';
   else code = 4;
 
@@ -5540,6 +5667,8 @@ function getNodeQrData(nodeId) {
     5: ['配置信息不完整', '当前 Hysteria2 节点缺少基础信息，请检查服务器与认证密码。'],
     6: ['配置信息不完整', '当前 TUIC 节点缺少基础信息，请检查 JSON 中的 relay.server / uuid / password。'],
     7: ['配置信息不完整', '当前 Naïve 节点缺少基础信息，请检查协议、服务器、账户与密码。'],
+    8: ['配置信息不完整', '当前 AnyTLS 节点缺少基础信息，请检查服务器与认证密码。'],
+    9: ['配置信息不完整', '当前 Mieru 节点缺少基础信息，请检查服务器、端口、用户名与密码。'],
   };
   if (typeof code === 'number' && noticeMap[code]) {
     return Object.assign(base, { kind: 'notice', noticeTitle: noticeMap[code][0], noticeDesc: noticeMap[code][1] });
@@ -5643,6 +5772,17 @@ function saveNodeFromVue(payload) {
         ['anytls_server', 'anytls_port', 'anytls_sni', 'anytls_pcs', 'anytls_pass'].forEach((k) => setF(k, trimF(k)));
         setF('anytls_ai', boolF('anytls_ai'));
         setF('type', '9');
+      } else if (flag === 'mieru') {
+        ['mieru_server', 'mieru_port', 'mieru_transport', 'mieru_user', 'mieru_pass', 'mieru_mux', 'mieru_handshake', 'mieru_mtu', 'mieru_tp'].forEach((k) => setF(k, trimF(k)));
+        if (payload.normalizedMieru) {
+          setF('mieru_port', payload.normalizedMieru.port);
+          setF('mieru_transport', payload.normalizedMieru.transport);
+          setF('mieru_mux', payload.normalizedMieru.mux);
+          setF('mieru_handshake', payload.normalizedMieru.handshake);
+          setF('mieru_mtu', payload.normalizedMieru.mtu);
+          setF('mieru_tp', payload.normalizedMieru.tp);
+        }
+        setF('type', '11');
       } else if (flag === 'socks5') {
         const sJson = payload.socksJson || String(f.xray_json || '');
         if (!sJson) return resolve({ ok: false, error: 'SOCKS5 配置构建失败。' });
@@ -5690,7 +5830,7 @@ function saveNodeFromVue(payload) {
       if (cfgErrClearFields && Object.prototype.hasOwnProperty.call(cfgErrClearFields, 'fss_data_cfg_err_map')) {
         filteredNs.fss_data_cfg_err_map = cfgErrClearFields.fss_data_cfg_err_map;
       }
-      const reqId = Math.floor(Math.random() * 100000000);
+      const reqId = 1 + Math.floor(Math.random() * 99999999);
       const postData = build_schema2_postsave_request(reqId, filteredNs) || { id: reqId, method: 'dummy_script.sh', params: [], fields: filteredNs };
 
       if (cfgErrClearFields && Object.prototype.hasOwnProperty.call(cfgErrClearFields, 'fss_data_cfg_err_map')) {
@@ -5709,25 +5849,37 @@ function saveNodeFromVue(payload) {
         notify_vue_nodes_sync(true);
       }
 
+      const onOk = () => {
+        schedule_schema2_node_direct_refresh();
+        schedule_schema2_webtest_warm();
+        if (w.fssShuntPage && typeof w.fssShuntPage.invalidate === 'function') w.fssShuntPage.invalidate();
+        refresh_table(() => notify_vue_nodes_sync(true));
+        const msg = `节点「${nameVal}」${isEdit ? '已保存！' : '添加成功！'}`;
+        fssUi.msg(msg, { tone: 'success', time: 1800 });
+        resolve({ ok: true, nodeId: targetId, message: msg });
+      };
+      const onErr = (msg) => {
+        resolve({ ok: false, error: msg || `${isEdit ? '保存' : '添加'}节点失败，请检查网络连接后重试。` });
+        return true;
+      };
+      if (typeof w.fssAdminControl === 'function') {
+        const rebuildIds = postData.method === 'ss_node_postsave.sh' && postData.params && postData.params[1]
+          ? String(postData.params[1]).replace(/,/g, '.')
+          : '';
+        const op = rebuildIds ? ['node-save', rebuildIds] : ['node-save'];
+        w.fssAdminControl(reqId, op, filteredNs, onOk, onErr);
+        return;
+      }
       const $ = jq();
       $.ajax({
         type: 'POST',
+        contentType: 'application/json',
         cache: false,
         url: '/_api/',
         data: JSON.stringify(postData),
         dataType: 'json',
-        success() {
-          schedule_schema2_node_direct_refresh();
-          schedule_schema2_webtest_warm();
-          if (w.fssShuntPage && typeof w.fssShuntPage.invalidate === 'function') w.fssShuntPage.invalidate();
-          refresh_table(() => notify_vue_nodes_sync(true));
-          const msg = `节点「${nameVal}」${isEdit ? '已保存！' : '添加成功！'}`;
-          fssUi.msg(msg, { tone: 'success', time: 1800 });
-          resolve({ ok: true, nodeId: targetId, message: msg });
-        },
-        error() {
-          resolve({ ok: false, error: `${isEdit ? '保存' : '添加'}节点失败，请检查网络连接后重试。` });
-        },
+        success: onOk,
+        error() { onErr(''); },
       });
     };
 
@@ -5798,8 +5950,7 @@ function buildPagesHostBridge() {
         ipv6DropDirect: db_ss.ss_basic_chng_ipv6_drop_direc === '1',
         ipv6DropProxy: db_ss.ss_basic_chng_ipv6_drop_proxy !== '0',
         blockResov: db_ss.ss_basic_block_resov === '1',
-        dnsServerx: db_ss.ss_basic_dns_serverx === '1',
-        dnsHijack: db_ss.ss_basic_dns_hijack !== '0',
+        dnsHijack: ['0', '1', '2'].includes(String(db_ss.ss_basic_dns_hijack ?? '')) ? String(db_ss.ss_basic_dns_hijack) : '1',
         digOpt: String(db_ss.ss_basic_dig_opt || 'www.google.com'),
         digUsr: String(db_ss.ss_basic_dig_opt_usr || ''),
         customDnsmasq: db_ss.ss_dnsmasq ? Base64.decode(db_ss.ss_dnsmasq) : '',
@@ -5844,8 +5995,7 @@ function buildPagesHostBridge() {
             ss_basic_chng_ipv6_drop_direc: payload.ipv6DropDirect ? '1' : '0',
             ss_basic_chng_ipv6_drop_proxy: payload.ipv6DropProxy ? '1' : '0',
             ss_basic_block_resov: payload.blockResov ? '1' : '0',
-            ss_basic_dns_serverx: payload.dnsServerx ? '1' : '0',
-            ss_basic_dns_hijack: payload.dnsHijack ? '1' : '0',
+            ss_basic_dns_hijack: ['0', '1', '2'].includes(String(payload.dnsHijack ?? '')) ? String(payload.dnsHijack) : '1',
             ss_dnsmasq: Base64.encode(String(payload.customDnsmasq || '')),
           };
           const writeSlots = (prefix, arr) => {
@@ -5913,55 +6063,81 @@ function buildPagesHostBridge() {
     startDnsTest(s, digOpt, digUsr, onChunk) {
       const files = { 1: '/_temp/dns_cdn.txt', 2: '/_temp/dns_cdn_apple.txt', 3: '/_temp/dns_cdn_google.txt', 4: '/_temp/dns_gfwlist.txt', 5: '/_temp/dns_cdn_china.txt', 6: '/_temp/dns_dig_result.txt' };
       const names = { 1: 'dns_cdn', 2: 'dns_cdn_apple', 3: 'dns_cdn_google', 4: 'dns_gfwlist', 5: 'dns_cdn_china', 6: 'dns_dig_result' };
-      const dbusCommit = {};
+      const testNum = String(s);
       dns_log.ss_basic_logname = names[s] || 'dns_cdn';
-      if (s === 6) {
-        dbusCommit.ss_basic_dig_opt = String(digOpt || 'www.google.com');
-        dbusCommit.ss_basic_dig_opt_usr = String(digUsr || '');
-        db_ss.ss_basic_dig_opt = dbusCommit.ss_basic_dig_opt;
-        db_ss.ss_basic_dig_opt_usr = dbusCommit.ss_basic_dig_opt_usr;
-      }
       let cancelled = false;
       const pollKey = `vue_dns_log_${s}_${Date.now()}`;
-      const $ = jq();
-      const id = Math.floor(Math.random() * 100000000);
-      $.ajax({
-        type: 'POST',
-        cache: false,
-        url: '/_api/',
-        data: JSON.stringify({ id, method: 'ss_dns_test.sh', params: [s], fields: dbusCommit }),
-        dataType: 'json',
-        success() {
-          if (cancelled) return;
-          poll_text_file({
-            key: pollKey,
-            reset: true,
-            url: files[s] || '/_temp/dns_cdn.txt',
-            dataType: 'text',
-            onSuccess(resp, state) {
-              if (cancelled) return { done: true };
-              const done = String(resp || '').indexOf('XU6J03M6') !== -1;
-              const clean = String(resp || '').replace(/XU6J03M6/g, '').trim();
-              if (typeof onChunk === 'function') onChunk(clean, done);
-              if (done) return { done: true };
-              note_text_file_poll_progress(state, resp);
-              if (state.noChange > 24) { if (typeof onChunk === 'function') onChunk(clean, true); return { done: true }; }
-              return { done: false, delay: 450 };
-            },
-            onError() {
-              if (!cancelled && typeof onChunk === 'function') onChunk('暂无日志输出或获取日志失败！', true);
-              return { done: true };
-            },
-          });
-        },
-        error() {
-          if (!cancelled && typeof onChunk === 'function') onChunk('发起 DNS 解析测试请求失败，请检查登录状态。', true);
-        },
-      });
-      return {
+      const handle = {
         cancel() { cancelled = true; clear_text_file_poll_state(pollKey); },
         download() { download_route_file(s === 6 ? 11 : 10); },
       };
+      const action = ['dns-test', testNum];
+      if (s === 6) {
+        const optVal = String(digOpt || 'www.google.com').trim();
+        const isCustom = optVal === '99';
+        let domain = isCustom ? String(digUsr || '').trim() : optVal;
+        if (isCustom) {
+          domain = domain.replace(/^https?:\/\//i, '').split(/[\s/?#]/)[0].trim();
+        }
+        if (!domain) {
+          if (typeof onChunk === 'function') onChunk('错误：请选择要测试的域名，或填写自定义域名！', true);
+          return handle;
+        }
+        if (domain.length > 253 || !/^[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9.]$/.test(domain)) {
+          if (typeof onChunk === 'function') onChunk(`错误：自定义域名格式不正确：${domain}`, true);
+          return handle;
+        }
+        db_ss.ss_basic_dig_opt = isCustom ? '99' : domain;
+        db_ss.ss_basic_dig_opt_usr = isCustom ? domain : String(digUsr || '');
+        action.push(domain, isCustom ? 'custom' : 'preset');
+      }
+      const startPoll = () => {
+        if (cancelled) return;
+        poll_text_file({
+          key: pollKey,
+          reset: true,
+          url: files[s] || '/_temp/dns_cdn.txt',
+          dataType: 'text',
+          onSuccess(resp, state) {
+            if (cancelled) return { done: true };
+            const done = String(resp || '').indexOf('XU6J03M6') !== -1;
+            const clean = String(resp || '').replace(/XU6J03M6/g, '').trim();
+            if (typeof onChunk === 'function') onChunk(clean, done);
+            if (done) return { done: true };
+            note_text_file_poll_progress(state, resp);
+            if (state.noChange > 50) { if (typeof onChunk === 'function') onChunk(clean, true); return { done: true }; }
+            return { done: false, delay: 450 };
+          },
+          onError() {
+            if (!cancelled && typeof onChunk === 'function') onChunk('暂无日志输出或获取日志失败！', true);
+            return { done: true };
+          },
+        });
+      };
+      const onStartFail = (msg) => {
+        if (!cancelled && typeof onChunk === 'function') {
+          onChunk(msg || '发起 DNS 解析测试请求失败，请检查登录状态。', true);
+        }
+        return true;
+      };
+      const id = 1 + Math.floor(Math.random() * 99999999);
+      if (typeof w.fssAdminControl === 'function') {
+        w.fssAdminControl(id, action, null, startPoll, onStartFail);
+      } else {
+        const $ = jq();
+        const params = s === 6 ? [testNum, action[2], action[3]] : [testNum];
+        $.ajax({
+          type: 'POST',
+          contentType: 'application/json',
+          cache: false,
+          url: '/_api/',
+          data: JSON.stringify({ id, method: 'ss_dns_test.sh', params, fields: {} }),
+          dataType: 'json',
+          success: startPoll,
+          error() { onStartFail(); },
+        });
+      }
+      return handle;
     },
     readDnsCache(mode, readView) {
       const view = mode === 'smartdns' ? 'smartdns-cache' : 'chinadns-cache';
@@ -5994,7 +6170,7 @@ function buildPagesHostBridge() {
           } else {
             resolve({ ok: false, message: `保存失败：${r || '请检查运行状态'}` });
           }
-        }, () => { resolve({ ok: false, message: '保存请求失败，请检查网络连接' }); return true; });
+        }, (msg) => { resolve({ ok: false, message: msg || '保存请求失败，请检查网络连接' }); return true; });
       });
     },
     actionDnsCache(mode, action, arg) {
@@ -6016,7 +6192,7 @@ function buildPagesHostBridge() {
           } else {
             resolve({ ok: false, message: `操作失败：${r || '请检查服务状态'}` });
           }
-        }, () => { resolve({ ok: false, message: '请求失败，请检查登录状态' }); return true; });
+        }, (msg) => { resolve({ ok: false, message: msg || '请求失败，请检查登录状态' }); return true; });
       });
     },
     getWblistSnapshot() {
@@ -6482,6 +6658,8 @@ function buildPagesHostBridge() {
         enabled: shellState.enabled,
         mode: String(db_ss.ss_basic_mode || '7'),
         routerDomains: db_ss.ss_basic_router_domains ? Base64.decode(db_ss.ss_basic_router_domains) : '',
+        sniffExclude: db_ss.ss_basic_sniff_exclude ? Base64.decode(db_ss.ss_basic_sniff_exclude) : '',
+        savedSniffOverride: db_ss.ss_basic_sniff_override !== '0',
         reboot: {
           mode: String(db_ss.ss_reboot_check || '0'),
           week: String(db_ss.ss_basic_week || '1'),
@@ -6504,6 +6682,7 @@ function buildPagesHostBridge() {
         behavior: {
           proxyIpv6: db_ss.ss_basic_proxy_ipv6 === '1',
           routerProxy: db_ss.ss_basic_router_proxy !== '0',
+          sniffOverride: db_ss.ss_basic_sniff_override !== '0',
           nodeIpv4Only: db_ss.ss_basic_node_ipv4_only === '1',
           proxyNewb: db_ss.ss_basic_proxy_newb !== '0',
           noNetCheck: db_ss.ss_basic_nonetcheck !== '0',
@@ -6585,16 +6764,23 @@ function buildPagesHostBridge() {
         if (dbusKey === 'ss_basic_hero_theme') {
           shellState.uptime.heroTheme = strVal;
         }
+        const id = 1 + Math.floor(Math.random() * 99999999);
+        const onOk = () => { notify_vue_nodes_sync(true); resolve({ ok: true }); };
+        const onErr = (msg) => { resolve({ ok: false, message: msg || '保存界面偏好失败，请检查登录状态' }); return true; };
+        if (typeof w.fssAdminControl === 'function') {
+          w.fssAdminControl(id, ['ui-pref-save'], { [dbusKey]: strVal }, onOk, onErr);
+          return;
+        }
         const $ = jq();
-        const id = Math.floor(Math.random() * 100000000);
         $.ajax({
           type: 'POST',
+          contentType: 'application/json',
           cache: false,
           url: '/_api/',
           data: JSON.stringify({ id, method: 'dummy_script.sh', params: [], fields: { [dbusKey]: strVal } }),
           dataType: 'json',
-          success() { notify_vue_nodes_sync(true); resolve({ ok: true }); },
-          error() { resolve({ ok: false, message: '保存界面偏好失败，请检查登录状态' }); },
+          success: onOk,
+          error() { onErr(''); },
         });
       });
     },
@@ -6603,6 +6789,7 @@ function buildPagesHostBridge() {
         const overlay = {
           ss_basic_proxy_ipv6: beh.proxyIpv6 ? '1' : '0',
           ss_basic_router_proxy: beh.routerProxy !== false ? '1' : '0',
+          ss_basic_sniff_override: beh.sniffOverride !== false ? '1' : '0',
           ss_basic_node_ipv4_only: beh.nodeIpv4Only ? '1' : '0',
           ss_basic_proxy_newb: beh.proxyNewb ? '1' : '0',
           ss_basic_nonetcheck: beh.noNetCheck ? '1' : '0',
@@ -6633,7 +6820,38 @@ function buildPagesHostBridge() {
           } else {
             resolve({ ok: false, message: `保存失败：${r || '请检查运行状态'}` });
           }
-        }, () => resolve({ ok: false, message: '请求超时或网络异常，请检查登录状态' }));
+        }, (msg) => { resolve({ ok: false, message: msg || '请求超时或网络异常，请检查登录状态' }); return true; });
+      });
+    },
+    saveSniffExcludeDomains(domainsText) {
+      return new Promise((resolve) => {
+        const b64 = domainsText ? base64_encode_utf8(String(domainsText)) : '';
+        if (shellState.enabled && db_ss.ss_basic_sniff_override !== '0') {
+          const ok = save({ overlay: { ss_basic_sniff_exclude: b64 } });
+          if (ok === false) {
+            resolve({ ok: false, message: '配置校验未通过或当前正在应用其他变更，请稍后重试' });
+          } else {
+            db_ss.ss_basic_sniff_exclude = b64;
+            notify_vue_nodes_sync(false);
+            resolve({ ok: true, result: 'ok:applying', message: '排除域名已提交，正在受控重启 Xray 使其生效' });
+          }
+          return;
+        }
+        const id = 1 + Math.floor(Math.random() * 99999999);
+        w.fssAdminControl(id, ['sniff-exclude-save'], { ss_basic_sniff_exclude: b64 }, (resp) => {
+          const r = String((resp && resp.result) || '');
+          if (r.indexOf('ok:') === 0) {
+            db_ss.ss_basic_sniff_exclude = b64;
+            notify_vue_nodes_sync(false);
+            resolve({
+              ok: true,
+              result: 'ok:saved',
+              message: '域名覆写排除名单已保存，将在开启插件与域名覆写后生效',
+            });
+          } else {
+            resolve({ ok: false, message: `保存失败：${r || '请检查运行状态'}` });
+          }
+        }, (msg) => { resolve({ ok: false, message: msg || '请求超时或网络异常，请检查登录状态' }); return true; });
       });
     },
   };
@@ -6770,10 +6988,18 @@ export function initFssRuntime() {
     db_ss.ss_basic_node_card_order = clean.join(',');
     notify_vue_nodes_sync(true);
     if (!Object.keys(fields).length) return;
+    const id = 1 + Math.floor(Math.random() * 99999999);
+    if (typeof w.fssAdminControl === 'function') {
+      w.fssAdminControl(id, ['node-order-save'], fields, () => {}, () => {
+        fssUi.msg('卡片顺序保存失败，请刷新后重试', { tone: 'danger' });
+        return true;
+      });
+      return;
+    }
     const $ = jq();
-    const id = Math.floor(Math.random() * 100000000);
     $.ajax({
       type: 'POST',
+      contentType: 'application/json',
       cache: false,
       url: '/_api/',
       data: JSON.stringify({ id, method: 'dummy_script.sh', params: [], fields }),

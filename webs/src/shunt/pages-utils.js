@@ -33,6 +33,12 @@ export const DNS_STRATEGY_OPTIONS = [
   { value: '3', label: '3：智能判断', desc: '自动结合规则集与双路探测动态判别，兼顾国内 CDN 速度与海外准确性（推荐）' },
 ];
 
+export const DNS_HIJACK_OPTIONS = [
+  { value: '1', label: '劫持到分流 DNS（1053，默认推荐）', desc: '局域网 53 端口直达分流 DNS，省去 dnsmasq 中转，性能最优' },
+  { value: '2', label: '劫持到本机 53 端口（兼容 dnsmasq / AdGuard Home）', desc: '先经本机 53 端口（dnsmasq 自定义规则或 AdGuard Home），再转发至 1053 分流' },
+  { value: '0', label: '关闭 DNS 重定向', desc: '不劫持局域网 53 端口（适用于独立旁路 AGH / Pi-hole / 内网 AD DNS）' },
+];
+
 export const DIG_DOMAIN_GROUPS = [
   {
     label: '国内域名',
@@ -289,6 +295,70 @@ export function parseRouterProxyDomains(text) {
     if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(s) && s.split('.').length <= 8 && !seen.has(s)) {
       seen.add(s);
       list.push(s);
+    }
+  }
+  return list;
+}
+
+export const SNIFF_EXCLUDE_BUILTIN_DOMAINS = [
+  { rule: 'push.apple.com', note: 'Apple APNs 推送' },
+  { rule: 'Mijia Cloud', note: '米家智能家居' },
+  { rule: 'full:dlg.io.mi.com', note: '米家 IoT 设备' },
+  { rule: 'oray.com', note: '花生壳 / 向日葵' },
+  { rule: 'sunlogin.net', note: '向日葵远程控制' },
+  { rule: 'vivox.com', note: '游戏语音（彩虹六号等）' },
+  { rule: 'c2c.wechat.com', note: '微信点对点 / 文件传输' },
+  { rule: 'kakao.com', note: 'KakaoTalk LOCO 兜底' },
+];
+
+export function parseSniffExcludeDomains(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const seen = new Set();
+  const list = [];
+  for (const raw of lines) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (/^regexp:/i.test(trimmed)) {
+      const body = trimmed.slice(7).trim();
+      if (!body) continue;
+      const entry = `regexp:${body}`;
+      if (!seen.has(entry)) {
+        seen.add(entry);
+        list.push(entry);
+      }
+      continue;
+    }
+    let s = trimmed.replace(/#.*/, '').trim();
+    if (!s) continue;
+    const prefMatch = s.match(/^(domain|full|keyword):(.*)$/i);
+    if (prefMatch) {
+      const kind = prefMatch[1].toLowerCase();
+      let body = prefMatch[2].trim().toLowerCase();
+      if (kind !== 'keyword') {
+        body = body.replace(/^(?:\*\.|\+\.)+/, '').replace(/^\.+/, '').replace(/\.+$/, '');
+      }
+      if (!body) continue;
+      const entry = `${kind}:${body}`;
+      if (!seen.has(entry)) {
+        seen.add(entry);
+        list.push(entry);
+      }
+      continue;
+    }
+    const stripped = s
+      .replace(/^[a-z0-9+.-]+:\/\//i, '')
+      .replace(/[/?#].*$/, '')
+      .replace(/:\d+$/, '')
+      .replace(/^(?:\*\.|\+\.)+/, '')
+      .replace(/^\.+/, '')
+      .replace(/\.+$/, '')
+      .toLowerCase();
+    const entry = /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)+$/.test(stripped)
+      ? stripped
+      : s.toLowerCase();
+    if (entry && !seen.has(entry)) {
+      seen.add(entry);
+      list.push(entry);
     }
   }
   return list;
