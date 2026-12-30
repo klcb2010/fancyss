@@ -16,6 +16,13 @@ REPO_ROOT="$(cd "${MOD_DIR}/.." && pwd)"
 
 echo ">>> mod/apply.sh: ${REPO_ROOT}"
 
+WEB_ASP="fancyss/webs/Module_shadowsocks.asp"
+LEGACY_WEB_UI="false"
+if [ -f "${REPO_ROOT}/${WEB_ASP}" ] && ! grep -q 'fss_app_v2' "${REPO_ROOT}/${WEB_ASP}"; then
+  LEGACY_WEB_UI="true"
+fi
+echo ">>> legacy web UI compatibility: ${LEGACY_WEB_UI}"
+
 # ---------------------------------------------------------------
 # 1) 整文件覆盖
 # ---------------------------------------------------------------
