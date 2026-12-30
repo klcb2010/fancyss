@@ -1,5 +1,11 @@
 fancyss Changelog
 
+3.7.1.11（20261230）
+   - update	fix: use dedicated cron-only auto-update settings action
+   - update	fix: correct regex escaping in admin hint patch
+   - update	fix: reliably apply admin session hint throttle to Vue host
+   - update	fix: persist Vue auto-update schedule through settings action
+
 3.7.1.10（20261230）
    - update	mod: retire legacy updater override in favor of Vue RPC backend
    - update	mod: protect upstream updater from build-custom override
