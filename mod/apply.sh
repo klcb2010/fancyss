@@ -82,6 +82,7 @@ python3 "${MOD_DIR}/patch_auto_update.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_update_repository.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_build_custom.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_v2_update_manager.py" "${REPO_ROOT}"
+python3 "${MOD_DIR}/patch_v2_rule_schedule.py" "${REPO_ROOT}"
 
 if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
