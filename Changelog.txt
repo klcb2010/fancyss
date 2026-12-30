@@ -25,6 +25,119 @@ fancyss Changelog
    - fix	修复部分固件（如 RT-AC1900P 梅林 386.2_0 等）系统 `curl` 虽带 `HTTPS-proxy` 标识但实际忽略 `--socks5-hostname` 参数，导致安装脚本误软链系统 `curl`、插件启动时「代理通道连通性检测失败」并挂起的问题：安装预检改为基于 `/proc/net/tcp` + `/proc/net/tcp6` 避让高位非冲突端口的零外网回环 SOCKS5 实际行为自检，系统 `curl` 未通过时直接信任并安装随包内置的独立静态 `curl-fancyss`（同步将 `arm` 平台 `bin-arm/curl-fancyss` 替换为去 UPX 静态精简版 `curl 8.24.0`，摆脱对固件 `libcurl.so.4` 的依赖）；启动代理通道检测失败日志同步补充 `curl` 退出码与 HTTP 状态码便于排障（#34019）。
    - fix	修复「详细状态」诊断看板在非 Xray 分流主模式下搭配 AnyTLS / SSR / TUIC / Naïve 节点（同时启用 Xray 设备分流或虚拟节点，或切换设置失败回滚后配置偏移）时误报「核心进程异常停止：未运行组件 `ipt2socks`」并遗漏实际运行中的 `Xray` 进程与旁路监听端口的问题：诊断看板现优先以运行槽位实际核心与模式为准并支持展示旁路监听端口及配置偏移提醒；同时修复运行中切换代理模式、主节点、IPv6、本机代理或 DNS 方案校验失败回滚时未同步恢复已写入的 DBus 设置，导致界面显示与实际运行态不一致的问题（#34020）。
 
+3.7.3.1（20261230）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	docs(changelog): merge 3.7.2-3.7.3 changelog and sync release-index notes
+   - update	chore(release): publish fancyss 3.7.3 stable hotfix packages and indexes
+   - update	fix(install): harden loopback curl SOCKS5 probe for tcp6/timeouts and always trust bundled curl-fancyss
+   - update	chore(release): publish fancyss 3.7.2 stable release packages and indexes
+   - update	chore(release): bump version to 3.7.2
+
+3.7.3（20261230）
+   - update	同步上游版本；本次上游未提供对应版本的 Changelog 条目。
+
+3.7.1.14（20261230）
+   - update	mod: retain legacy UI detection after update cleanup
+   - update	mod: document current shunt-v2 customization layer
+   - update	mod: remove obsolete legacy update URL rewrite
+   - update	fix: preserve regex escapes in Vue rule schedule patch
+   - update	mod: apply simplified Vue rule schedule patch
+   - update	mod: add simplified rule schedule migration for Vue UI
+
+3.7.1.13（20261230）
+   - update	fix: preserve regex escapes in Vue rule schedule patch
+   - update	mod: apply simplified Vue rule schedule patch
+   - update	mod: add simplified rule schedule migration for Vue UI
+   - update	fix: use dedicated cron-only auto-update settings action
+   - update	fix: correct regex escaping in admin hint patch
+   - update	fix: reliably apply admin session hint throttle to Vue host
+
+3.7.1.12（20261230）
+   - update	mod: apply simplified Vue rule schedule patch
+   - update	mod: add simplified rule schedule migration for Vue UI
+   - update	fix: use dedicated cron-only auto-update settings action
+   - update	fix: correct regex escaping in admin hint patch
+   - update	fix: reliably apply admin session hint throttle to Vue host
+   - update	fix: persist Vue auto-update schedule through settings action
+
+3.7.1.11（20261230）
+   - update	fix: use dedicated cron-only auto-update settings action
+   - update	fix: correct regex escaping in admin hint patch
+   - update	fix: reliably apply admin session hint throttle to Vue host
+   - update	fix: persist Vue auto-update schedule through settings action
+
+3.7.1.10（20261230）
+   - update	mod: retire legacy updater override in favor of Vue RPC backend
+   - update	mod: protect upstream updater from build-custom override
+   - update	mod: preserve patched upstream updater through build-custom
+   - update	mod: restore post-update latency refresh in new updater
+
+3.7.1.9（20261229）
+   - update	mod: validate patched shell and admin JavaScript syntax
+   - update	mod: use v-prefixed fork release tags in legacy fallback
+   - update	mod: apply fork release source and four-part backend version patch
+   - update	mod: target fork release assets and compare four-part versions
+
+3.7.1.8（20261229）
+   - update	mod: correct Vue bundle cache regex
+   - update	mod: bust shunt-v2 bundle cache after UI migration
+   - update	mod: apply home toolbar cleanup to shunt-v2 UI
+   - update	mod: migrate home toolbar cleanup to shunt-v2 Vue
+   - update	mod: fix boot scheduler insertion newline escaping
+
+3.7.1.7（20261229）
+   - update	mod: fix shell variable expansion in webtest lock repair
+   - update	mod: preserve shell variable expansion in cron handler
+   - update	mod: fix cron restore patch quoting
+   - update	mod: include auto-update job in cron restore handling
+   - update	mod: keep auto-update cron independent from proxy service state
+   - update	mod: preserve all upstream rule schedule modes
+   - update	mod: preserve all upstream rule schedule modes
+   - update	mod: keep RPC apply repair when upstream fixes postsave key
+
+3.7.1.6（20261229）
+   - update	mod: fix cron function insertion anchors
+   - update	mod: persist cron-only auto-update save route in Vue injection
+   - update	mod: save plugin auto-update schedule without restarting proxy
+   - update	mod: make plugin auto-update cron executable and save without restart
+   - update	mod: apply Vue update manager migration after upstream sync
+   - update	mod: add shunt-v2 update schedule migration
+   - update	mod: correct admin script cache regex
+   - update	mod: support versioned shunt-v2 admin script cache
+
+3.7.1.5（20261229）
+   - update	mod: route legacy auto-update schedule through config RPC
+   - update	mod: apply plugin auto-update schedule through config RPC
+   - update	mod: restore auto-update controls in shunt-v2 UI
+   - update	mod: expose plugin auto-update schedule to Vue host
+   - update	fix: correct indentation in shunt-v2 auto-update patch
+   - update	fix: skip legacy auto-update UI patch safely on shunt-v2
+
+3.7.1.4（20261229）
+   - update	fix: correct indentation in shunt-v2 auto-update patch
+   - update	fix: skip legacy auto-update UI patch safely on shunt-v2
+   - update	mod: skip legacy auto-update UI injection on shunt-v2
+   - update	mod: guard legacy UI patches on upstream v3.7 UI
+
+3.7.1.3（20261229）
+   - update	mod: skip legacy auto-update UI injection on shunt-v2
+   - update	mod: guard legacy UI patches on upstream v3.7 UI
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+
+3.7.1.2（20261229）
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+   - update	chore(rules_ng2): auto-update geodata assets (2026-12-30 04:36)
+
+3.7.1.1（20261229）
+   - update	sync upstream + auto patch
+   - update	auto resolve merge conflicts
+   - update	chore(rules_ng2): auto-update geodata assets (2026-12-30 04:36)
+   - update	chore(release): publish fancyss 3.7.1 stable release packages and indexes
+   - update	chore(rules): merge latest 2026-12-29 rules_ng2 from origin/3.0 and rebuild geodata with updated rotlist
+
 3.7.1（20261229）
    - update	全面打通主出口热重载并大幅优化全链路响应：节点 ↔ 虚拟节点、虚拟节点 ↔ 虚拟节点切换及虚拟节点成员热增删均支持无中断原地热重载，修复虚拟节点切回物理节点时偶发二次重载的问题；深度压缩热重载脚本开销并瘦身内置工具，新增/修改分流规则与出站热重载耗时显著缩短（高性能机型由约 11–14 秒降至约 1.6–3.7 秒）。
    - add	新增插件「已挂起」中间运行态与外网/NAT 异常自动恢复机制：当 WISP 断网、开机拨号未就绪或防火墙 NAT 未就绪导致启动暂缓时，保留开启态并进入「已挂起」状态，后台轻量守护与 `nat-start` 在网络与防火墙就绪后自动重新拉起；顶部状态卡片同步切为红色告警态（旋转星球飞线/战术雷达变红、总开关保持开启位并标注红色「已挂起」、提供「立即重试」按钮），恢复后无刷新自动切回绿色运行态，手动关闭即清除挂起（#34013）。
