@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.7.1.14（20261230）
+   - update	mod: retain legacy UI detection after update cleanup
+   - update	mod: document current shunt-v2 customization layer
+   - update	mod: remove obsolete legacy update URL rewrite
+   - update	fix: preserve regex escapes in Vue rule schedule patch
+   - update	mod: apply simplified Vue rule schedule patch
+   - update	mod: add simplified rule schedule migration for Vue UI
+
 3.7.1.13（20261230）
    - update	fix: preserve regex escapes in Vue rule schedule patch
    - update	mod: apply simplified Vue rule schedule patch
