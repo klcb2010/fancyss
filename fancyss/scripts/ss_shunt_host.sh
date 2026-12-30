@@ -202,6 +202,85 @@ host_refresh_settings() {
 	if [ "$result" = applied ];then settings_applied=1;fi
 }
 
+# Sync snapshot-owned DBus runtime controls back from the authoritative applied
+# generation after a failed/rolled-back live apply, preventing DBus/slot drift.
+host_restore_dbus_from_applied() {
+	local snap_src="" active_slot="" mode="" main_id="" main_ident="" ipv6="" rproxy="" dns_plan=""
+	local cur_mode="" cur_main="" cur_ident="" cur_legacy="" cur_v6="" cur_rp="" cur_dns="" reverted=""
+	[ -s /tmp/fancyss-host/active ] || return 0
+	if [ -n "${txn_work:-}" ] && [ -d "${txn_work}" ] && txn_action load applied >"$txn_work/.restore_applied.json" 2>/dev/null; then
+		snap_src="$txn_work/.restore_applied.json"
+	else
+		read -r active_slot </tmp/fancyss-host/active 2>/dev/null || active_slot=""
+		case "$active_slot" in
+		a|b) [ -r "/tmp/fancyss-host/$active_slot/snapshot" ] && snap_src="/tmp/fancyss-host/$active_slot/snapshot" ;;
+		esac
+	fi
+	[ -n "$snap_src" ] && [ -r "$snap_src" ] || return 0
+	IFS='|' read -r mode main_id main_ident ipv6 rproxy dns_plan <<-EOF
+	$(jq -r '
+		(.snapshot // .) as $s |
+		(($s.mainId // "") | tostring) as $mid |
+		(([$s.nodes[]? | select((.id | tostring) == $mid)][0].identity // "") | tostring) as $mident |
+		[
+			(($s.mainMode // "") | tostring),
+			$mid,
+			$mident,
+			(if $s.proxyIpv6 == true then "1" else "0" end),
+			(if $s.capabilities.routerProxy == false then "0" else "1" end),
+			(if ($s.capabilities.dnsPlan // "") == "smartdns" then "2" else "1" end)
+		] | join("|")
+	' "$snap_src" 2>/dev/null || true)
+	EOF
+	[ "$snap_src" = "${txn_work:-}/.restore_applied.json" ] && rm -f "$snap_src" 2>/dev/null || :
+	case "$mode" in
+	1|2|3|5|6|7)
+		cur_mode=$(dbus get ss_basic_mode 2>/dev/null || true)
+		if [ "$cur_mode" != "$mode" ]; then
+			dbus set ss_basic_mode="$mode" >/dev/null 2>&1 && reverted="${reverted:+${reverted}、}代理模式" || :
+		fi ;;
+	esac
+	case "$main_id" in
+	''|*[!0-9]*) ;;
+	*)
+		if [ -n "$(dbus get "fss_node_${main_id}" 2>/dev/null)" ] || [ -n "$(dbus get "ssconf_basic_name_${main_id}" 2>/dev/null)" ]; then
+			cur_main=$(dbus get fss_node_current 2>/dev/null || true)
+			cur_ident=$(dbus get fss_node_current_identity 2>/dev/null || true)
+			cur_legacy=$(dbus get ssconf_basic_node 2>/dev/null || true)
+			if [ "$cur_main" != "$main_id" ] || { [ -n "$main_ident" ] && [ "$cur_ident" != "$main_ident" ]; } || { [ -n "$cur_legacy" ] && [ "$cur_legacy" != "$main_id" ]; }; then
+				dbus set fss_node_current="$main_id" >/dev/null 2>&1 || :
+				[ -z "$main_ident" ] || dbus set fss_node_current_identity="$main_ident" >/dev/null 2>&1 || :
+				[ -z "$cur_legacy" ] || dbus set ssconf_basic_node="$main_id" >/dev/null 2>&1 || :
+				reverted="${reverted:+${reverted}、}主节点"
+			fi
+		fi ;;
+	esac
+	case "$ipv6" in
+	0|1)
+		cur_v6=$(dbus get ss_basic_proxy_ipv6 2>/dev/null || true)
+		if [ "${cur_v6:-0}" != "$ipv6" ]; then
+			dbus set ss_basic_proxy_ipv6="$ipv6" >/dev/null 2>&1 && reverted="${reverted:+${reverted}、}IPv6代理" || :
+		fi ;;
+	esac
+	case "$rproxy" in
+	0|1)
+		cur_rp=$(dbus get ss_basic_router_proxy 2>/dev/null || true)
+		if [ "${cur_rp:-1}" != "$rproxy" ]; then
+			dbus set ss_basic_router_proxy="$rproxy" >/dev/null 2>&1 && reverted="${reverted:+${reverted}、}本机代理" || :
+		fi ;;
+	esac
+	case "$dns_plan" in
+	1|2)
+		cur_dns=$(dbus get ss_basic_dns_plan 2>/dev/null || true)
+		if [ "${cur_dns:-1}" != "$dns_plan" ]; then
+			dbus set ss_basic_dns_plan="$dns_plan" >/dev/null 2>&1 && reverted="${reverted:+${reverted}、}DNS方案" || :
+		fi ;;
+	esac
+	if [ -n "$reverted" ]; then
+		echo_date "↩️ 已回滚未生效的设置（${reverted}），与当前运行配置保持一致。"
+	fi
+}
+
 host_cleanup_legacy_runtime() {
 	type nvram >/dev/null 2>&1 || return 0
 	[ ! -s /tmp/fancyss-host/active ] || return 0
@@ -212,6 +291,7 @@ host_cleanup_legacy_runtime() {
 		/chinadns-ng[[:space:]].*(\/tmp\/chinadns_ng\.conf|\/koolshare\/ss\/)/ { print $1; next }
 		/smartdns[[:space:]].*(\/tmp\/smartdns|\/koolshare\/ss\/)/ { print $1; next }
 		/ipt2socks[[:space:]].*(-p[[:space:]]*3333|-l[[:space:]]*3333)/ { print $1; next }
+		/\/koolshare\/bin\/anytls-zig[[:space:]]+-server[[:space:]]+/ { print $1; next }
 		/(tuic-client|anytls-zig|rss-local|naive)[[:space:]].*(\/koolshare\/ss\/|\/tmp\/(tuic|anytls|ssr|naive))/ { print $1; next }
 	')
 	if [ -n "$pids" ]; then
@@ -380,9 +460,9 @@ host_emit_env_summary() {
 	else
 		[ -x /koolshare/bin/chinadns-ng ] && dns_ver=$(/koolshare/bin/chinadns-ng -V 2>&1 | awk 'NR==1{sub(/^20/, "", $2); print $2; exit}')
 		case "$(dbus get ss_basic_chng 2>/dev/null)" in
+		1) dns_mode="国内" ;;
 		2) dns_mode="国外" ;;
-		3) dns_mode="智能" ;;
-		*) dns_mode="国内" ;;
+		*) dns_mode="智能" ;;
 		esac
 		dns_desc="ChinaDNS${dns_ver:+ ${dns_ver}}(${dns_mode})"
 	fi
@@ -583,8 +663,9 @@ host_post_start_hooks() {
 }
 
 host_sync_dnsmasq() {
-	local mode="${1:-start}" lan_ip="" upstream="" custom_b64="" sig="" saved_sig="" dm_pids="" vlan_nu=0 w=0
+	local mode="${1:-start}" lan_ip="" upstream="" custom_b64="" sig="" saved_sig="" dm_pids="" old_dm_pid="" new_dm_pid="" vlan_nu=0 w=0
 	local sig_file="/tmp/.fss_dnsmasq_applied.sig" postconf="/koolshare/ss/rules/dnsmasq.postconf"
+	local boot_mark="/tmp/fancyss-host/.dnsmasq_bootstrapped"
 	type nvram >/dev/null 2>&1 && type service >/dev/null 2>&1 || return 0
 	if [ "$mode" = stop ]; then
 		local need_restart=0
@@ -592,7 +673,7 @@ host_sync_dnsmasq() {
 		[ -L /jffs/scripts/dnsmasq.postconf ] && { rm -f /jffs/scripts/dnsmasq.postconf; need_restart=1; }
 		[ -L /jffs/scripts/dnsmasq-sdn.postconf ] && { rm -f /jffs/scripts/dnsmasq-sdn.postconf; need_restart=1; }
 		[ -e /jffs/configs/dnsmasq.d/custom.conf ] && { rm -f /jffs/configs/dnsmasq.d/custom.conf; need_restart=1; }
-		rm -f /tmp/custom.conf "$sig_file" 2>/dev/null || :
+		rm -f /tmp/custom.conf "$sig_file" "$boot_mark" 2>/dev/null || :
 		if [ "$need_restart" = 1 ]; then
 			echo_date "恢复dnsmasq配置并重启dnsmasq服务..."
 			service restart_dnsmasq >/dev/null 2>&1 || :
@@ -629,12 +710,16 @@ host_sync_dnsmasq() {
 		if ! grep -q "127\.0\.0\.1" /etc/resolv.conf 2>/dev/null; then
 			printf 'nameserver 127.0.0.1\n' >/etc/resolv.conf 2>/dev/null || :
 		fi
+		if [ -f "$boot_mark" ]; then
+			rm -f "$boot_mark" 2>/dev/null || :
+			return 0
+		fi
 		dm_pids=$(pidof dnsmasq 2>/dev/null || true)
 		[ -z "$dm_pids" ] || kill -HUP $dm_pids >/dev/null 2>&1 || :
 		echo_date "dnsmasq配置未变化，跳过重启（已发送HUP刷新）..."
 		return 0
 	fi
-	rm -f /tmp/custom.conf /jffs/configs/dnsmasq.d/custom.conf /jffs/scripts/dnsmasq.postconf /jffs/scripts/dnsmasq-sdn.postconf 2>/dev/null || :
+	rm -f "$boot_mark" /tmp/custom.conf /jffs/configs/dnsmasq.d/custom.conf /jffs/scripts/dnsmasq.postconf /jffs/scripts/dnsmasq-sdn.postconf 2>/dev/null || :
 	mkdir -p /jffs/configs/dnsmasq.d /jffs/scripts 2>/dev/null || :
 	if [ -n "$custom_b64" ]; then
 		echo_date "添加自定义dnsmasq设置到/tmp/custom.conf..."
@@ -643,11 +728,15 @@ host_sync_dnsmasq() {
 	fi
 	ln -sf "$postconf" /jffs/scripts/dnsmasq.postconf 2>/dev/null || :
 	[ "${vlan_nu:-0}" -ge 1 ] 2>/dev/null && ln -sf "$postconf" /jffs/scripts/dnsmasq-sdn.postconf 2>/dev/null || :
+	old_dm_pid=$(pidof dnsmasq 2>/dev/null || true)
 	echo_date "重启dnsmasq服务（上游 ${upstream}）..."
 	service restart_dnsmasq >/dev/null 2>&1 || :
 	while [ "$w" -lt 40 ]; do
-		if pidof dnsmasq >/dev/null 2>&1 && grep -Fq "server=${upstream}" /etc/dnsmasq.conf 2>/dev/null; then
-			break
+		new_dm_pid=$(pidof dnsmasq 2>/dev/null || true)
+		if [ -n "$new_dm_pid" ] && grep -Fq "server=${upstream}" /etc/dnsmasq.conf 2>/dev/null; then
+			if [ -z "$old_dm_pid" ] || [ "$new_dm_pid" != "$old_dm_pid" ] || [ "$w" -ge 15 ]; then
+				break
+			fi
 		fi
 		usleep 100000 2>/dev/null || sleep 1
 		w=$((w + 1))
@@ -1453,10 +1542,12 @@ txn_catalog_launch() {
 			catalog_tier=$(jq -r .tier "$txn_work/confirmed.host")
 			case "$catalog_tier" in
 			0|1|2|3)
+				local inplace_rc=0
 				! type apply_progress >/dev/null 2>&1 || apply_progress shunt "正在准备 Xray 热重载" || :
 				txn_id="cat-${catalog_ticket:-$(tier_clock)}"
-				if FSS_OLD_KEY="${catalog_old_key:-}" FSS_CANDIDATE_KEY="${catalog_candidate_key:-}" \
-					host_engine inplace "$ingress" "$candidate" "$txn_id" "$txn_dir"; then
+				FSS_OLD_KEY="${catalog_old_key:-}" FSS_CANDIDATE_KEY="${catalog_candidate_key:-}" \
+					host_engine inplace "$ingress" "$candidate" "$txn_id" "$txn_dir" || inplace_rc=$?
+				if [ "$inplace_rc" = 0 ]; then
 					catalog_hot=1
 					case "$catalog_tier" in
 					0|1|2) catalog_verify_mode=local ;;
@@ -1468,8 +1559,14 @@ txn_catalog_launch() {
 				[ -s "$txn_work/old" ] || txn_action load applied >"$txn_work/old" || :
 				host_engine undo "$ingress" "$txn_work/old" "$txn_id" || :
 				host_engine finish "$ingress" - "$txn_id" || :
-				! type apply_progress >/dev/null 2>&1 || apply_progress restored "热重载未通过核验，已保留原运行配置" || :
-				return 1 ;;
+				if [ "$inplace_rc" = 2 ]; then
+					# Preflight requested cold apply before any live mutation; fall through to Tier 4 restart.
+					catalog_tier=4
+					catalog_verify_mode=full
+				else
+					! type apply_progress >/dev/null 2>&1 || apply_progress restored "热重载未通过核验，已保留原运行配置" || :
+					return 1
+				fi ;;
 			esac
 		fi
 	fi
@@ -2256,6 +2353,7 @@ host_service() (
 				if [ ! -s /tmp/fancyss-host/active ] || [ "$_ref_rc" = 2 ] || [ "$_ref_rc" = 3 ]; then
 					host_suspend_on_failure "$action" "$ingress" "$_ref_rc"
 				else
+					host_restore_dbus_from_applied
 					[ "$host_banner_shown" != 1 ] || host_start_aux 1
 					echo_date "无法核验主节点或当前策略，未发布修改。"
 				fi
@@ -2270,6 +2368,7 @@ host_service() (
 				if [ ! -s /tmp/fancyss-host/active ] || [ "$_ref_rc" = 2 ] || [ "$_ref_rc" = 3 ]; then
 					host_suspend_on_failure "$action" "$ingress" "$_ref_rc"
 				else
+					host_restore_dbus_from_applied
 					[ "$host_banner_shown" != 1 ] || host_start_aux 1
 					echo_date "无法核验主节点或当前策略，未发布修改。"
 				fi

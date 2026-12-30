@@ -1,105 +1,16 @@
 fancyss Changelog
 
-3.7.1.14（20261230）
-   - update	mod: retain legacy UI detection after update cleanup
-   - update	mod: document current shunt-v2 customization layer
-   - update	mod: remove obsolete legacy update URL rewrite
-   - update	fix: preserve regex escapes in Vue rule schedule patch
-   - update	mod: apply simplified Vue rule schedule patch
-   - update	mod: add simplified rule schedule migration for Vue UI
-
-3.7.1.13（20261230）
-   - update	fix: preserve regex escapes in Vue rule schedule patch
-   - update	mod: apply simplified Vue rule schedule patch
-   - update	mod: add simplified rule schedule migration for Vue UI
-   - update	fix: use dedicated cron-only auto-update settings action
-   - update	fix: correct regex escaping in admin hint patch
-   - update	fix: reliably apply admin session hint throttle to Vue host
-
-3.7.1.12（20261230）
-   - update	mod: apply simplified Vue rule schedule patch
-   - update	mod: add simplified rule schedule migration for Vue UI
-   - update	fix: use dedicated cron-only auto-update settings action
-   - update	fix: correct regex escaping in admin hint patch
-   - update	fix: reliably apply admin session hint throttle to Vue host
-   - update	fix: persist Vue auto-update schedule through settings action
-
-3.7.1.11（20261230）
-   - update	fix: use dedicated cron-only auto-update settings action
-   - update	fix: correct regex escaping in admin hint patch
-   - update	fix: reliably apply admin session hint throttle to Vue host
-   - update	fix: persist Vue auto-update schedule through settings action
-
-3.7.1.10（20261230）
-   - update	mod: retire legacy updater override in favor of Vue RPC backend
-   - update	mod: protect upstream updater from build-custom override
-   - update	mod: preserve patched upstream updater through build-custom
-   - update	mod: restore post-update latency refresh in new updater
-
-3.7.1.9（20261229）
-   - update	mod: validate patched shell and admin JavaScript syntax
-   - update	mod: use v-prefixed fork release tags in legacy fallback
-   - update	mod: apply fork release source and four-part backend version patch
-   - update	mod: target fork release assets and compare four-part versions
-
-3.7.1.8（20261229）
-   - update	mod: correct Vue bundle cache regex
-   - update	mod: bust shunt-v2 bundle cache after UI migration
-   - update	mod: apply home toolbar cleanup to shunt-v2 UI
-   - update	mod: migrate home toolbar cleanup to shunt-v2 Vue
-   - update	mod: fix boot scheduler insertion newline escaping
-
-3.7.1.7（20261229）
-   - update	mod: fix shell variable expansion in webtest lock repair
-   - update	mod: preserve shell variable expansion in cron handler
-   - update	mod: fix cron restore patch quoting
-   - update	mod: include auto-update job in cron restore handling
-   - update	mod: keep auto-update cron independent from proxy service state
-   - update	mod: preserve all upstream rule schedule modes
-   - update	mod: preserve all upstream rule schedule modes
-   - update	mod: keep RPC apply repair when upstream fixes postsave key
-
-3.7.1.6（20261229）
-   - update	mod: fix cron function insertion anchors
-   - update	mod: persist cron-only auto-update save route in Vue injection
-   - update	mod: save plugin auto-update schedule without restarting proxy
-   - update	mod: make plugin auto-update cron executable and save without restart
-   - update	mod: apply Vue update manager migration after upstream sync
-   - update	mod: add shunt-v2 update schedule migration
-   - update	mod: correct admin script cache regex
-   - update	mod: support versioned shunt-v2 admin script cache
-
-3.7.1.5（20261229）
-   - update	mod: route legacy auto-update schedule through config RPC
-   - update	mod: apply plugin auto-update schedule through config RPC
-   - update	mod: restore auto-update controls in shunt-v2 UI
-   - update	mod: expose plugin auto-update schedule to Vue host
-   - update	fix: correct indentation in shunt-v2 auto-update patch
-   - update	fix: skip legacy auto-update UI patch safely on shunt-v2
-
-3.7.1.4（20261229）
-   - update	fix: correct indentation in shunt-v2 auto-update patch
-   - update	fix: skip legacy auto-update UI patch safely on shunt-v2
-   - update	mod: skip legacy auto-update UI injection on shunt-v2
-   - update	mod: guard legacy UI patches on upstream v3.7 UI
-
-3.7.1.3（20261229）
-   - update	mod: skip legacy auto-update UI injection on shunt-v2
-   - update	mod: guard legacy UI patches on upstream v3.7 UI
-   - update	sync upstream + auto patch
-   - update	auto resolve merge conflicts
-
-3.7.1.2（20261229）
-   - update	sync upstream + auto patch
-   - update	auto resolve merge conflicts
-   - update	chore(rules_ng2): auto-update geodata assets (2026-12-30 04:36)
-
-3.7.1.1（20261229）
-   - update	sync upstream + auto patch
-   - update	auto resolve merge conflicts
-   - update	chore(rules_ng2): auto-update geodata assets (2026-12-30 04:36)
-   - update	chore(release): publish fancyss 3.7.1 stable release packages and indexes
-   - update	chore(rules): merge latest 2026-12-29 rules_ng2 from origin/3.0 and rebuild geodata with updated rotlist
+3.7.2 - 3.7.3（20261230）
+   - fix	修复部分安卓设备（尤其是国行 ROM）在使用部分机场或自建节点时 Google Play 商店无法下载或更新应用的问题：定制版 Xray 核心透明代理嗅探在保留海外域名远端解析能力的同时，对 `.cn` 后缀域名保留本地可信 DNS 解析出的目标 IP 发往代理服务端，避免命中服务端防回国规则被拦截；同步在 Xray 分流模式下自动保护 `googleapis.cn`、`connectivitycheck.gstatic.com` 等域名不被「国内常见（chnlist）→ 直连」规则误分流至直连。
+   - fix	修复 ChinaDNS-NG 未手动保存分流策略时后端默认回落为「国内优先」而非「智能模式」的问题，同时确保 GFW 列表模式始终正确加载 `chnroute` 集合避免退化；修复 SmartDNS 在 GFW 列表模式下本机代理列表与防继承跳过列表冲突导致连通性检测域名漏入代理集合的问题。
+   - fix	修复高级分流选择「全局引流」并确认纯全局风险后，后端在生成运行配置阶段仍报「未确认全局引流风险」并触发回滚的问题；同时确保已确认的纯全局配置在后续切换主节点、更新规则库、刷新订阅、调整黑白名单或恢复备份时自动保持有效，不再被重复拦截。
+   - fix	修复「黑白名单」页面新增、修改或清空域名/IP 白名单与黑名单保存时触发热重载校验失败并提示「无法核验主节点或当前策略，未发布修改」的问题：现已完整支持黑白名单规则、DNS 名单与内核 `ipset` 集合的 Tier 3 无中断热重载，同时在热重载预检判定需冷启时自动平滑回退至受控重启（#34017）。
+   - fix	修复依赖机场专属 DNS（如 Nexitally 等定制 DoH 上游）的节点在冷启动、从「已挂起」恢复或使用 SmartDNS 时无法正常解析与启动的问题：在代理核心拉起前即完成本机 `dnsmasq` 与 `:1053` 分流 DNS 衔接并修正专属节点域名分桶，确保首连即命中机场专属 DNS；同步修复 AnyTLS 节点在缓存未命中时测速必败的问题，并补齐本地端口占用、DNS 装配与启动失败的清晰日志诊断。
+   - fix	修复无法恢复 `3.6.x`（如 `3.6.11`）导出的 JSON 配置文件并误报格式错误的问题：在保持 `3.7.x` 签名备份严格校验的同时，为 `3.6.x`（`schema_version=2`）及 `.sh` 旧版备份补齐兼容规整（自动兼容 UTF-8 BOM、过滤旧版导出附带的非本插件键、修正失效节点排序/主节点/故障转移/next_id 引用、规避 `ss_basic_type` 与当前节点能力冲突及旧模式号拦截），并在校验或转换失败时输出具体原因。
+   - fix	修复 GFW 列表模式下 Telegram 客户端因直接连接官方 DC 裸 IP（不走 DNS）而无法登录，以及回国模式下海外访问 Telegram 裸 IP 误绕回国代理的问题：启动及 Tier 3 热重载重建 `gfwlist` 集合时自动预置来自 `geoip.dat` 的 Telegram 全量 IPv4/IPv6 网段及常用海外公共 DNS（Google / Cloudflare / Quad9 / OpenDNS）IP。
+   - fix	修复运行旧版软件中心数据库（`skipdbv2`，常见于 `arm` 2.6.36 及部分 `hnd` 388 固件）的机型在升级安装或启动插件时因读取配置值尾随 `\0` 空字节导致 `node-tool` 报错「`node-tool currently only supports schema2 storage`」或「高级分流档案转换失败」并挂起的问题（#34021, #34022）。
+   - fix	修复部分固件（如 RT-AC1900P 梅林 386.2_0 等）系统 `curl` 虽带 `HTTPS-proxy` 标识但实际忽略 `--socks5-hostname` 参数，导致安装脚本误软链系统 `curl`、插件启动时「代理通道连通性检测失败」并挂起的问题：安装预检改为基于 `/proc/net/tcp` + `/proc/net/tcp6` 避让高位非冲突端口的零外网回环 SOCKS5 实际行为自检，系统 `curl` 未通过时直接信任并安装随包内置的独立静态 `curl-fancyss`（同步将 `arm` 平台 `bin-arm/curl-fancyss` 替换为去 UPX 静态精简版 `curl 8.24.0`，摆脱对固件 `libcurl.so.4` 的依赖）；启动代理通道检测失败日志同步补充 `curl` 退出码与 HTTP 状态码便于排障（#34019）。
+   - fix	修复「详细状态」诊断看板在非 Xray 分流主模式下搭配 AnyTLS / SSR / TUIC / Naïve 节点（同时启用 Xray 设备分流或虚拟节点，或切换设置失败回滚后配置偏移）时误报「核心进程异常停止：未运行组件 `ipt2socks`」并遗漏实际运行中的 `Xray` 进程与旁路监听端口的问题：诊断看板现优先以运行槽位实际核心与模式为准并支持展示旁路监听端口及配置偏移提醒；同时修复运行中切换代理模式、主节点、IPv6、本机代理或 DNS 方案校验失败回滚时未同步恢复已写入的 DBus 设置，导致界面显示与实际运行态不一致的问题（#34020）。
 
 3.7.1（20261229）
    - update	全面打通主出口热重载并大幅优化全链路响应：节点 ↔ 虚拟节点、虚拟节点 ↔ 虚拟节点切换及虚拟节点成员热增删均支持无中断原地热重载，修复虚拟节点切回物理节点时偶发二次重载的问题；深度压缩热重载脚本开销并瘦身内置工具，新增/修改分流规则与出站热重载耗时显著缩短（高性能机型由约 11–14 秒降至约 1.6–3.7 秒）。
