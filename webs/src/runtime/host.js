@@ -69,7 +69,9 @@ import {
   is_node_bool_field,
   is_node_runtime_field,
   is_private_ipv4_host,
+  is_private_xray_host,
   is_pure_socks_node_conf,
+  is_wireguard_node_conf,
   is_truthy_share_value,
   normalize_fss_node_for_ui,
   normalize_schema2_node_timestamp,
@@ -311,7 +313,6 @@ const ALL_SS_CHECK_KEYS = [
   'ss_basic_dns_hijack',
   'ss_basic_chng_china_dns_1_chk', 'ss_basic_chng_china_dns_2_chk', 'ss_basic_chng_china_dns_3_chk',
   'ss_basic_chng_trust_dns_1_chk', 'ss_basic_chng_trust_dns_2_chk', 'ss_basic_chng_trust_dns_3_chk',
-  'ss_basic_chng_ipv6_drop_direc', 'ss_basic_chng_ipv6_drop_proxy',
   'ss_basic_block_resov',
   'ss_basic_proxy_newb', 'ss_basic_proxy_ipv6', 'ss_basic_router_proxy', 'ss_basic_sniff_override', 'ss_basic_node_ipv4_only',
   'ss_basic_udpoff', 'ss_basic_udpall', 'ss_basic_block_quic',
@@ -1045,7 +1046,7 @@ function sync_pkg_runtime_meta() {
   shellState.pkg.exta = nextExta;
   shellState.pkg.fullName = fullName;
   shellState.pkg.model = env.model || env.odmpid || env.productid || w.MODEL || 'Router';
-  shellState.pkg.versionLocal = db_ss.ss_basic_version_local || '3.7.4';
+  shellState.pkg.versionLocal = db_ss.ss_basic_version_local || '3.7.5';
   const v6Svc = env.ipv6_service || env.ipv6Service || '';
   shellState.ipv6ServiceEnabled = Boolean(v6Svc && v6Svc !== 'disabled');
   shellState.skin = (typeof document !== 'undefined' && document.body && document.body.getAttribute('skin')) || env.sc_skin || env.skin || 'ASUSWRT';
@@ -1159,10 +1160,49 @@ function parse_airport_special_ids(raw) {
   return out;
 }
 
+function normalize_airport_dns_identity(raw) {
+  return trimStr(raw).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+function resolve_airport_dns_id_for_profile(item) {
+  if (!airportSpecialIdSet.size || !item) return '';
+  const pid = String(item.id || '');
+  const profileScope = pid ? `profile_${pid}` : '';
+  const scope = build_subscription_profile_scope(item);
+  const ids = get_fss_node_ids();
+  for (let i = 0; i < ids.length; i++) {
+    const raw = get_fss_raw_node(ids[i]);
+    if (!raw || String(raw._source || '') !== 'subscribe') continue;
+    const match = (pid && String(raw._profile_id || '') === pid)
+      || (profileScope && String(raw._source_scope || '') === profileScope)
+      || (scope && String(raw._source_scope || '') === scope);
+    if (!match) continue;
+    const aid = trimStr(raw._airport_identity).toLowerCase();
+    if (aid && aid !== 'local' && airportSpecialIdSet.has(aid)) return aid;
+  }
+  const candidates = [
+    normalize_airport_dns_identity(item.last_group),
+    normalize_airport_dns_identity(item.name),
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    if (candidates[i] && candidates[i] !== 'local' && airportSpecialIdSet.has(candidates[i])) {
+      return candidates[i];
+    }
+  }
+  return '';
+}
+
+function enrich_subscription_profiles_airport_dns() {
+  subscribeProfilesState.forEach((p) => {
+    if (p) p.airportDnsId = resolve_airport_dns_id_for_profile(p);
+  });
+}
+
 function sync_airport_special_ids(raw) {
   const list = parse_airport_special_ids(raw);
   airportSpecialIdSet = new Set(list);
   shellState.airportSpecialIds = list;
+  enrich_subscription_profiles_airport_dns();
 }
 
 function is_node_airport_special_dns(nodeId, conf) {
@@ -1579,6 +1619,7 @@ function set_subscription_profiles_state(payload) {
     copy.schedule_enabled = copy.schedule_enabled !== false;
     const cnt = parseInt(copy.node_count, 10);
     copy.node_count = Number.isNaN(cnt) || cnt < 0 ? 0 : cnt;
+    copy.airportDnsId = resolve_airport_dns_id_for_profile(copy);
     subscribeProfilesState.push(copy);
     if (copy.id) {
       subscribeProfileMap[copy.id] = copy;
@@ -2088,6 +2129,59 @@ function show_socks5_direct_confirm_dialog(items, onContinue) {
   });
 }
 
+function inspectWireGuardDirectRisk(nodeConf, accountPayload, saveMainPanelNode) {
+  let rawJson = '';
+  let srv = '';
+  if (saveMainPanelNode && accountPayload?.flag === 'wireguard') {
+    rawJson = String(accountPayload.wireguardJson || accountPayload.form?.xray_json || '');
+    srv = trimStr(accountPayload.wireguardServer || accountPayload.form?.wg_server || '');
+  } else if (nodeConf && String(nodeConf.type || '') !== '10' && is_wireguard_node_conf(nodeConf)) {
+    srv = trimStr(nodeConf.server || '');
+    if (nodeConf.xray_json) {
+      rawJson = String(nodeConf.xray_json).trim().startsWith('{') ? String(nodeConf.xray_json) : Base64.decode(nodeConf.xray_json);
+    }
+  } else {
+    return null;
+  }
+  let hasFinalMask = false;
+  if (rawJson) {
+    try {
+      const doc = JSON.parse(rawJson);
+      const ob = Array.isArray(doc?.outbounds) ? doc.outbounds[0] : doc?.outbound;
+      if (ob?.streamSettings?.finalmask && typeof ob.streamSettings.finalmask === 'object' && Object.keys(ob.streamSettings.finalmask).length > 0) {
+        hasFinalMask = true;
+      }
+      if (!srv && ob?.settings?.peers?.[0]?.endpoint) {
+        const ep = String(ob.settings.peers[0].endpoint).trim();
+        srv = ep.startsWith('[') ? ep.replace(/^\[([^\]]+)\].*$/, '$1') : ep.replace(/:[^:]+$/, '');
+      }
+    } catch {}
+  }
+  if (hasFinalMask) return null;
+  if (srv && is_private_xray_host(srv)) return null;
+  return { server: srv };
+}
+
+function show_wireguard_direct_confirm_dialog(items, onContinue) {
+  const names = items.map((x) => `[WireGuard] ${x.name}（${x.role}）`);
+  fssUi.openDialog({
+    tone: 'warn',
+    title: 'WireGuard 节点直连使用提示',
+    lead: 'WireGuard 协议不具备抗审查混淆能力，跨境直连易受 UDP 阻断或限速',
+    badge: names.join(' · '),
+    items: [
+      '强加密但特征明显：WireGuard 内部流量经过加密，但固定 UDP 握手特征在跨境环境下容易触发 QoS 限速或端口阻断。',
+      '推荐用法：在「添加节点 → 链式」中设为落地节点（如 Cloudflare WARP / 家宽 WG），前置搭配支持 UDP 的加密节点（VLESS / Trojan / Hysteria2 / AnyTLS / Mieru）转发。',
+      '适用直连场景：若用于国内公网/内网异地组网、海外网络直连、WARP 优选或已了解直连特性，可直接继续启用；本提示仅尽提醒义务，不限制功能与测速。',
+    ],
+    confirmText: '已知晓，继续使用',
+    cancelText: '取消',
+    onConfirm() {
+      if (typeof onContinue === 'function') onContinue();
+    },
+  });
+}
+
 // ============================================================================
 // Headless Save & Master Switch
 // ============================================================================
@@ -2129,8 +2223,8 @@ function collectAccountNodeFieldsIntoDbus(dbus, nodeSel, payload) {
       ['v2ray_mux_enable', 'v2ray_network_security_ai', 'v2ray_network_security_alpn_h3',
         'v2ray_network_security_alpn_h2', 'v2ray_network_security_alpn_http'].forEach((k) => setF(k, boolF(k)));
     }
-  } else if (flag === 'xray' || flag === 'socks5') {
-    const xJson = payload.socksJson || payload.xdriveJson || (isTruthy(f.xray_use_json) ? String(f.xray_json || '') : null);
+  } else if (flag === 'xray' || flag === 'socks5' || flag === 'wireguard') {
+    const xJson = payload.wireguardJson || payload.socksJson || payload.xdriveJson || (isTruthy(f.xray_use_json) ? String(f.xray_json || '') : null);
     if (xJson !== null) {
       const err = validate_xray_node_json(xJson);
       if (err) {
@@ -2139,7 +2233,13 @@ function collectAccountNodeFieldsIntoDbus(dbus, nodeSel, payload) {
       }
       setF('xray_use_json', '1');
       setF('xray_json', Base64.encode(compact_node_json(xJson)));
-      if (flag === 'socks5' || Socks5Form.parse(xJson)) setF('xray_prot', 'socks');
+      if (flag === 'wireguard') {
+        setF('xray_prot', 'wireguard');
+        if (payload.wireguardServer) setF('server', trimStr(payload.wireguardServer));
+        if (payload.wireguardPort) setF('port', trimStr(payload.wireguardPort));
+      } else if (flag === 'socks5' || Socks5Form.parse(xJson)) {
+        setF('xray_prot', 'socks');
+      }
     } else {
       setF('xray_use_json', '');
       setF('xray_json', '');
@@ -2304,6 +2404,23 @@ export function save(opts = {}) {
         save(Object.assign({}, options, { socksConfirmed: true }));
       });
       return false;
+    }
+  }
+
+  // Standalone public bare WireGuard reminder (non-blocking: reminds user when turning on or switching/editing WG main node)
+  if (enableVal === '1' && node_sel && options.wgConfirmed !== true) {
+    const wasEnabled = String(db_ss.ss_basic_enable || '0') === '1';
+    const prevNodeId = String(get_saved_current_node_id() || '');
+    const needsWgNotice = !wasEnabled || prevNodeId !== String(node_sel) || saveMainPanelNode;
+    if (needsWgNotice) {
+      const wgRisk = inspectWireGuardDirectRisk(c, accountPayload, saveMainPanelNode);
+      if (wgRisk) {
+        const name = (c && c.name) || `节点 ${node_sel}`;
+        show_wireguard_direct_confirm_dialog([{ id: node_sel, name, role: '当前主节点' }], () => {
+          save(Object.assign({}, options, { wgConfirmed: true }));
+        });
+        return false;
+      }
     }
   }
 
@@ -3226,7 +3343,7 @@ function readDiagJsonView(viewName, timeoutMs = 15000) {
               pluginUptimeSec: shellState.enabled ? 3642 : -1,
               loadAvg: '0.18 0.22 0.19',
               pkgName: shellState.pkg.fullName || 'fancyss_mtk_full',
-              pkgVersion: shellState.pkg.versionLocal || '3.7.4',
+              pkgVersion: shellState.pkg.versionLocal || '3.7.5',
               mem: { totalKb: 2035324, availKb: 1492100, usedKb: 543224, usedPct: 27 },
               jffs: { totalKb: 15188776, availKb: 13285200, usedPct: 8 },
               tmp: { totalKb: 1017660, availKb: 952100, usedPct: 6 },
@@ -4889,7 +5006,7 @@ export function check_plugin_update(force = false) {
       return;
     }
     // Preview / standalone mock fallback
-    const localVer = shellState.pkg.versionLocal || db_ss.ss_basic_version_local || '3.7.4';
+    const localVer = shellState.pkg.versionLocal || db_ss.ss_basic_version_local || '3.7.5';
     setTimeout(() => {
       finish({
         ok: true,
@@ -5434,11 +5551,17 @@ function getNodesHostSnapshot() {
     const list = [];
     let secNeedEnable = 0;
     let secTestableWithoutEnable = 0;
+    let secAirportDnsId = '';
     (sec.nodes || []).forEach((item) => {
       const c = item.conf;
       if (!c || !c.node) return;
       const nid = String(c.node);
       const t = Number(c.type);
+      if (!secAirportDnsId && t !== 10 && airportSpecialIdSet.size) {
+        const meta = ChainHelper.getAirportMeta(nid);
+        const aid = trimStr(meta.airportIdentity || c._airport_identity).toLowerCase();
+        if (aid && aid !== 'local' && airportSpecialIdSet.has(aid)) secAirportDnsId = aid;
+      }
       let srv = String(c.server || '');
       let port = String(c.port || '');
       if (t === 8) { srv = String(c.hy2_server || ''); port = String(c.hy2_port || ''); }
@@ -5487,6 +5610,7 @@ function getNodesHostSnapshot() {
       label: String(sec.label || ''),
       isSubscribe: Number(sec.priority) === 1,
       profileId: String(sec.profileId || ''),
+      airportDnsId: secAirportDnsId,
       needEnableCount: secNeedEnable,
       allNeedEnableForTest: secNeedEnable > 0 && secTestableWithoutEnable === 0,
       nodes: list,
@@ -5790,6 +5914,15 @@ function saveNodeFromVue(payload) {
         setF('xray_prot', 'socks');
         setF('xray_json', Base64.encode(compact_node_json(sJson)));
         setF('type', '4');
+      } else if (flag === 'wireguard') {
+        const wgJson = payload.wireguardJson || String(f.xray_json || '');
+        if (!wgJson) return resolve({ ok: false, error: 'WireGuard 配置构建失败。' });
+        setF('xray_use_json', '1');
+        setF('xray_prot', 'wireguard');
+        setF('xray_json', Base64.encode(compact_node_json(wgJson)));
+        setF('server', trimStr(payload.wireguardServer || f.wg_server || ''));
+        setF('port', trimStr(payload.wireguardPort || f.wg_port || ''));
+        setF('type', '4');
       } else if (flag === 'chain') {
         const rId = trimF('chain_relay_id');
         const lId = trimF('chain_landing_id');
@@ -5947,8 +6080,6 @@ function buildPagesHostBridge() {
         smrtStrategy: normalize_smartdns_mode_value(db_ss.ss_basic_smrt || '3'),
         chinaSlots: [readSlot('china', 1, chinaHasSaved), readSlot('china', 2, chinaHasSaved), readSlot('china', 3, chinaHasSaved)],
         trustSlots: [readSlot('trust', 1, trustHasSaved), readSlot('trust', 2, trustHasSaved), readSlot('trust', 3, trustHasSaved)],
-        ipv6DropDirect: db_ss.ss_basic_chng_ipv6_drop_direc === '1',
-        ipv6DropProxy: db_ss.ss_basic_chng_ipv6_drop_proxy !== '0',
         blockResov: db_ss.ss_basic_block_resov === '1',
         dnsHijack: ['0', '1', '2'].includes(String(db_ss.ss_basic_dns_hijack ?? '')) ? String(db_ss.ss_basic_dns_hijack) : '1',
         digOpt: String(db_ss.ss_basic_dig_opt || 'www.google.com'),
@@ -5992,8 +6123,6 @@ function buildPagesHostBridge() {
             ss_basic_dns_plan: String(payload.dnsPlan || '1'),
             ss_basic_chng: String(payload.chngStrategy || '3'),
             ss_basic_smrt: String(payload.smrtStrategy || '3'),
-            ss_basic_chng_ipv6_drop_direc: payload.ipv6DropDirect ? '1' : '0',
-            ss_basic_chng_ipv6_drop_proxy: payload.ipv6DropProxy ? '1' : '0',
             ss_basic_block_resov: payload.blockResov ? '1' : '0',
             ss_basic_dns_hijack: ['0', '1', '2'].includes(String(payload.dnsHijack ?? '')) ? String(payload.dnsHijack) : '1',
             ss_dnsmasq: Base64.encode(String(payload.customDnsmasq || '')),
@@ -6340,7 +6469,27 @@ function buildPagesHostBridge() {
     },
     loadSubscriptionProfiles() {
       return new Promise((resolve) => {
-        fetch_subscription_profiles_dbus((_ok, items) => resolve(Array.isArray(items) ? items.slice() : []));
+        fetch_subscription_profiles_dbus((_ok, items) => {
+          enrich_subscription_profiles_airport_dns();
+          resolve(Array.isArray(items) ? items.slice() : []);
+        });
+      });
+    },
+    resolveProfileAirportDnsId(prof) {
+      return resolve_airport_dns_id_for_profile(prof);
+    },
+    loadAirportDns(readView) {
+      const reader = typeof readView === 'function'
+        ? readView
+        : (w.fssShuntPage && typeof w.fssShuntPage.readJsonView === 'function' ? w.fssShuntPage.readJsonView : null);
+      if (reader) {
+        return reader('airport-dns');
+      }
+      return new Promise((resolve, reject) => {
+        w.fssAdminRead('airport-dns', {
+          success(text) { try { resolve(JSON.parse(text)); } catch (e) { reject(e); } },
+          error() { reject(new Error('read_failed')); },
+        });
       });
     },
     saveSubscriptionProfile(payload) {
@@ -6796,7 +6945,6 @@ function buildPagesHostBridge() {
           ss_basic_nochnipcheck: beh.noChnIpCheck ? '1' : '0',
           ss_basic_nofrnipcheck: beh.noFrnIpCheck ? '1' : '0',
         };
-        if (beh.proxyIpv6) overlay.ss_basic_chng_ipv6_drop_proxy = '0';
         const ok = save({ overlay });
         resolve(ok === false ? { ok: false, message: '配置校验未通过，请检查后重试' } : { ok: true });
       });

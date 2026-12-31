@@ -939,6 +939,8 @@ sub_write_airport_special_conf(){
 	local payload_kind="$3"
 	local preferred_dns_plan="$4"
 	local urls_file="$5"
+	local extractor="${6:-}"
+	local profile_id="${7:-}"
 	local conf_path=""
 	local tmp_file=""
 	[ -n "${airport_identity}" ] || return 1
@@ -952,12 +954,63 @@ sub_write_airport_special_conf(){
 		payload_kind=${payload_kind}
 		preferred_dns_plan=${preferred_dns_plan}
 	EOF
+	[ -n "${extractor}" ] && printf 'extractor=%s\n' "${extractor}" >> "${tmp_file}"
+	[ -n "${profile_id}" ] && printf 'profile_id=%s\n' "${profile_id}" >> "${tmp_file}"
 	cat "${urls_file}" >> "${tmp_file}" || {
 		rm -f "${tmp_file}"
 		return 1
 	}
 	mv -f "${tmp_file}" "${conf_path}"
 	fss_airport_special_conf_register "${airport_identity}" >/dev/null 2>&1 || true
+}
+
+sub_log_airport_special_dns(){
+	local airport_label="$1"
+	local extractor="$2"
+	local urls_file="$3"
+	local change_tag="$4"
+	local src_label="" url_cnt=0 pol_cnt=0 shown=0 line="" pat="" upstream=""
+	[ -s "${urls_file}" ] || return 0
+	type echo_date >/dev/null 2>&1 || return 0
+	case "${extractor}" in
+	clash.nameserver) src_label="机场配置 nameserver" ;;
+	clash.proxy-server-nameserver) src_label="Clash proxy-server-nameserver" ;;
+	*) src_label="${extractor:-自动识别}" ;;
+	esac
+	url_cnt="$(awk '!/^[[:space:]]*(#|$)/ && !/^policy=/ {c++} END{print c+0}' "${urls_file}" 2>/dev/null)"
+	pol_cnt="$(awk '/^policy=/ {c++} END{print c+0}' "${urls_file}" 2>/dev/null)"
+	if [ "${pol_cnt:-0}" -gt 0 ] 2>/dev/null;then
+		echo_date "🧭检测到机场【${airport_label}】节点专属 DNS（${url_cnt} 个上游、${pol_cnt} 条策略，来源：${src_label}${change_tag}），插件运行后将自动用于解析该机场节点域名："
+	else
+		echo_date "🧭检测到机场【${airport_label}】节点专属 DNS（${url_cnt} 个上游，来源：${src_label}${change_tag}），插件运行后将自动用于解析该机场节点域名："
+	fi
+	while IFS= read -r line; do
+		[ -n "${line}" ] || continue
+		case "${line}" in \#*|policy=*) continue ;; esac
+		shown=$((shown + 1))
+		if [ "${shown}" -le 6 ];then
+			echo_date "   · ${line}"
+		fi
+	done < "${urls_file}"
+	if [ "${shown}" -gt 6 ];then
+		echo_date "   · ... 等共 ${shown} 个专属上游 DNS"
+	fi
+	if [ "${pol_cnt:-0}" -gt 0 ] 2>/dev/null;then
+		shown=0
+		while IFS= read -r line; do
+			case "${line}" in policy=*) ;; *) continue ;; esac
+			shown=$((shown + 1))
+			if [ "${shown}" -le 4 ];then
+				pat="${line#policy=}"
+				upstream="${pat#*|}"
+				pat="${pat%%|*}"
+				echo_date "   · [策略] ${pat} → ${upstream}"
+			fi
+		done < "${urls_file}"
+		if [ "${shown}" -gt 4 ];then
+			echo_date "   · ... 等共 ${shown} 条按域名策略"
+		fi
+	fi
 }
 
 sub_refresh_airport_special_conf(){
@@ -970,6 +1023,7 @@ sub_refresh_airport_special_conf(){
 	local urls_file="${payload_file}.airport_dns_urls.$$"
 	local before_sig=""
 	local after_sig=""
+	local change_tag=""
 	[ -n "${airport_identity}" ] || return 0
 	before_sig="$(fss_airport_special_conf_signature "${airport_identity}" 2>/dev/null)"
 	if sub_airport_profile_match_node_domain_dns "${airport_identity}" "${payload_kind}";then
@@ -983,7 +1037,10 @@ sub_refresh_airport_special_conf(){
 	[ -n "${extractor}" ] || {
 		fss_remove_airport_special_conf "${airport_identity}" >/dev/null 2>&1 || true
 		after_sig="$(fss_airport_special_conf_signature "${airport_identity}" 2>/dev/null)"
-		[ "${before_sig}" != "${after_sig}" ] && SUB_AIRPORT_SPECIAL_CHANGED=1
+		if [ "${before_sig}" != "${after_sig}" ];then
+			SUB_AIRPORT_SPECIAL_CHANGED=1
+			[ "${after_sig}" = "missing" ] && echo_date "ℹ️机场【${airport_label}】本次订阅不再包含专属节点 DNS，已自动清除旧配置。"
+		fi
 		return 0
 	}
 	[ -n "${preferred_dns_plan}" ] || preferred_dns_plan="smartdns"
@@ -991,13 +1048,24 @@ sub_refresh_airport_special_conf(){
 		rm -f "${urls_file}"
 		fss_remove_airport_special_conf "${airport_identity}" >/dev/null 2>&1 || true
 		after_sig="$(fss_airport_special_conf_signature "${airport_identity}" 2>/dev/null)"
-		[ "${before_sig}" != "${after_sig}" ] && SUB_AIRPORT_SPECIAL_CHANGED=1
+		if [ "${before_sig}" != "${after_sig}" ];then
+			SUB_AIRPORT_SPECIAL_CHANGED=1
+			[ "${after_sig}" = "missing" ] && echo_date "ℹ️机场【${airport_label}】本次订阅不再包含专属节点 DNS，已自动清除旧配置。"
+		fi
 		return 0
 	fi
-	sub_write_airport_special_conf "${airport_identity}" "${airport_label}" "${payload_kind}" "${preferred_dns_plan}" "${urls_file}" >/dev/null 2>&1 || true
-	rm -f "${urls_file}"
+	sub_write_airport_special_conf "${airport_identity}" "${airport_label}" "${payload_kind}" "${preferred_dns_plan}" "${urls_file}" "${extractor}" "${SUB_ACTIVE_PROFILE_ID:-}" >/dev/null 2>&1 || true
 	after_sig="$(fss_airport_special_conf_signature "${airport_identity}" 2>/dev/null)"
-	[ "${before_sig}" != "${after_sig}" ] && SUB_AIRPORT_SPECIAL_CHANGED=1
+	if [ "${before_sig}" != "${after_sig}" ];then
+		SUB_AIRPORT_SPECIAL_CHANGED=1
+		if [ "${before_sig}" = "missing" ];then
+			change_tag="，首次识别"
+		else
+			change_tag="，配置已更新"
+		fi
+	fi
+	sub_log_airport_special_dns "${airport_label}" "${extractor}" "${urls_file}" "${change_tag}"
+	rm -f "${urls_file}"
 }
 
 sub_refresh_airport_special_conf_from_cached_source(){
@@ -1021,7 +1089,8 @@ sub_refresh_airport_special_conf_from_cached_source(){
 	EOF
 	[ -n "${airport_identity}" ] || return 0
 	[ "${airport_identity}" = "local" ] && return 0
-	airport_label="$(normalize_group_name "${group_label}" 2>/dev/null)"
+	airport_label="${SUB_ACTIVE_PROFILE_NAME:-}"
+	[ -n "${airport_label}" ] || airport_label="$(normalize_group_name "${group_label}" 2>/dev/null)"
 	[ -n "${airport_label}" ] || airport_label="$(get_sub_group_fallback_by_hash "${sub_hash}" 2>/dev/null)"
 	[ -n "${airport_label}" ] || airport_label="${airport_identity}"
 	sub_refresh_airport_special_conf "${airport_identity}" "${airport_label}" "${payload_kind}" "${payload_file}"
@@ -1593,12 +1662,12 @@ sub_describe_filter_rules(){
 sub_log_fancyss_parse_summary_json(){
 	local file="$1"
 	local total=0 kept=0 filtered=0 supported=0
-	local ss=0 ssr=0 vmess=0 vless=0 trojan=0 naive=0 tuic=0 hy2=0 anytls=0 socks5=0 mieru=0
+	local ss=0 ssr=0 vmess=0 vless=0 trojan=0 naive=0 tuic=0 hy2=0 anytls=0 socks5=0 mieru=0 wireguard=0
 	local filter_desc=""
 	[ -s "${file}" ] || return 1
 	{
 		read -r _
-		read -r total kept filtered supported ss ssr vmess vless trojan naive tuic hy2 anytls socks5 mieru
+		read -r total kept filtered supported ss ssr vmess vless trojan naive tuic hy2 anytls socks5 mieru wireguard
 	} < "${file}"
 	[ -n "${total}" ] || total=0
 	[ -n "${kept}" ] || kept=0
@@ -1626,6 +1695,7 @@ sub_log_fancyss_parse_summary_json(){
 	[ "${anytls:-0}" -gt "0" ] && echo_date "🟨AnyTLS节点：${anytls}个"
 	[ "${socks5:-0}" -gt "0" ] && echo_date "🔹SOCKS5节点：${socks5}个"
 	[ "${mieru:-0}" -gt "0" ] && echo_date "🔷Mieru节点：${mieru}个"
+	[ "${wireguard:-0}" -gt "0" ] && echo_date "🔸WireGuard节点：${wireguard}个"
 	return 0
 }
 
@@ -1633,11 +1703,11 @@ sub_collect_protocol_counts_from_summary(){
 	local file="$1"
 	local line1=""
 	[ -s "${file}" ] || {
-		echo "0 0 0 0 0 0 0 0 0 0 0 0 0"
+		echo "0 0 0 0 0 0 0 0 0 0 0 0 0 0"
 		return 1
 	}
 	IFS= read -r line1 < "${file}"
-	[ -n "${line1}" ] && echo "${line1}" || echo "0 0 0 0 0 0 0 0 0 0 0 0 0"
+	[ -n "${line1}" ] && echo "${line1}" || echo "0 0 0 0 0 0 0 0 0 0 0 0 0 0"
 }
 sub_log_protocol_counts(){
 	local raw="$1"
@@ -1652,11 +1722,13 @@ sub_log_protocol_counts(){
 	local anytls="${10}"
 	local socks5="${11}"
 	local mieru="${12}"
-	local total="${13}"
-	local pkg_type="${14}"
+	local wireguard="${13}"
+	local total="${14}"
+	local pkg_type="${15}"
 	[ -n "${raw}" ] || raw=0
 	[ -n "${socks5}" ] || socks5=0
 	[ -n "${mieru}" ] || mieru=0
+	[ -n "${wireguard}" ] || wireguard=0
 	[ -n "${total}" ] || total=0
 	echo_date "😀初步解析成功！共获得${raw}个节点！"
 	if [ "${total}" -eq "0" ] && [ "${pkg_type}" != "full" ] && [ $((tuic + naive)) -gt "0" ];then
@@ -1678,6 +1750,7 @@ sub_log_protocol_counts(){
 	[ "${anytls}" -gt "0" ] && echo_date "🟨AnyTLS节点：${anytls}个"
 	[ "${socks5}" -gt "0" ] && echo_date "🔹SOCKS5节点：${socks5}个"
 	[ "${mieru}" -gt "0" ] && echo_date "🔷Mieru节点：${mieru}个"
+	[ "${wireguard}" -gt "0" ] && echo_date "🔸WireGuard节点：${wireguard}个"
 	if [ "${pkg_type}" != "full" ] && [ $((tuic + naive)) -gt "0" ];then
 		echo_date "⚠️当前插件为lite版本，TUIC/NaïveProxy节点会被跳过。"
 	fi
@@ -1788,7 +1861,7 @@ sub_prepare_decoded_file(){
 		cp -f "${encoded_file}" "${decoded_file}"
 		return 0
 	fi
-	head_count=$(grep -Eic "^ss://|^ssr://|^vmess://|^vless://|^trojan://|^hysteria2://|^hy2://|^tuic://|^naive\\+https://|^naive\\+quic://|^anytls://|^socks5?://|^mierus?://" "${encoded_file}")
+	head_count=$(grep -Eic "^ss://|^ssr://|^vmess://|^vless://|^trojan://|^hysteria2://|^hy2://|^tuic://|^naive\\+https://|^naive\\+quic://|^anytls://|^socks5?://|^mierus?://|^wireguard://|^wg://|^\\[Interface\\]" "${encoded_file}")
 	if [ "${head_count}" -gt "0" ];then
 		echo_date "📄检测到明文的订阅格式，无需解码，继续！"
 		cp -f "${encoded_file}" "${decoded_file}"
@@ -1864,7 +1937,7 @@ sub_restore_from_parsed_cache(){
 		return 1
 	fi
 	if [ -n "${payload_kind}" ] && [ -n "${payload_file}" ];then
-		sub_refresh_airport_special_conf_from_cached_source "${SUB_SOURCE_TAG:-$short_hash}" "${parsed_cache}" "${payload_kind}" "${payload_file}" >/dev/null 2>&1 || true
+		sub_refresh_airport_special_conf_from_cached_source "${SUB_SOURCE_TAG:-$short_hash}" "${parsed_cache}" "${payload_kind}" "${payload_file}" || true
 	fi
 	local_file=$(find "${DIR}" -name "local_*_${short_hash}.txt" | head -n1)
 	parsed_md5=$(sub_nodes_file_md5 "${parsed_cache}")
@@ -3848,18 +3921,18 @@ get_online_rule_now(){
 			rm -f "${ONLINE_PARSED_FILE}" >/dev/null 2>&1
 			return 1
 		fi
-		read NODE_NU_RAW NODE_NU_SS NODE_NU_SR NODE_NU_VM NODE_NU_VL NODE_NU_TJ NODE_NU_H2 NODE_NU_TC NODE_NU_NV NODE_NU_AT NODE_NU_SK NODE_NU_MR NODE_NU_TT <<-EOF
+		read NODE_NU_RAW NODE_NU_SS NODE_NU_SR NODE_NU_VM NODE_NU_VL NODE_NU_TJ NODE_NU_H2 NODE_NU_TC NODE_NU_NV NODE_NU_AT NODE_NU_SK NODE_NU_MR NODE_NU_WG NODE_NU_TT <<-EOF
 		$(sub_collect_protocol_counts_from_summary "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}" "${pkg_type}")
 		EOF
 		if [ "${NODE_NU_TT}" = "0" ] && [ "${NODE_NU_RAW}" = "0" ];then
 			SUB_LAST_DOWNLOAD_ERROR="no nodes"
-			echo_date "⚠️订阅中不包含任何ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls/socks5/mieru节点，退出！"
+			echo_date "⚠️订阅中不包含任何ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls/socks5/mieru/wireguard节点，退出！"
 			return 1
 		fi
 		if [ -f "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}" ];then
-			sub_log_fancyss_parse_summary_json "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}" || sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_SK}" "${NODE_NU_MR}" "${NODE_NU_TT}" "${pkg_type}" || return 1
+			sub_log_fancyss_parse_summary_json "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}" || sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_SK}" "${NODE_NU_MR}" "${NODE_NU_WG}" "${NODE_NU_TT}" "${pkg_type}" || return 1
 		else
-			sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_SK}" "${NODE_NU_MR}" "${NODE_NU_TT}" "${pkg_type}" || return 1
+			sub_log_protocol_counts "${NODE_NU_RAW}" "${NODE_NU_SS}" "${NODE_NU_SR}" "${NODE_NU_VM}" "${NODE_NU_VL}" "${NODE_NU_TJ}" "${NODE_NU_H2}" "${NODE_NU_TC}" "${NODE_NU_NV}" "${NODE_NU_AT}" "${NODE_NU_SK}" "${NODE_NU_MR}" "${NODE_NU_WG}" "${NODE_NU_TT}" "${pkg_type}" || return 1
 		fi
 		sub_log_unsupported_scheme_summary "${SUB_TOOL_PARSE_SUMMARY_FILE_CURRENT}"
 		echo_date "-------------------------------------------------------------------"
@@ -4246,10 +4319,10 @@ subscribe_failed(){
 	#echo ""
 }
 
-# 添加ss:// ssr:// vmess:// vless:// trojan:// hysteria2:// hy2:// tuic:// naive+https:// naive+quic:// anytls:// socks5:// socks:// mieru:// mierus://离线节点
+# 添加ss:// ssr:// vmess:// vless:// trojan:// hysteria2:// hy2:// tuic:// naive+https:// naive+quic:// anytls:// socks5:// socks:// mieru:// mierus:// wireguard:// wg:// 或 WireGuard .conf 离线节点
 start_offline_update() {
 	echo_date "==================================================================="
-	echo_date "ℹ️通过ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls/socks5/mieru链接添加节点..."
+	echo_date "ℹ️通过ss/ssr/vmess/vless/trojan/hysteria2/tuic/naive/anytls/socks5/mieru/wireguard链接或配置添加节点..."
 	mkdir -p $DIR
 	rm -rf $DIR/*
 	local offline_input="${DIR}/offline_uris.txt"
@@ -4304,14 +4377,14 @@ start_offline_update() {
 			err_detail="$(sed -n '1p' "${offline_err}" 2>/dev/null | tr -d '\r')"
 			case "${err_detail}" in
 			*"unsupported input kind"*)
-				echo_date "⚠️未能识别输入内容为有效的节点分享链接（支持 ss/ssr/vmess/vless/trojan/hy2/tuic/naive/anytls/socks5/mieru）；若为订阅网址请在「在线订阅管理」中添加。" ;;
+				echo_date "⚠️未能识别输入内容为有效的节点分享链接或配置（支持 ss/ssr/vmess/vless/trojan/hy2/tuic/naive/anytls/socks5/mieru/wireguard 及 WireGuard .conf）；若为订阅网址请在「在线订阅管理」中添加。" ;;
 			*)
 				echo_date "⚠️sub-tool 解析离线节点失败！请检查输入的节点链接格式${err_detail:+（${err_detail}）}。" ;;
 			esac
 			return 1
 		fi
-		local off_raw=0 off_ss=0 off_sr=0 off_vm=0 off_vl=0 off_tj=0 off_h2=0 off_tc=0 off_nv=0 off_at=0 off_sk=0 off_mr=0 off_tt=0
-		read off_raw off_ss off_sr off_vm off_vl off_tj off_h2 off_tc off_nv off_at off_sk off_mr off_tt <<-EOF
+		local off_raw=0 off_ss=0 off_sr=0 off_vm=0 off_vl=0 off_tj=0 off_h2=0 off_tc=0 off_nv=0 off_at=0 off_sk=0 off_mr=0 off_wg=0 off_tt=0
+		read off_raw off_ss off_sr off_vm off_vl off_tj off_h2 off_tc off_nv off_at off_sk off_mr off_wg off_tt <<-EOF
 		$(sub_collect_protocol_counts_from_summary "${offline_summary}" "${pkg_type}")
 		EOF
 		sub_log_unsupported_scheme_summary "${offline_summary}"

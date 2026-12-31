@@ -5,6 +5,7 @@ import HintLabel from './HintLabel.vue';
 import GroupEditorModal from './GroupEditorModal.vue';
 import VNodeLogModal from './VNodeLogModal.vue';
 import { shellState } from '../runtime/host.js';
+import { fssUi } from '../runtime/ui-state.js';
 import { vReorder } from '../shunt/reorder.js';
 import {
   DEFAULT_GROUP_PROBE,
@@ -1472,6 +1473,7 @@ function protoToneClass(typeLabel) {
   if (t.includes('hy2') || t.includes('hysteria')) return 'is-hy2';
   if (t.includes('anytls')) return 'is-anytls';
   if (t.includes('mieru')) return 'is-mieru';
+  if (t.includes('wireguard')) return 'is-wireguard';
   if (t.includes('tuic')) return 'is-tuic';
   if (t.includes('chain') || t.includes('链')) return 'is-chain';
   if (t.includes('naïve') || t.includes('naive')) return 'is-naive';
@@ -2052,6 +2054,15 @@ async function batchDeleteSelected() {
   if (blocked.length) {
     notifyInfo(`已提交删除 ${safeIds.length} 个节点，已保护 ${blocked.length} 个运行中或被引用的节点。`);
   }
+}
+
+function openSectionAirportDns(sec) {
+  if (!sec?.airportDnsId) return;
+  fssUi.openAirportDns({
+    airportId: sec.airportDnsId,
+    label: sec.label || '',
+    profileId: sec.profileId || '',
+  });
 }
 
 function moveNodeInSection(secKey, fromIdx, toIdx) {
@@ -2778,6 +2789,16 @@ const finishTimeText = computed(() => {
                 @click="toggleSectionBatch(sec)"
               >{{ sec.allBatchSelected ? '取消本组' : '全选本组' }}</button>
               <button
+                v-if="sec.isSubscribe && sec.airportDnsId"
+                type="button"
+                class="fss-btn fss-btn--xs fss-btn--airport-dns"
+                :title="`查看「${sec.label}」机场节点专属 DNS`"
+                @click="openSectionAirportDns(sec)"
+              >
+                <FssIcon name="dns" size="xs" />
+                <span>专属DNS</span>
+              </button>
+              <button
                 v-if="sec.isSubscribe"
                 type="button"
                 class="fss-btn fss-btn--xs"
@@ -3241,6 +3262,16 @@ const finishTimeText = computed(() => {
 .fss-btn--primary { background: var(--fss-primary-bg); border-color: var(--fss-primary-border); color: var(--fss-primary-fg); font-weight: 600; }
 .fss-btn--primary:hover:not(:disabled) { background: var(--fss-primary-bg-hover); border-color: var(--fss-brand); color: var(--fss-primary-fg); }
 .fss-btn--accent { border-color: var(--fss-direct-border); background: var(--fss-direct-soft); color: var(--fss-direct-text); }
+.fss-btn--airport-dns {
+  border-color: var(--fss-proxy-border);
+  background: var(--fss-proxy-soft);
+  color: var(--fss-proxy-text);
+}
+.fss-btn--airport-dns:hover:not(:disabled) {
+  border-color: var(--fss-brand-border);
+  background: var(--fss-brand-soft);
+  color: var(--fss-brand-text);
+}
 .fss-btn--apply-pulse { background: var(--fss-direct); border-color: var(--fss-direct); color: #052e16; font-weight: 700; }
 .fss-btn--danger { border-color: var(--fss-block-border); background: var(--fss-block-soft); color: var(--fss-block-text); }
 .fss-btn--promo {
@@ -3476,6 +3507,7 @@ const finishTimeText = computed(() => {
 .fss-proto-pill.is-trojan { color: #fbbf24; border-color: rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.1); }
 .fss-proto-pill.is-anytls { color: #a78bfa; border-color: rgba(167, 139, 250, 0.35); background: rgba(167, 139, 250, 0.1); }
 .fss-proto-pill.is-mieru { color: #22d3ee; border-color: rgba(34, 211, 238, 0.35); background: rgba(34, 211, 238, 0.1); }
+.fss-proto-pill.is-wireguard { color: #f87171; border-color: rgba(248, 113, 113, 0.38); background: rgba(248, 113, 113, 0.1); }
 .fss-proto-pill.is-tuic { color: #34d399; border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.1); }
 .fss-proto-pill.is-chain { color: #fb923c; border-color: rgba(251, 146, 60, 0.4); background: rgba(251, 146, 60, 0.12); }
 .fss-proto-pill.is-ss, .fss-proto-pill.is-ssr { color: #93c5fd; border-color: rgba(147, 197, 253, 0.32); background: rgba(147, 197, 253, 0.08); }

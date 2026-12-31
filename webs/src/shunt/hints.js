@@ -1477,30 +1477,6 @@ export const HINTS = {
     ],
   },
 
-  dns_no_ipv6: {
-    title: '过滤 AAAA 记录（IPv6 解析控制）',
-    badge: '防 IPv6 绕过代理',
-    size: 'md',
-    blocks: [
-      {
-        type: 'p',
-        text: 'AAAA 是域名的 IPv6 解析记录。这里可以分别控制「直连域名」和「代理域名」是否屏蔽 IPv6 解析，让终端自动回退使用 IPv4：',
-      },
-      {
-        type: 'list',
-        items: [
-          { lead: '过滤直连（默认关闭）', text: '保持关闭就能正常享受国内宽带的 IPv6 直连访问；仅在运营商 IPv6 线路抽风卡顿时临时勾选。' },
-          { lead: '过滤代理（默认推荐开启）', text: '如果你**没开启「IPv6 代理」**，请务必保持勾选！否则海外站点一旦解析出 IPv6 地址，终端会尝试跳过 IPv4 透明代理去直连 IPv6，导致网页打不开或超时。' },
-        ],
-      },
-      {
-        type: 'callout',
-        tone: 'info',
-        text: '当你在「附加功能」开启「IPv6 代理」并保存应用时，系统会自动取消勾选「过滤代理」以放行双栈代理。',
-      },
-    ],
-  },
-
   dns_smrt_groups: {
     title: 'SmartDNS 上游分组（chn / gfw）',
     badge: '多协议上游池',
@@ -2272,7 +2248,7 @@ export const HINTS = {
         type: 'code',
         lang: 'rule',
         title: '支持的分享链接协议前缀',
-        code: 'vless://...\nvmess://...\ntrojan://...\nss://...\nssr://...\nhysteria2://...\nanytls://...\nmierus://...\nmieru://...\ntuic://...\n# 也支持直接粘贴完整 XDRIVE JSON 配置',
+        code: 'vless://...\nvmess://...\ntrojan://...\nss://...\nssr://...\nhysteria2://...\nanytls://...\nmierus://...\nmieru://...\nwireguard://...\ntuic://...\n# 也支持直接粘贴完整 WireGuard .conf 或 XDRIVE JSON 配置',
       },
     ],
   },
@@ -2447,7 +2423,7 @@ export const HINTS = {
         type: 'list',
         items: [
           { lead: '使用前提', text: '路由器 WAN/LAN 已获得公网 IPv6，且你使用的代理节点服务端支持 IPv6 出口。' },
-          { lead: '自动联动', text: '保存应用后会自动取消「DNS 设定」中的「过滤代理 AAAA」，并且顶部状态栏会自动拆分为「国外 IPv4」与「国外 IPv6」两项检测。' },
+          { lead: 'AAAA 自动托管', text: '代理域名的 IPv6（AAAA）解析完全由插件按实际运行态自动控制：未开启 IPv6 代理，或开机 IPv6 暂未就绪/回退纯 IPv4 时自动过滤代理 AAAA 防绕过；双栈代理生效后自动放行，同时顶部状态栏拆分为「国外 IPv4」与「国外 IPv6」两项检测。' },
           { lead: '固件兼容保护', text: '若固件内核缺少 IPv6 透明代理所需模块，后台会自动降级为仅 IPv4 代理并在日志中说明。' },
         ],
       },
@@ -2711,7 +2687,7 @@ export const HINTS = {
         items: [
           { lead: 'raw (tcp)', text: '原名 `tcp`（Xray 新版已更名为 `raw`）。搭配 **REALITY + Vision** 是目前直连延迟最低、吞吐最强的组合。' },
           { lead: 'xhttp / ws / httpupgrade / grpc', text: '适合套 Cloudflare 等 CDN 或 Nginx/Caddy 反向代理；其中 `xhttp` 是 Xray 主推的新一代上下行分裂流传输。' },
-          { lead: 'xdrive', text: '把代理流量封装成网盘（S3 / Google Drive 等）读写请求，需填写对应的存储凭证与目录。' },
+          { lead: 'xdrive', text: '把代理流量封装成对象存储/数据库（S3 / PostgreSQL / MySQL / Redis / Google Drive 等）读写请求，需填写对应的存储地址与凭据。' },
         ],
       },
     ],
@@ -3125,6 +3101,92 @@ export const HINTS = {
             code: '{\n  "server": "example.com:443",\n  "uuid": "11111111-2222-3333-4444-555555555555",\n  "password": "your-password",\n  "congestion_control": "bbr",\n  "alpn": ["h3"],\n  "tls": {\n    "sni": "example.com"\n  }\n}',
           },
         ],
+      },
+    ],
+  },
+
+  wg_overview: {
+    title: 'WireGuard 节点使用说明',
+    badge: 'Xray 用户态协议栈',
+    size: 'md',
+    blocks: [
+      {
+        type: 'p',
+        text: 'fancyss 通过定制版 Xray 内置的轻量级纯 Go 用户态协议栈原生运行 WireGuard，无需路由器内核模块或 /dev/net/tun，full 与 lite 双包型均可用。',
+      },
+      {
+        type: 'list',
+        title: '核心场景与注意事项',
+        items: [
+          '无抗审查特征混淆：WireGuard 内部流量强加密，但固定 UDP 握手特征明显，跨境直连易受 QoS 限速或端口阻断。',
+          '推荐用作链式落地：适合搭配 Cloudflare WARP / 家宽 WireGuard / 商业 VPN 作为链式落地，前置选择支持 UDP 的加密节点。',
+          '直连场景不设限：可直接用于国内公网/内网异地组网、海外网络直连或叠加 FinalMask 混淆，同时正常支持高级分流、虚拟节点与测速。',
+        ],
+      },
+    ],
+  },
+
+  wg_address: {
+    title: '本机隧道地址 (Address)',
+    badge: 'IPv4 / 双栈',
+    size: 'md',
+    blocks: [
+      {
+        type: 'p',
+        text: '服务端分配给本客户端的虚拟内网地址，多个地址用逗号分隔（例如 10.66.66.2/32 或 172.16.0.2/32, 2606:4700:110::2/128）。',
+      },
+      {
+        type: 'note',
+        tone: 'warn',
+        text: '当隧道地址包含 IPv6 时，Xray 隧道内 DNS 解析会优先尝试 IPv6 出口。若对端 WireGuard 服务端没有公网 IPv6 出口，请仅填写 IPv4 地址，避免双栈网站首次连接卡超时。',
+      },
+    ],
+  },
+
+  wg_reserved: {
+    title: 'Reserved 保留字节（WARP 专用）',
+    badge: '3 字节标识',
+    size: 'sm',
+    blocks: [
+      {
+        type: 'p',
+        text: 'Cloudflare WARP 等服务用于携带 3 字节客户端 ID（写入 WireGuard 包头保留位）。普通自建 WireGuard 请留空。',
+      },
+      {
+        type: 'list',
+        items: [
+          '支持 3 个 0–255 整数：如 12,34,56 或 [12,34,56]。',
+          '支持 3 字节 Base64：如 AAAA、CAoM，保存时自动转换为字节数组。',
+        ],
+      },
+    ],
+  },
+
+  wg_remote_dns: {
+    title: '隧道内 DNS (remoteDNS)',
+    badge: '选填',
+    size: 'sm',
+    blocks: [
+      {
+        type: 'p',
+        text: '当目标以域名进入 WireGuard 出站时，Xray 会在隧道内部向该 DNS 服务器查询目标 IP。留空默认使用 1.1.1.1 / 1.0.0.1（及 Cloudflare IPv6 DNS）。',
+      },
+      {
+        type: 'note',
+        tone: 'info',
+        text: '若用于回连公司/家庭内网 WireGuard，或上游环境屏蔽了 1.1.1.1，请在此填入内网或对端可达的 DNS 服务器 IP（多个以逗号分隔）。',
+      },
+    ],
+  },
+
+  wg_finalmask: {
+    title: 'WireGuard FinalMask 混淆',
+    badge: '高级 JSON',
+    size: 'sm',
+    blocks: [
+      {
+        type: 'p',
+        text: '可选为 WireGuard 底层 UDP 流量叠加 Xray FinalMask（如 udpMasks noise / header / udphop），需要服务端同步配置配套解包规则。普通标准 WireGuard 与官方 WARP 请留空。',
       },
     ],
   },

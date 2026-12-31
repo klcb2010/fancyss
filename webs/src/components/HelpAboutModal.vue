@@ -28,6 +28,7 @@ const protocols = computed(() => {
     { name: 'Hysteria2', url: 'https://v2.hysteria.network/' },
     { name: 'AnyTLS', url: 'https://github.com/anytls/anytls-go' },
     { name: 'Mieru', url: 'https://github.com/enfein/mieru' },
+    { name: 'WireGuard', url: 'https://www.wireguard.com/' },
     { name: 'SOCKS5 / 链式代理', url: 'https://github.com/hq450/fancyss' },
   ];
   if (!isLite.value) {
@@ -62,7 +63,7 @@ const protocols = computed(() => {
             </div>
             <div class="fss-help-kv">
               <span>安装包版本</span>
-              <strong>{{ shellState.pkg.fullName }} · v{{ shellState.pkg.versionLocal || '3.7.4' }}</strong>
+              <strong>{{ shellState.pkg.fullName }} · v{{ shellState.pkg.versionLocal || '3.7.5' }}</strong>
             </div>
           </div>
 

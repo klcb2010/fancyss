@@ -13,6 +13,7 @@ export const PROTOCOL_TABS = [
   { flag: 'hysteria2', type: '8', label: 'Hysteria2', fullLabel: 'Hysteria2', fullOnly: false },
   { flag: 'anytls', type: '9', label: 'AnyTLS', fullLabel: 'AnyTLS', fullOnly: false },
   { flag: 'mieru', type: '11', label: 'Mieru', fullLabel: 'Mieru', fullOnly: false },
+  { flag: 'wireguard', type: '4', label: 'WireGuard', fullLabel: 'WireGuard', fullOnly: false },
   { flag: 'socks5', type: '4', label: 'SOCKS5', fullLabel: 'SOCKS5', fullOnly: false },
   { flag: 'chain', type: '10', label: '链式', fullLabel: '链式代理', fullOnly: false },
 ];
@@ -154,7 +155,8 @@ export const MIERU_HANDSHAKE_OPTIONS = [
 
 export const XDRIVE_SERVICE_OPTIONS = [
   { value: 's3', label: 'S3 / R2 / OSS / MinIO' },
-  { value: 'Google Drive', label: 'Google Drive' },
+  { value: 'db', label: '数据库 (PostgreSQL / MySQL / Redis)' },
+  { value: 'google-drive', label: 'Google Drive' },
   { value: 'template', label: 'HTTP 自定义模板' },
   { value: 'local', label: '本地目录 (local)' },
 ];
@@ -192,6 +194,7 @@ export function typeToProtocolFlag(type, extra = {}) {
   if (t === '1') return 'shadowsocksR';
   if (t === '3') return 'v2ray';
   if (t === '4') {
+    if (extra.isWireGuard || String(extra.xray_prot || '').toLowerCase() === 'wireguard') return 'wireguard';
     if (extra.isSocks5 || String(extra.xray_prot || '').toLowerCase() === 'socks') return 'socks5';
     return 'xray';
   }
@@ -213,9 +216,11 @@ export function protocolFlagToType(flag) {
 export function createEmptyXdriveState() {
   return {
     service: 's3',
-    remoteFolder: 'fancyss',
+    endpoint: '',
+    remoteFolder: '',
     secrets: ['', '', ''],
-    s3: { endpoint: '', region: 'us-east-1', bucket: '', pathStyle: 'default' },
+    s3: { prefix: 'fancyss', region: 'us-east-1' },
+    db: { prefix: '' },
     template: {
       putUrl: '', putMethod: 'PUT',
       getUrl: '', getMethod: 'GET',
@@ -277,7 +282,7 @@ export function createEmptyNodeForm(flag = 'shadowsocks', opts = {}) {
     v2ray_mux_concurrency: '8',
     v2ray_json: '',
     // Xray (VLESS / JSON / XDRIVE)
-    xray_prot: flag === 'socks5' ? 'socks' : 'vless',
+    xray_prot: flag === 'socks5' ? 'socks' : (flag === 'wireguard' ? 'wireguard' : 'vless'),
     xray_use_json: false,
     xray_uuid: '',
     xray_encryption: 'none',
@@ -314,6 +319,20 @@ export function createEmptyNodeForm(flag = 'shadowsocks', opts = {}) {
     socks_port: '1080',
     socks_user: '',
     socks_pass: '',
+
+    // WireGuard (stored as type=4 + xray_use_json=1 + xray_prot=wireguard)
+    wg_server: '',
+    wg_port: '51820',
+    wg_secret_key: '',
+    wg_public_key: '',
+    wg_psk: '',
+    wg_address: '10.0.0.2/32',
+    wg_reserved: '',
+    wg_mtu: '',
+    wg_keepalive: '',
+    wg_allowed_ips: '',
+    wg_remote_dns: '',
+    wg_fm: '',
     // Trojan
     trojan_uuid: '',
     trojan_ai: false,
@@ -421,6 +440,7 @@ export function computeProtocolVisibility(form, opts = {}) {
   const ssr_on = flag === 'shadowsocksR';
   const v2ray_on = flag === 'v2ray';
   const socks5_on = flag === 'socks5';
+  const wireguard_on = flag === 'wireguard';
   const xray_on = flag === 'xray';
   const trojan_on = flag === 'trojan';
   const naive_on = flag === 'naive';
@@ -443,10 +463,11 @@ export function computeProtocolVisibility(form, opts = {}) {
   const v_tls_on = String(form.v2ray_network_security || 'none') === 'tls';
   const v_mux_on = Boolean(form.v2ray_mux_enable);
 
-  const xray_json_toggle_on = context === 'account' ? (xray_on || socks5_on) : xray_on;
-  const x_json_on = (xray_on || (context === 'account' && socks5_on)) && Boolean(form.xray_use_json);
+  const xray_json_toggle_on = context === 'account' ? (xray_on || socks5_on || wireguard_on) : (xray_on || wireguard_on);
+  const x_json_on = (xray_on || wireguard_on || (context === 'account' && socks5_on)) && Boolean(form.xray_use_json);
   const x_json_off = xray_on && !x_json_on;
   const socks5_form_on = socks5_on && !(context === 'account' && form.xray_use_json);
+  const wireguard_form_on = wireguard_on && !form.xray_use_json;
   const x_net = String(form.xray_network || 'tcp');
   const x_head_tcp = String(form.xray_headtype_tcp || 'none');
   const x_drive_on = x_json_off && x_net === 'xdrive';
@@ -477,7 +498,7 @@ export function computeProtocolVisibility(form, opts = {}) {
   const basic_pass_on = ss_on || ssr_on;
 
   return {
-    ss_on, ssr_on, v2ray_on, xray_on, socks5_on, socks5_form_on,
+    ss_on, ssr_on, v2ray_on, xray_on, socks5_on, socks5_form_on, wireguard_on, wireguard_form_on,
     trojan_on, naive_on, tuic_on, hy2_on, anytls_on, mieru_on, chain_on,
     basic_server_on, basic_pass_on,
     ss_obfs_allowed, ss_obfs_host_on,
@@ -626,35 +647,74 @@ function xdriveValidConcurrency(value) {
   return value == null || (typeof value === 'number' && Math.floor(value) === value && value >= 0 && value <= 32767);
 }
 
+function buildLegacyS3EndpointUrl(rawEndpoint, bucket, pathStyle) {
+  const ep = String(rawEndpoint || '').trim();
+  const b = String(bucket || '').trim();
+  if (!ep || !b) return ep;
+  if (pathStyle === false || pathStyle === 'false') {
+    const idx = ep.indexOf('://');
+    if (idx > 0) {
+      const prefix = ep.slice(0, idx + 3);
+      const rest = ep.slice(idx + 3);
+      if (rest) return `${prefix}${b}.${rest}`;
+    }
+  }
+  return `${ep.replace(/\/+$/, '')}/${b}`;
+}
+
+function xdriveValidS3Name(name) {
+  if (!xdriveFilled(name) || /[\\\x00-\x1f\x7f]/.test(name)) return false;
+  return !name.replace(/\/$/, '').split('/').some((part) => !part || part === '.' || part === '..');
+}
+
 function validateXdriveS3(storage) {
   const s3 = storage.s3 || {};
   const secrets = storage.secrets || [];
-  const endpoint = s3.endpoint;
-  if (!xdriveValidHttpUrl(endpoint) || /^https?:\/\/[^/?#]*@/i.test(endpoint) || /[?#\\]|%(?![\da-f]{2})/i.test(endpoint)) {
-    return 'S3 Endpoint 请填写 HTTP(S) 地址，去掉凭据、查询参数和片段。';
-  }
-  if (s3.region != null && (typeof s3.region !== 'string' || /[\x00-\x20\x7f/,]/.test(s3.region))) {
-    return 'S3 Region 不能含空格、逗号、斜杠或控制字符，可留空。';
-  }
-  if (!xdriveFilled(s3.bucket) || /^[.]{1,2}$|[\\/\x00-\x1f\x7f]/.test(s3.bucket)) {
-    return 'S3 Bucket 请填写桶名，不能包含路径分隔符。';
-  }
-  if (s3.pathStyle != null && typeof s3.pathStyle !== 'boolean') {
-    return 'S3 Path style 请选择 true、false 或默认值。';
-  }
-  if (s3.pathStyle === false) {
-    const host = endpoint.slice(endpoint.indexOf('//') + 2).split(/[/:]/)[0];
-    if (host.charAt(0) === '[' || (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) && host.split('.').every((n) => String(Number(n)) === n && Number(n) <= 255))) {
-      return 'S3 Endpoint 使用 IP 地址时，请将 Path style 设为 true 或默认值。';
+  const topEndpoint = xdriveFilled(storage.endpoint)
+    ? storage.endpoint
+    : (xdriveFilled(storage.remoteFolder) && /^https?:\/\//i.test(storage.remoteFolder) ? storage.remoteFolder : '');
+
+  if (topEndpoint) {
+    // Xray v26.12.31 unified S3 bucket endpoint + optional s3.{region,prefix}
+    if (!xdriveValidHttpUrl(topEndpoint) || /^https?:\/\/[^/?#]*@/i.test(topEndpoint) || /[?#\\]|%2f/i.test(topEndpoint)) {
+      return 'S3 桶地址 (endpoint) 请填写完整 HTTP(S) 桶 URL（如 https://s3.example.org/bucket），不能含凭据、查询参数或片段。';
     }
-    if (/[^a-z0-9.-]|\.\.|^\.|\.$/.test(s3.bucket)) {
-      return 'Path style 为 false 时，Bucket 只能用小写字母、数字、短横线和点，点不能连续或位于首尾。';
+    if (s3.region != null && (typeof s3.region !== 'string' || /[\x00-\x20\x7f/,]/.test(s3.region))) {
+      return 'S3 Region 不能含空格、逗号、斜杠或控制字符，可留空。';
     }
-  }
-  const prefix = storage.remoteFolder;
-  if (!xdriveFilled(prefix) || /[\\\x00-\x1f\x7f]/.test(prefix) ||
-    prefix.replace(/\/$/, '').split('/').some((part) => !part || part === '.' || part === '..')) {
-    return 'S3 存储前缀请填写相对路径，如 fancyss/data，不能含空路径段、反斜杠、. 或 .. 段。';
+    if (s3.prefix != null && s3.prefix !== '' && (typeof s3.prefix !== 'string' || !xdriveValidS3Name(s3.prefix))) {
+      return 'S3 对象前缀 (s3.prefix) 请填写相对路径（如 fancyss），不能含空路径段、反斜杠、. 或 .. 段，留空默认 xdrive。';
+    }
+  } else if (xdriveFilled(s3.endpoint)) {
+    // Legacy v26.12.22 S3 JSON (auto-upgraded at runtime by node-tool)
+    const endpoint = s3.endpoint;
+    if (!xdriveValidHttpUrl(endpoint) || /^https?:\/\/[^/?#]*@/i.test(endpoint) || /[?#\\]|%(?![\da-f]{2})/i.test(endpoint)) {
+      return 'S3 Endpoint 请填写 HTTP(S) 地址，去掉凭据、查询参数和片段。';
+    }
+    if (s3.region != null && (typeof s3.region !== 'string' || /[\x00-\x20\x7f/,]/.test(s3.region))) {
+      return 'S3 Region 不能含空格、逗号、斜杠或控制字符，可留空。';
+    }
+    if (!xdriveFilled(s3.bucket) || /^[.]{1,2}$|[\\/\x00-\x1f\x7f]/.test(s3.bucket)) {
+      return 'S3 Bucket 请填写桶名，不能包含路径分隔符。';
+    }
+    if (s3.pathStyle != null && typeof s3.pathStyle !== 'boolean') {
+      return 'S3 Path style 请选择 true、false 或默认值。';
+    }
+    if (s3.pathStyle === false) {
+      const host = endpoint.slice(endpoint.indexOf('//') + 2).split(/[/:]/)[0];
+      if (host.charAt(0) === '[' || (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) && host.split('.').every((n) => String(Number(n)) === n && Number(n) <= 255))) {
+        return 'S3 Endpoint 使用 IP 地址时，请将 Path style 设为 true 或默认值。';
+      }
+      if (/[^a-z0-9.-]|\.\.|^\.|\.$/.test(s3.bucket)) {
+        return 'Path style 为 false 时，Bucket 只能用小写字母、数字、短横线和点，点不能连续或位于首尾。';
+      }
+    }
+    const prefix = storage.remoteFolder;
+    if (!xdriveValidS3Name(prefix)) {
+      return 'S3 存储前缀请填写相对路径，如 fancyss/data，不能含空路径段、反斜杠、. 或 .. 段。';
+    }
+  } else {
+    return 'S3 桶地址 (endpoint) 请填写完整 HTTP(S) 桶 URL（如 https://s3.example.org/bucket）。';
   }
   if (!Array.isArray(secrets) || !xdriveFilled(secrets[0]) || /[ /,\t]/.test(secrets[0])) {
     return '请填写 S3 Access Key ID，不能含空格、斜杠、逗号或制表符。';
@@ -667,6 +727,64 @@ function validateXdriveS3(storage) {
       return `S3 ${labels[i]} 必须是单行字符串，不能含非法控制字符。`;
     }
   }
+  return '';
+}
+
+function xdriveValidDbPart(part) {
+  return xdriveFilled(part) && part !== '.' && part !== '..' && part.length <= 128 && !/[/\\{}\x00\r\n ]/.test(part);
+}
+
+function validateXdriveDb(storage) {
+  const raw = String(storage.endpoint || storage.remoteFolder || '');
+  if (!raw || /[?#%@ \t\r\n]/.test(raw)) {
+    return '数据库地址 (endpoint) 请填写 mysql://、postgres:// 或 redis:// 地址，不能含凭据、空格、%、查询参数或片段。';
+  }
+  const m = /^(postgres|mysql|redis):\/\/([^/]+)\/(.+)$/i.exec(raw);
+  if (!m) {
+    return '数据库地址格式应为 mysql://host/db/table、postgres://host/db/table 或 redis://host/0。';
+  }
+  const scheme = m[1].toLowerCase();
+  const hostPort = m[2];
+  const pathRest = m[3];
+  if (!hostPort || hostPort.endsWith(':')) {
+    return '数据库地址的主机或端口格式无效。';
+  }
+  const secrets = storage.secrets || [];
+  const db = storage.db && typeof storage.db === 'object' ? storage.db : {};
+  if (scheme === 'redis') {
+    if (pathRest.includes('/') || !/^\d+$/.test(pathRest) || Number(pathRest) > 2147483647) {
+      return 'Redis 地址需包含数字库号且不能带表名，例如 redis://host/0。';
+    }
+    if (db.prefix != null && db.prefix !== '' && (typeof db.prefix !== 'string' || !xdriveValidDbPart(db.prefix))) {
+      return 'Redis 键前缀 (db.prefix) 格式无效，不能含空格、斜杠或花括号。';
+    }
+    if (db.autoCreateTable != null || db.deleteBatchSize || db.prefetchCount || db.prefetchBytes || db.disablePrefetch || db.maxOpenConns || db.maxIdleConns) {
+      return 'Redis 后端仅支持 db.prefix，不支持 SQL 表与连接池参数。';
+    }
+    if (!Array.isArray(secrets) || secrets.length < 1 || secrets.length > 2 || !xdriveFilled(secrets[0]) || !xdriveFilled(secrets[secrets.length - 1])) {
+      return 'Redis 凭据请填写 ["密码"] 或 ["用户名", "密码"]。';
+    }
+    return '';
+  }
+  const slashIdx = pathRest.indexOf('/');
+  if (slashIdx <= 0) {
+    return `${scheme.toUpperCase()} 地址需包含 /数据库名/表名，例如 ${scheme}://host/mydb/objects。`;
+  }
+  const dbName = pathRest.slice(0, slashIdx);
+  const tableName = pathRest.slice(slashIdx + 1);
+  if (!xdriveValidDbPart(dbName)) return '数据库名称无效，不能含空格、斜杠或特殊符号。';
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(tableName)) {
+    return 'SQL 表名需以字母或下划线开头，仅含字母、数字与下划线（最长 63 字符）。';
+  }
+  if (xdriveFilled(db.prefix)) return 'SQL 数据库使用 endpoint 中的表名，不能再设置 db.prefix。';
+  if (!Array.isArray(secrets) || secrets.length !== 2 || !xdriveFilled(secrets[0]) || !xdriveFilled(secrets[1]) || secrets[0].includes('\0') || secrets[1].includes('\0')) {
+    return 'SQL 数据库凭据请填写用户名和密码两项。';
+  }
+  if (db.deleteBatchSize != null && (db.deleteBatchSize < 0 || db.deleteBatchSize > 64)) return 'db.deleteBatchSize 不能超过 64。';
+  if (db.prefetchCount != null && (db.prefetchCount < 0 || db.prefetchCount > 32)) return 'db.prefetchCount 不能超过 32。';
+  if (db.prefetchBytes != null && (db.prefetchBytes < 0 || db.prefetchBytes > 8 * 1024 * 1024)) return 'db.prefetchBytes 不能超过 8 MiB。';
+  if (db.maxOpenConns != null && (db.maxOpenConns < 0 || db.maxOpenConns > 128)) return 'db.maxOpenConns 不能超过 128。';
+  if (db.maxIdleConns != null && db.maxOpenConns != null && db.maxIdleConns > db.maxOpenConns) return 'db.maxIdleConns 不能大于 db.maxOpenConns。';
   return '';
 }
 
@@ -698,7 +816,7 @@ function validateXdriveTemplate(storage) {
     const label = ops[i].toUpperCase();
     const url = xdriveFilled(op.url) && op.url.replace(/\{(folder|secret(\d+)|name|prefix|data)\}/g, (_match, key, index) => {
       if (index !== undefined) return secrets[index] || '';
-      return key === 'folder' ? storage.remoteFolder || '' : 'example';
+      return key === 'folder' ? (storage.endpoint || storage.remoteFolder || '') : 'example';
     });
     if (!xdriveValidHttpUrl(url)) return `模板 ${label} URL 在替换变量后必须是完整的 HTTP(S) 地址。`;
     if (op.method != null && (typeof op.method !== 'string' || /[^!#$%&'*+.^_`|~0-9A-Za-z-]/.test(op.method))) {
@@ -739,13 +857,19 @@ export function validateXdriveStorage(storage, mux) {
     }
     if (m.xudpProxyUDP443 === 'skip') return 'XDRIVE 的 xudpProxyUDP443 不支持 skip。';
   }
+  if (s.endpoint != null && typeof s.endpoint !== 'string') return '存储地址 / 目录 (endpoint) 必须是字符串。';
   if (s.remoteFolder != null && typeof s.remoteFolder !== 'string') return '存储目录 / 前缀必须是字符串。';
+  if (xdriveFilled(s.endpoint) && xdriveFilled(s.remoteFolder) && s.endpoint !== s.remoteFolder) {
+    return 'XDRIVE 的 endpoint 与 remoteFolder 不能同时填写且不一致。';
+  }
+  const topEndpoint = xdriveFilled(s.endpoint) ? s.endpoint : (s.remoteFolder || '');
   switch (s.service) {
     case 's3': return validateXdriveS3(s);
+    case 'db': return validateXdriveDb(s);
     case 'template': return validateXdriveTemplate(s);
     case 'Google Drive':
     case 'google-drive': {
-      if (!xdriveFilled(s.remoteFolder) || /[\s/]/.test(s.remoteFolder)) {
+      if (!xdriveFilled(topEndpoint) || /[\s/]/.test(topEndpoint)) {
         return 'Drive 目录 ID 请填写文件夹 ID，例如分享地址中 folders/ 后面的 ID。';
       }
       const names = ['Client ID', 'Client Secret', 'Refresh Token'];
@@ -755,7 +879,7 @@ export function validateXdriveStorage(storage, mux) {
       return s.secrets.length === 3 ? '' : 'Google Drive 只使用三项凭据。';
     }
     case 'local':
-      return xdriveFilled(s.remoteFolder) && !s.remoteFolder.includes('\0') ? '' : '请填写可读写的本地存储目录。';
+      return xdriveFilled(topEndpoint) && !topEndpoint.includes('\0') ? '' : '请填写可读写的本地存储目录。';
     default:
       return '请选择 XDRIVE 存储后端。';
   }
@@ -945,6 +1069,231 @@ export function buildSocks5XrayJson(address, port, user = '', pass = '') {
   return { ok: true, json: JSON.stringify(doc, null, 2), address: addr, port: String(portNum) };
 }
 
+export function parseWireGuardReserved(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return { ok: true, bytes: null, text: '' };
+  const inner = (s.startsWith('[') && s.endsWith(']')) ? s.slice(1, -1).trim() : s;
+  if (inner.includes(',')) {
+    const parts = inner.split(',').map((x) => x.trim()).filter(Boolean);
+    if (parts.length !== 3) return { ok: false, error: 'Reserved 须为 3 个 0–255 的整数（如 12,34,56）或 3 字节 Base64（如 AAAA）。' };
+    const bytes = [];
+    for (const p of parts) {
+      if (!/^\d+$/.test(p)) return { ok: false, error: 'Reserved 须为 3 个 0–255 的整数（如 12,34,56）或 3 字节 Base64。' };
+      const n = Number(p);
+      if (n < 0 || n > 255) return { ok: false, error: 'Reserved 每个字节须在 0–255 范围内。' };
+      bytes.push(n);
+    }
+    return { ok: true, bytes, text: bytes.join(',') };
+  }
+  const b64 = s.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+  try {
+    const rawStr = typeof atob === 'function' ? atob(padded) : Buffer.from(padded, 'base64').toString('binary');
+    if (rawStr.length === 3) {
+      const bytes = [rawStr.charCodeAt(0) & 0xff, rawStr.charCodeAt(1) & 0xff, rawStr.charCodeAt(2) & 0xff];
+      return { ok: true, bytes, text: bytes.join(',') };
+    }
+  } catch {}
+  return { ok: false, error: 'Reserved 格式无效，请填写 3 个整数（如 12,34,56 或 [12,34,56]）或 3 字节 Base64（如 AAAA）。' };
+}
+
+function splitWgCsv(raw) {
+  return String(raw || '')
+    .split(/[,\n]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+export function parseWireGuardXrayJson(text) {
+  const s = String(text || '').trim();
+  if (!s) return null;
+  let doc;
+  try { doc = JSON.parse(s); } catch { return null; }
+  if (!doc || typeof doc !== 'object') return null;
+  const outbounds = Array.isArray(doc.outbounds) ? doc.outbounds : (doc.outbound && typeof doc.outbound === 'object' ? [doc.outbound] : null);
+  const ob = outbounds?.[0];
+  if (!ob || String(ob.protocol || '').toLowerCase() !== 'wireguard') return null;
+  const st = ob.settings && typeof ob.settings === 'object' ? ob.settings : {};
+  const peers = Array.isArray(st.peers) ? st.peers : [];
+  const p0 = peers[0] && typeof peers[0] === 'object' ? peers[0] : {};
+  const ep = String(p0.endpoint || '').trim();
+  const hp = splitHostPort(ep);
+  const server = hp ? hp.address : ep.replace(/^\[|\]$/g, '');
+  const port = hp ? hp.port : '';
+  const secretKey = String(st.secretKey || '').trim();
+  const publicKey = String(p0.publicKey || '').trim();
+  const psk = String(p0.preSharedKey || p0.psk || '').trim();
+  const address = Array.isArray(st.address) ? st.address.map((x) => String(x || '').trim()).filter(Boolean).join(', ') : '';
+  const reserved = Array.isArray(st.reserved) && st.reserved.length === 3 ? st.reserved.join(',') : (typeof st.reserved === 'string' ? st.reserved : '');
+  const mtu = st.mtu !== undefined && st.mtu !== null && String(st.mtu) !== '' ? String(st.mtu) : '';
+  const keepalive = p0.keepAlive !== undefined && p0.keepAlive !== null && String(p0.keepAlive) !== '' ? String(p0.keepAlive) : '';
+  const allowedIPs = Array.isArray(p0.allowedIPs) ? p0.allowedIPs.map((x) => String(x || '').trim()).filter(Boolean).join(', ') : '';
+  const remoteDns = Array.isArray(st.remoteDNS) ? st.remoteDNS.map((x) => String(x || '').trim()).filter(Boolean).join(', ') : '';
+  const stream = ob.streamSettings && typeof ob.streamSettings === 'object' ? ob.streamSettings : null;
+  const fmObj = stream?.finalmask && typeof stream.finalmask === 'object' && !Array.isArray(stream.finalmask) ? stream.finalmask : null;
+  const fm = fmObj ? JSON.stringify(fmObj) : '';
+  const extraDoc = Object.keys(doc).some((k) => k !== 'outbounds' && k !== 'outbound');
+  const extraOb = Object.keys(ob).some((k) => !['protocol', 'settings', 'streamSettings', 'tag'].includes(k));
+  const extraStream = stream ? Object.keys(stream).some((k) => k !== 'finalmask') : false;
+  const isSimple = !extraDoc && !extraOb && !extraStream && outbounds.length === 1 && peers.length <= 1;
+  return { server, port, secretKey, publicKey, psk, address, reserved, mtu, keepalive, allowedIPs, remoteDns, fm, isSimple };
+}
+
+export function buildWireGuardXrayJson(form) {
+  const server = String(form?.wg_server || '').trim().replace(/^\[|\]$/g, '');
+  const portStr = String(form?.wg_port || '').trim();
+  const secretKey = String(form?.wg_secret_key || '').trim();
+  const publicKey = String(form?.wg_public_key || '').trim();
+  const psk = String(form?.wg_psk || '').trim();
+  const addrs = splitWgCsv(form?.wg_address);
+  const allowed = splitWgCsv(form?.wg_allowed_ips);
+  const dnsList = splitWgCsv(form?.wg_remote_dns);
+  const mtuStr = String(form?.wg_mtu ?? '').trim();
+  const kaStr = String(form?.wg_keepalive ?? '').trim();
+  const fmRaw = String(form?.wg_fm || '').trim();
+
+  if (!server) return { ok: false, error: 'WireGuard 对端服务器地址不能为空！' };
+  if (!/^\d+$/.test(portStr) || Number(portStr) < 1 || Number(portStr) > 65535) {
+    return { ok: false, error: 'WireGuard 对端端口请填写 1–65535 的整数！' };
+  }
+  if (!secretKey) return { ok: false, error: 'WireGuard 本地私钥 (PrivateKey / secretKey) 不能为空！' };
+  if (!publicKey) return { ok: false, error: 'WireGuard 对端公钥 (PublicKey) 不能为空！' };
+  if (!addrs.length) return { ok: false, error: 'WireGuard 本机隧道地址 (Address) 不能为空（如 10.0.0.2/32）！' };
+
+  let mtuNum = 0;
+  if (mtuStr) {
+    if (!/^\d+$/.test(mtuStr) || Number(mtuStr) < 576 || Number(mtuStr) > 65535) {
+      return { ok: false, error: 'WireGuard MTU 请填写 576–65535 的整数，或留空使用默认 1420。' };
+    }
+    mtuNum = Number(mtuStr);
+  }
+  let kaNum = 0;
+  if (kaStr) {
+    if (!/^\d+$/.test(kaStr) || Number(kaStr) < 0 || Number(kaStr) > 65535) {
+      return { ok: false, error: 'WireGuard KeepAlive 请填写 0–65535 的整数秒数。' };
+    }
+    kaNum = Number(kaStr);
+  }
+  const resCheck = parseWireGuardReserved(form?.wg_reserved);
+  if (!resCheck.ok) return { ok: false, error: resCheck.error };
+
+  let fmObj = null;
+  if (fmRaw) {
+    try {
+      fmObj = JSON.parse(fmRaw);
+      if (!fmObj || typeof fmObj !== 'object' || Array.isArray(fmObj)) {
+        return { ok: false, error: 'FinalMask 必须是有效的 JSON 对象！' };
+      }
+    } catch {
+      return { ok: false, error: 'FinalMask 不是有效的 JSON 对象！' };
+    }
+  }
+
+  const endpoint = server.includes(':') ? `[${server}]:${Number(portStr)}` : `${server}:${Number(portStr)}`;
+  const peer = { publicKey };
+  if (psk) peer.preSharedKey = psk;
+  peer.endpoint = endpoint;
+  if (allowed.length) peer.allowedIPs = allowed;
+  if (kaNum > 0) peer.keepAlive = kaNum;
+
+  const settings = {
+    secretKey,
+    address: addrs,
+    peers: [peer],
+  };
+  if (mtuNum > 0) settings.mtu = mtuNum;
+  if (resCheck.bytes) settings.reserved = resCheck.bytes;
+  if (dnsList.length) settings.remoteDNS = dnsList;
+  settings.noKernelTun = true;
+
+  const outbound = { protocol: 'wireguard', settings };
+  if (fmObj && Object.keys(fmObj).length > 0) {
+    outbound.streamSettings = { finalmask: fmObj };
+  }
+  return {
+    ok: true,
+    json: JSON.stringify({ outbounds: [outbound] }, null, 2),
+    server,
+    port: String(Number(portStr)),
+  };
+}
+
+export function parseWireGuardConf(raw) {
+  const text = String(raw || '').replace(/^\uFEFF/, '');
+  if (!/^\s*\[Interface\]\s*$/im.test(text) || !/^\s*\[Peer\]\s*$/im.test(text)) return null;
+  let sec = '';
+  let name = '';
+  let secretKey = '';
+  let publicKey = '';
+  let psk = '';
+  let endpoint = '';
+  let mtu = '';
+  let keepalive = '';
+  let reserved = '';
+  const addrs = [];
+  const dnsList = [];
+  const allowed = [];
+  let peerStarted = false;
+  let peerDone = false;
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('#') || line.startsWith(';')) {
+      const body = line.slice(1).trim();
+      const nm = /^name\s*[:=]\s*(.+)$/i.exec(body);
+      if (nm && !name) name = nm[1].trim();
+      const rm = /^reserved\s*[:=]\s*(.+)$/i.exec(body);
+      if (rm && !reserved) reserved = rm[1].trim();
+      continue;
+    }
+    if (/^\[Interface\]$/i.test(line)) { sec = 'iface'; continue; }
+    if (/^\[Peer\]$/i.test(line)) {
+      if (peerStarted) { peerDone = true; continue; }
+      sec = 'peer';
+      peerStarted = true;
+      continue;
+    }
+    if (peerDone) continue;
+    const eq = line.indexOf('=');
+    if (eq < 0) continue;
+    const k = line.slice(0, eq).trim().toLowerCase();
+    const v = line.slice(eq + 1).replace(/\s+#.*$/, '').trim();
+    if (!v) continue;
+    if (sec === 'iface') {
+      if (k === 'privatekey') secretKey = v;
+      else if (k === 'address') addrs.push(...splitWgCsv(v));
+      else if (k === 'dns') dnsList.push(...splitWgCsv(v));
+      else if (k === 'mtu') mtu = v;
+      else if (k === 'reserved') reserved = v;
+    } else if (sec === 'peer') {
+      if (k === 'publickey') publicKey = v;
+      else if (k === 'presharedkey') psk = v;
+      else if (k === 'endpoint') endpoint = v;
+      else if (k === 'allowedips') allowed.push(...splitWgCsv(v));
+      else if (k === 'persistentkeepalive' || k === 'keepalive') keepalive = v;
+      else if (k === 'reserved') reserved = v;
+    }
+  }
+  const hp = splitHostPort(endpoint);
+  if (!secretKey || !publicKey || !hp) return null;
+  const resNorm = parseWireGuardReserved(reserved);
+  return {
+    name: name || `WireGuard-${hp.address}`,
+    server: hp.address,
+    port: hp.port,
+    secretKey,
+    publicKey,
+    psk,
+    address: addrs.join(', ') || '10.0.0.2/32',
+    reserved: resNorm.ok ? resNorm.text : reserved,
+    mtu,
+    keepalive,
+    allowedIPs: allowed.join(', '),
+    remoteDns: dnsList.join(', '),
+  };
+}
+
 export function parseXdriveFromXrayJson(rawJson) {
   const s = String(rawJson || '').trim();
   if (!s) return null;
@@ -962,9 +1311,18 @@ export function parseXdriveFromXrayJson(rawJson) {
   const legacyMux = ob.mux && typeof ob.mux === 'object' ? ob.mux : null;
   const mux = mplex || legacyMux || {};
   const s3 = xd.s3 || {};
+  const db = xd.db || {};
   const tmpl = xd.template || {};
   const auth = tmpl.auth || {};
   const alpn = Array.isArray(tls.alpn) ? tls.alpn : [];
+  const normService = xd.service === 'Google Drive' ? 'google-drive' : (xd.service || 's3');
+  let endpoint = String(xd.endpoint || xd.remoteFolder || '');
+  let s3Prefix = String(s3.prefix || '');
+  // Auto-upgrade legacy v26.12.22 S3 JSON (s3.endpoint + s3.bucket + s3.pathStyle + remoteFolder)
+  if (normService === 's3' && !xd.endpoint && xdriveFilled(s3.endpoint)) {
+    endpoint = buildLegacyS3EndpointUrl(s3.endpoint, s3.bucket, s3.pathStyle);
+    if (!s3Prefix && xdriveFilled(xd.remoteFolder)) s3Prefix = String(xd.remoteFolder);
+  }
   return {
     server: String(srv.address || ''),
     port: srv.port != null ? String(srv.port) : '443',
@@ -981,18 +1339,20 @@ export function parseXdriveFromXrayJson(rawJson) {
     xray_network_security_alpn_h2: alpn.includes('h2'),
     xray_network_security_alpn_http: alpn.includes('http/1.1'),
     xdrive: {
-      service: xd.service === 'google-drive' ? 'Google Drive' : (xd.service || 's3'),
-      remoteFolder: String(xd.remoteFolder || ''),
+      service: normService,
+      endpoint,
+      remoteFolder: endpoint,
       secrets: [
         String(xd.secrets?.[0] || ''),
         String(xd.secrets?.[1] || ''),
         String(xd.secrets?.[2] || ''),
       ],
       s3: {
-        endpoint: String(s3.endpoint || ''),
+        prefix: s3Prefix,
         region: String(s3.region || ''),
-        bucket: String(s3.bucket || ''),
-        pathStyle: s3.pathStyle === true ? 'true' : s3.pathStyle === false ? 'false' : 'default',
+      },
+      db: {
+        prefix: String(db.prefix || ''),
       },
       template: {
         putUrl: String(tmpl.put?.url || ''),
@@ -1019,6 +1379,7 @@ export function parseXdriveFromXrayJson(rawJson) {
 
 export function buildXdriveXrayJson(form) {
   const xd = form.xdrive || createEmptyXdriveState();
+  const svc = xd.service === 'Google Drive' ? 'google-drive' : (xd.service || 's3');
   const portNum = Number(String(form.port || '443').trim());
   const sec = String(form.xray_network_security || 'tls');
   const streamSettings = {
@@ -1042,29 +1403,52 @@ export function buildXdriveXrayJson(form) {
     try { streamSettings.finalmask = JSON.parse(form.xray_fm); } catch {}
   }
 
+  let endpoint = String(xd.endpoint || '').trim();
+  if (!endpoint && svc === 's3' && xd.s3?.endpoint) {
+    endpoint = buildLegacyS3EndpointUrl(xd.s3.endpoint, xd.s3.bucket, xd.s3.pathStyle);
+  }
+  if (!endpoint && svc !== 's3') {
+    endpoint = String(xd.remoteFolder || '').trim();
+  }
+
   const xdriveSettings = {
-    service: xd.service || 's3',
-    remoteFolder: String(xd.remoteFolder || ''),
+    service: svc,
   };
-  if (xd.service === 's3') {
+  if (endpoint || svc !== 'template') {
+    xdriveSettings.endpoint = endpoint;
+  }
+  if (svc === 's3') {
     const secrets = [String(xd.secrets?.[0] || ''), String(xd.secrets?.[1] || '')];
     if (String(xd.secrets?.[2] || '')) secrets.push(String(xd.secrets[2]));
     xdriveSettings.secrets = secrets;
-    const s3 = {
-      endpoint: String(xd.s3?.endpoint || '').trim(),
-      bucket: String(xd.s3?.bucket || '').trim(),
-    };
-    if (String(xd.s3?.region || '').trim()) s3.region = String(xd.s3.region).trim();
-    if (xd.s3?.pathStyle === 'true') s3.pathStyle = true;
-    else if (xd.s3?.pathStyle === 'false') s3.pathStyle = false;
-    xdriveSettings.s3 = s3;
-  } else if (xd.service === 'Google Drive' || xd.service === 'google-drive') {
+    const s3 = {};
+    const region = String(xd.s3?.region || '').trim();
+    const prefix = String(xd.s3?.prefix ?? '').trim() || (!xd.endpoint && String(xd.remoteFolder || '').trim() ? String(xd.remoteFolder).trim() : '');
+    if (region) s3.region = region;
+    if (prefix) s3.prefix = prefix;
+    if (Object.keys(s3).length) xdriveSettings.s3 = s3;
+  } else if (svc === 'db') {
+    const isRedis = /^redis:\/\//i.test(endpoint);
+    if (isRedis) {
+      const secrets = [];
+      if (String(xd.secrets?.[0] || '')) secrets.push(String(xd.secrets[0]));
+      if (String(xd.secrets?.[1] || '')) secrets.push(String(xd.secrets[1]));
+      xdriveSettings.secrets = secrets;
+      const dbPrefix = String(xd.db?.prefix || '').trim();
+      if (dbPrefix) xdriveSettings.db = { prefix: dbPrefix };
+    } else {
+      xdriveSettings.secrets = [
+        String(xd.secrets?.[0] || ''),
+        String(xd.secrets?.[1] || ''),
+      ];
+    }
+  } else if (svc === 'google-drive') {
     xdriveSettings.secrets = [
       String(xd.secrets?.[0] || ''),
       String(xd.secrets?.[1] || ''),
       String(xd.secrets?.[2] || ''),
     ];
-  } else if (xd.service === 'template') {
+  } else if (svc === 'template') {
     const t = xd.template || {};
     const secrets = (xd.secrets || []).filter((s) => String(s || '') !== '');
     if (secrets.length) xdriveSettings.secrets = secrets;
@@ -1189,9 +1573,9 @@ export function buildSampleJson(kind) {
           tlsSettings: { serverName: 'storage.example.com' },
           xdriveSettings: {
             service: 's3',
-            remoteFolder: 'fancyss',
+            endpoint: 'https://storage.example.com/fancyss',
             secrets: ['', ''],
-            s3: { endpoint: 'https://storage.example.com', region: 'us-east-1', bucket: 'fancyss', pathStyle: true },
+            s3: { region: 'us-east-1', prefix: 'fancyss' },
           },
         },
       }],
@@ -1202,6 +1586,25 @@ export function buildSampleJson(kind) {
       outbounds: [{
         protocol: 'socks',
         settings: { address: '1.2.3.4', port: 1080, user: 'username', pass: 'password' },
+      }],
+    }, null, 2);
+  }
+  if (kind === 'wireguard') {
+    return JSON.stringify({
+      outbounds: [{
+        protocol: 'wireguard',
+        settings: {
+          secretKey: 'your-private-key-base64',
+          address: ['10.66.66.2/32'],
+          peers: [{
+            publicKey: 'peer-public-key-base64',
+            endpoint: '1.2.3.4:51820',
+            allowedIPs: ['0.0.0.0/0', '::/0'],
+            keepAlive: 25,
+          }],
+          mtu: 1420,
+          noKernelTun: true,
+        },
       }],
     }, null, 2);
   }
@@ -1250,11 +1653,16 @@ export function normalizeNodeForEditor(rawNode, opts = {}) {
   const socksParsed = type === '4' && (rawNode.xray_use_json === '1' || rawNode.xray_use_json === true) && rawNode.xray_json
     ? parseSocks5XrayJson(rawNode.xray_json)
     : null;
+  const wgParsed = type === '4' && (rawNode.xray_use_json === '1' || rawNode.xray_use_json === true) && rawNode.xray_json
+    ? parseWireGuardXrayJson(rawNode.xray_json)
+    : null;
   const xdriveParsed = type === '4' && (rawNode.xray_use_json === '1' || rawNode.xray_use_json === true) && rawNode.xray_json
     ? parseXdriveFromXrayJson(rawNode.xray_json)
     : null;
   const isSimpleSocks = Boolean(socksParsed && socksParsed.isSimple);
-  const flag = isSimpleSocks ? 'socks5' : typeToProtocolFlag(type, { xray_prot: rawNode.xray_prot });
+  const flag = isSimpleSocks
+    ? 'socks5'
+    : (wgParsed ? 'wireguard' : typeToProtocolFlag(type, { xray_prot: rawNode.xray_prot }));
 
   const base = createEmptyNodeForm(flag, opts);
   const boolKeys = new Set([
@@ -1303,6 +1711,21 @@ export function normalizeNodeForEditor(rawNode, opts = {}) {
     base.socks_pass = socksParsed.pass || '';
     base.xray_use_json = false;
     base.xray_prot = 'socks';
+  } else if (wgParsed) {
+    base.wg_server = wgParsed.server || String(rawNode.server || '');
+    base.wg_port = wgParsed.port || String(rawNode.port || '51820');
+    base.wg_secret_key = wgParsed.secretKey || '';
+    base.wg_public_key = wgParsed.publicKey || '';
+    base.wg_psk = wgParsed.psk || '';
+    base.wg_address = wgParsed.address || '10.0.0.2/32';
+    base.wg_reserved = wgParsed.reserved || '';
+    base.wg_mtu = wgParsed.mtu || '';
+    base.wg_keepalive = wgParsed.keepalive || '';
+    base.wg_allowed_ips = wgParsed.allowedIPs || '';
+    base.wg_remote_dns = wgParsed.remoteDns || '';
+    base.wg_fm = wgParsed.fm || '';
+    base.xray_use_json = !wgParsed.isSimple;
+    base.xray_prot = 'wireguard';
   } else if (xdriveParsed) {
     Object.assign(base, xdriveParsed);
     base.xray_use_json = false;
@@ -1403,6 +1826,35 @@ export function validateNodeForm(form, opts = {}) {
       const built = buildSocks5XrayJson(form.socks_server, form.socks_port, form.socks_user, form.socks_pass);
       if (!built.ok) return { ok: false, error: built.error };
       return { ok: true, socksJson: built.json };
+    }
+  }
+
+  if (flag === 'wireguard') {
+    if (form.xray_use_json) {
+      const txt = String(form.xray_json || '').trim();
+      if (!txt) return { ok: false, error: 'WireGuard Xray JSON 配置不能为空！' };
+      let parsed;
+      try { parsed = JSON.parse(txt); } catch { return { ok: false, error: '请输入有效的 Xray JSON！' }; }
+      const ob = Array.isArray(parsed?.outbounds) ? parsed.outbounds[0] : parsed?.outbound;
+      if (!ob || String(ob.protocol || '').toLowerCase() !== 'wireguard') {
+        return { ok: false, error: 'WireGuard JSON 出站需包含 protocol: "wireguard"。' };
+      }
+      const wgP = parseWireGuardXrayJson(txt);
+      return {
+        ok: true,
+        wireguardJson: txt,
+        wireguardServer: wgP?.server || '',
+        wireguardPort: wgP?.port || '',
+      };
+    } else {
+      const built = buildWireGuardXrayJson(form);
+      if (!built.ok) return { ok: false, error: built.error };
+      return {
+        ok: true,
+        wireguardJson: built.json,
+        wireguardServer: built.server,
+        wireguardPort: built.port,
+      };
     }
   }
 
@@ -2070,5 +2522,76 @@ export function parseShareUriToNodeForm(rawText, opts = {}) {
     return { ok: true, form: f, summary: `Mieru · ${host}:${normPort.port} (${transport})` };
   }
 
-  return { ok: false, error: '暂不支持的链接协议（支持 ss / ssr / vmess / vless / trojan / hy2 / anytls / mierus / mieru / tuic / socks5）。' };
+  // 11. WireGuard (`wireguard://` / `wg://` URI or official `[Interface]/[Peer]` .conf)
+  if (/^(wireguard|wg):\/\//i.test(text)) {
+    let body = text.replace(/^(wireguard|wg):\/\//i, '');
+    let name = '';
+    const hi = body.indexOf('#');
+    if (hi >= 0) { name = safeDecodeUri(body.slice(hi + 1)); body = body.slice(0, hi); }
+    let queryStr = '';
+    const qi = body.indexOf('?');
+    if (qi >= 0) { queryStr = body.slice(qi + 1); body = body.slice(0, qi); }
+    const ql = {};
+    if (queryStr) {
+      for (const pair of queryStr.split('&')) {
+        if (!pair) continue;
+        const eq = pair.indexOf('=');
+        const k = safeDecodeUri(eq >= 0 ? pair.slice(0, eq) : pair).trim().toLowerCase();
+        const v = safeDecodeUri(eq >= 0 ? pair.slice(eq + 1) : '').trim();
+        if (k) ql[k] = v;
+      }
+    }
+
+    let secretKey = '';
+    let hostPortRaw = body.replace(/\/+$/, '');
+    const ai = hostPortRaw.lastIndexOf('@');
+    if (ai >= 0) {
+      secretKey = safeDecodeUri(hostPortRaw.slice(0, ai));
+      hostPortRaw = hostPortRaw.slice(ai + 1);
+    }
+    if (!secretKey) secretKey = ql.secretkey || ql.privatekey || ql['private-key'] || '';
+    const hp = splitHostPort(hostPortRaw);
+    if (!hp) return { ok: false, error: 'WireGuard 链接缺少有效的 host:port。' };
+    const publicKey = ql.publickey || ql['public-key'] || ql['peer-public-key'] || ql.pub || '';
+    if (!secretKey || !publicKey) return { ok: false, error: 'WireGuard 链接缺少私钥或对端公钥 (publickey)。' };
+    const resCheck = parseWireGuardReserved(ql.reserved || '');
+    if (!resCheck.ok) return { ok: false, error: resCheck.error };
+
+    const f = createEmptyNodeForm('wireguard', opts);
+    f.name = (name || `WireGuard-${hp.address}`).slice(0, 64);
+    f.wg_server = hp.address;
+    f.wg_port = hp.port;
+    f.wg_secret_key = secretKey;
+    f.wg_public_key = publicKey;
+    f.wg_psk = ql.presharedkey || ql['pre-shared-key'] || ql.psk || '';
+    const addrParts = [...splitWgCsv(ql.address || ql.ip || ql['local-address'] || ''), ...splitWgCsv(ql.ipv6 || '')];
+    f.wg_address = addrParts.length ? addrParts.join(', ') : '10.0.0.2/32';
+    f.wg_reserved = resCheck.text;
+    f.wg_mtu = ql.mtu || '';
+    f.wg_keepalive = ql.keepalive || ql['persistent-keepalive'] || ql.persistentkeepalive || '';
+    f.wg_remote_dns = splitWgCsv(ql.dns || ql.remotedns || ql['remote-dns'] || '').join(', ');
+    f.wg_allowed_ips = splitWgCsv(ql.allowedips || ql['allowed-ips'] || '').join(', ');
+    if (ql.fm || ql.finalmask) f.wg_fm = ql.fm || ql.finalmask;
+    return { ok: true, form: f, summary: `WireGuard · ${hp.address}:${hp.port}` };
+  }
+
+  const wgConf = parseWireGuardConf(text);
+  if (wgConf) {
+    const f = createEmptyNodeForm('wireguard', opts);
+    f.name = wgConf.name.slice(0, 64);
+    f.wg_server = wgConf.server;
+    f.wg_port = wgConf.port;
+    f.wg_secret_key = wgConf.secretKey;
+    f.wg_public_key = wgConf.publicKey;
+    f.wg_psk = wgConf.psk;
+    f.wg_address = wgConf.address;
+    f.wg_reserved = wgConf.reserved;
+    f.wg_mtu = wgConf.mtu;
+    f.wg_keepalive = wgConf.keepalive;
+    f.wg_allowed_ips = wgConf.allowedIPs;
+    f.wg_remote_dns = wgConf.remoteDns;
+    return { ok: true, form: f, summary: `WireGuard .conf · ${wgConf.server}:${wgConf.port}` };
+  }
+
+  return { ok: false, error: '暂不支持的链接协议（支持 ss / ssr / vmess / vless / trojan / hy2 / anytls / mierus / mieru / wireguard / .conf / tuic / socks5）。' };
 }

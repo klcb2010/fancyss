@@ -316,7 +316,7 @@
 		var tasks = [];
 		var hasCssLink = !!(d.querySelector('link[href="/res/app/shunt-v2.css"]') || el('fss_shunt_v2_css_fresh'));
 		if (!hasCssLink) tasks.push(asset('link', '/res/app/shunt-v2.css'));
-		if (!bundleApiValid(w.FssShuntV2)) tasks.push(asset('script', '/res/app/shunt-v2.js?v=3.7.4'));
+		if (!bundleApiValid(w.FssShuntV2)) tasks.push(asset('script', '/res/app/shunt-v2.js?v=3.7.5'));
 		assetLoading = (tasks.length ? Promise.all(tasks) : Promise.resolve()).then(function () {
 			var app = w.FssShuntV2;
 			if (!bundleApiValid(app)) {
@@ -643,6 +643,8 @@
 			updateRulesNow: function () { return h().updateRulesNow ? h().updateRulesNow() : Promise.resolve({ ok: false }); },
 			startXrayUpdate: function () { return h().startXrayUpdate ? h().startXrayUpdate() : Promise.resolve({ ok: false }); },
 			loadSubscriptionProfiles: function () { return h().loadSubscriptionProfiles ? h().loadSubscriptionProfiles() : Promise.resolve([]); },
+			resolveProfileAirportDnsId: function (prof) { return h().resolveProfileAirportDnsId ? h().resolveProfileAirportDnsId(prof) : ''; },
+			loadAirportDns: function () { return h().loadAirportDns ? h().loadAirportDns(read) : read('airport-dns'); },
 			saveSubscriptionProfile: function (p) { return h().saveSubscriptionProfile ? h().saveSubscriptionProfile(p) : Promise.resolve({ ok: false }); },
 			deleteSubscriptionProfile: function (id) { return h().deleteSubscriptionProfile ? h().deleteSubscriptionProfile(id) : Promise.resolve({ ok: false }); },
 			runSubscriptionTask: function (opts) { return h().runSubscriptionTask ? h().runSubscriptionTask(opts) : Promise.resolve({ ok: false }); },

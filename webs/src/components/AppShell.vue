@@ -301,6 +301,7 @@ const introProtocols = computed(() => {
     { name: 'Hysteria2', url: 'https://v2.hysteria.network/' },
     { name: 'AnyTLS', url: 'https://github.com/anytls/anytls-go' },
     { name: 'Mieru', url: 'https://github.com/enfein/mieru' },
+    { name: 'WireGuard', url: 'https://www.wireguard.com/' },
     { name: 'SOCKS5', url: '' },
     { name: '链式代理', url: '' }
   );
@@ -429,7 +430,7 @@ onBeforeUnmount(() => {
           :title="shellState.pkg.hasUpdate ? `点击查看更新至 ${shellState.pkg.versionRemote}${shellState.pkg.versionRemotePrerelease ? '（Pre-release 测试版）' : ''}` : '点击查看更新日志'"
           @click="shellState.pkg.hasUpdate ? fssUi.openPluginUpdate() : openChangelog()"
         >
-          <span>v{{ shellState.pkg.versionLocal || '3.7.4' }}</span>
+          <span>v{{ shellState.pkg.versionLocal || '3.7.5' }}</span>
           <span v-if="shellState.pkg.hasUpdate" class="fss-shell-upg-tag">
             → {{ shellState.pkg.versionRemote }}<template v-if="shellState.pkg.versionRemotePrerelease"> 测试</template>
           </span>
@@ -462,9 +463,6 @@ onBeforeUnmount(() => {
           </template>
         </div>
         <div class="fss-promo-right">
-          <span v-if="shouldScrollAds && shellState.notices.enabled" class="fss-promo-ind">
-            {{ scrollPaused ? '暂停' : `${scrollStepIdx + 1}/${scrollQueue.length}` }}
-          </span>
           <a href="https://t.me/+QLumBX28909wnh0n" target="_blank" rel="noopener noreferrer" class="fss-promo-tg">
             Telegram 交流群 ↗
           </a>

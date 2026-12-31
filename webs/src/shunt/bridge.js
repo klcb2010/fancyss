@@ -662,6 +662,7 @@ export function createMockBridge(options = {}) {
 
   function deriveMockTypeLabel(form, type) {
     if (type === 4) {
+      if (form.xray_prot === 'wireguard' || form.flag === 'wireguard') return 'WireGuard';
       if (form.xray_prot === 'socks' || form.flag === 'socks5') return 'SOCKS5';
       if (form.xray_use_json === '1') return 'Xray-JSON';
       if (form.xray_network_security === 'reality') return 'VLESS-REALITY';
@@ -777,7 +778,13 @@ export function createMockBridge(options = {}) {
     async saveNode(payload) {
       await delay(80);
       const form = snapshot(payload?.form || {});
-      if (payload?.socksJson) {
+      if (payload?.wireguardJson) {
+        form.xray_use_json = '1';
+        form.xray_prot = 'wireguard';
+        form.xray_json = payload.wireguardJson;
+        if (payload.wireguardServer) form.server = payload.wireguardServer;
+        if (payload.wireguardPort) form.port = payload.wireguardPort;
+      } else if (payload?.socksJson) {
         form.xray_use_json = '1';
         form.xray_prot = 'socks';
         form.xray_json = payload.socksJson;
@@ -869,7 +876,13 @@ export function createMockBridge(options = {}) {
         const idx = nodes.findIndex((x) => String(x.id) === sid);
         if (idx >= 0) {
           const form = snapshot(payload.form);
-          if (payload?.socksJson) {
+          if (payload?.wireguardJson) {
+            form.xray_use_json = '1';
+            form.xray_prot = 'wireguard';
+            form.xray_json = payload.wireguardJson;
+            if (payload.wireguardServer) form.server = payload.wireguardServer;
+            if (payload.wireguardPort) form.port = payload.wireguardPort;
+          } else if (payload?.socksJson) {
             form.xray_use_json = '1';
             form.xray_prot = 'socks';
             form.xray_json = payload.socksJson;
@@ -1472,8 +1485,6 @@ export function createMockBridge(options = {}) {
           { chk: true, typ: 'tcp', udpOpt: '1.1.1.1', udpUsr: '8.8.8.8:53', tcpOpt: '1.1.1.1', tcpUsr: '8.8.8.8:53', dotOpt: 'dns.google.com@8.8.4.4', dotUsr: 'one.one.one.one@1.1.1.1' },
           { chk: true, typ: 'dot', udpOpt: '1.1.1.1', udpUsr: '8.8.8.8:53', tcpOpt: '8.8.8.8', tcpUsr: '8.8.8.8:53', dotOpt: 'dns.google.com@8.8.4.4', dotUsr: 'one.one.one.one@1.1.1.1' },
         ],
-        ipv6DropDirect: false,
-        ipv6DropProxy: true,
         blockResov: false,
         dnsHijack: '1',
         digOpt: 'www.google.com',
@@ -1748,6 +1759,29 @@ export function createMockBridge(options = {}) {
         updateRulesNow: async () => ({ ok: true, message: '已触发规则手动更新（预览模拟）' }),
         startXrayUpdate: async () => ({ ok: true, message: '已开始更新 Xray 程序（预览模拟）' }),
         loadSubscriptionProfiles: async () => snapshot(mockSubProfiles),
+        resolveProfileAirportDnsId: (prof) => (prof && prof.airportDnsId ? String(prof.airportDnsId) : ''),
+        loadAirportDns: async () => ({
+          ok: true,
+          pluginEnabled: mockEnabled,
+          dnsPlan: mockDnsState.plan === '2' ? 'smartdns' : 'chinadns-ng',
+          items: [
+            {
+              airportIdentity: 'mock_airport',
+              airportLabel: '示例机场',
+              profileId: mockSubProfiles[0]?.id || '',
+              payloadKind: 'clash-yaml',
+              extractor: 'clash.proxy-server-nameserver',
+              preferredDnsPlan: 'smartdns',
+              upstreams: [
+                { raw: 'https://dns.example.net:8448/dns-query', proto: 'DoH' },
+                { raw: 'quic://doq.example.net:8448', proto: 'DoQ' },
+              ],
+              policies: [],
+              activeNodeDomains: 6,
+              active: mockEnabled,
+            },
+          ],
+        }),
         saveSubscriptionProfile: async (profile) => {
           const item = { ...snapshot(profile), id: profile.id || `mock_sub_${Date.now().toString(16).slice(-6)}`, node_count: profile.node_count || 0 };
           const idx = mockSubProfiles.findIndex((p) => p.id === item.id);
