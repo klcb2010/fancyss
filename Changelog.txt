@@ -11,6 +11,16 @@ fancyss Changelog
    - add	新增机场节点专属 DNS 订阅日志提醒与可视化查看入口：订阅同步（含缓存复用）检测到机场私有节点 DNS（如 `proxy-server-nameserver` / `nameserver`）时自动在日志中提醒并列出上游地址与策略数；新增受鉴权的 `airport-dns` 只读视图（支持 WebSocket 优先与 HTTP 回退），并在「更新管理 → 订阅卡片顶部（定时徽标右侧）」与「节点管理 → 机场分组顶栏（更新订阅左侧）」展示「专属DNS」入口按钮，点击弹窗即可查看生效状态、覆盖节点域名数、协议类型与全部上游地址并支持一键复制。
    - fix	修复高级分流「编辑规则 → 定制规则集」选择器中，已编译保存的定制规则集因前端仅读取原始 `domains` / `ips` 数组而未读取后端编译统计字段 `site_count` / `ip_count`，导致列表仅显示「定制集合」且右侧详情卡片误显示「域名规则：0 条 / IP 段规则：0 条」及漏显自定义备注的问题（实际 Xray 分流规则始终正常生效）。
 
+3.7.4.1（20261230）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	chore(release): publish fancyss 3.7.4 stable release packages and indexes
+   - update	shunt: split cloudflare preset into domain-only and cloudflare-cdn (with IP)
+   - update	feat(ws): route all DBus reads and control RPCs over WebSocket with HTTP /_api/ fallback
+   - update	fix(dns): route Dig/DNS tests via ss_admin with direct domain arg and fix output bugs
+   - update	feat(sniff): restrict transparent target override to Web/CDN ports and add override toggle + excluded domains modal (#34026)
+   - update	fix(migration): tolerate legacy 3.6.x custom preset/rule lines during upgrade and backup restore (node-tool v0.1.95)
+
 3.7.4（20261231）
    - add	新增 Mieru 协议全链路支持：将官方 Mieru 客户端原生内嵌至定制版 Xray 核心（`full` 与 `lite` 双包型均可用、零额外旁路进程，整包仅增加约 `230 KB`），支持单端口与端口范围、TCP / UDP 传输（含 IPv6 服务端）、多路复用等级、标准与 `0-RTT (NO_WAIT)` 握手、自定义 MTU 及流量特征，全面打通手动编辑、`mierus://` / `mieru://`（含 Protobuf 格式）分享链接与 Clash/Mihomo YAML 订阅导入、二维码分享、延迟测速、高级分流、虚拟节点优选、无中断热重载、配置备份恢复及链式代理（同时支持前置与落地节点）。
    - add	优化透明代理嗅探目标域名覆写并在「附加功能 → 代理行为」新增「域名覆写」开关与「排除域名」管理弹窗（默认开启）：定制版 Xray 现将目标域名覆写严格限定在 Web / CDN 端口（`80`、`443`、`8080`、`8443`、`8880` 及 Cloudflare 备用端口 `2052/2053/2082/2083/2086/2087/2095/2096`），非 Web 端口（如 KakaoTalk PC `995`、邮件 `465/587/993`、APNs `5223`、FCM `5228`、MQTT `8883` 等）自动回落为纯路由模式，彻底避免直连动态 IP + 泛用 SNI 的应用被误改写为根域名导致无法登录；内置排除名单同步吸收同类主流插件规则并升级为原生 trie 匹配（`push.apple.com`、`Mijia Cloud`、`dlg.io.mi.com`、`oray.com`、`sunlogin.net`、`vivox.com`、`c2c.wechat.com`、`kakao.com`），且透明代理下命中排除名单或关闭覆写开关时仍完整保留本地 Xray 域名分流（仅不覆写目标 IP）；同时支持用户按需补充自定义排除域名或一键关闭覆写（#34026）。
