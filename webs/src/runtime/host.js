@@ -4,6 +4,7 @@
 // orchestration — with ZERO legacy hidden-DOM inputs and ZERO layer.js calls.
 
 import { reactive } from 'vue';
+import { resolveCnNodeIds, serializeCnNodeSelection } from './cn-nodes.js';
 import {
   Base64,
   base64_decode_utf8,
@@ -95,6 +96,7 @@ import {
   format_share_remote_host,
 } from './nodes.js';
 import { fssUi, uiState } from './ui-state.js';
+import { sanitizeSingleLineText, truncateSingleLineText } from '../shunt/schema.js';
 
 const w = typeof window !== 'undefined' ? window : globalThis;
 
@@ -172,6 +174,7 @@ export const shellState = reactive({
   latencySettings: {
     furl: LATENCY_FOREIGN_URLS[0],
     curl: LATENCY_CHINA_URLS[0],
+    cnNodes: '',
     cruOpts: '0',
     cruTime: '15',
     webTime: '30',
@@ -221,9 +224,25 @@ let wss_open = 0;
 let status_front_ws_direct = false;
 let statusFrontPending = false;
 let statusFrontHttpPending = false;
+let statusBackHttpPending = false;
 let statusFrontHasValidPayload = false;
 let statusFrontPollTimer = null;
 let statusBackPollTimer = null;
+
+function isArmHttpdGuardEnabled() {
+  if (typeof w.fssIsArmHttpdGuardEnabled === 'function') return !!w.fssIsArmHttpdGuardEnabled();
+  const env = getEnv();
+  const arch = (w.PKG_ARCH && w.PKG_ARCH !== 'unknown')
+    ? w.PKG_ARCH
+    : (env.pkgArch && env.pkgArch !== 'unknown' ? env.pkgArch : (db_ss.ss_basic_pkg_arch || shellState.pkg.arch || ''));
+  return String(arch).toLowerCase() === 'arm';
+}
+
+function runArmHttpdGate(fn, opts) {
+  if (typeof w.fssArmHttpdGate === 'function') return w.fssArmHttpdGate(fn, opts);
+  fn(() => {});
+  return { cancel: () => false };
+}
 let statusFrontWsWatchdog = null;
 let statusEngineModeKey = '';
 let suspendPollTimer = null;
@@ -302,7 +321,8 @@ const ALL_SS_INPUT_KEYS = [
   'ss_basic_exclude', 'ss_basic_include',
   'ss_reboot_check', 'ss_basic_week', 'ss_basic_day', 'ss_basic_inter_min', 'ss_basic_inter_hour',
   'ss_basic_inter_day', 'ss_basic_inter_pre', 'ss_basic_time_hour', 'ss_basic_time_min',
-  'ss_basic_furl', 'ss_basic_curl', 'ss_basic_lt_web_time', 'ss_basic_lt_cru_opts', 'ss_basic_lt_cru_time',
+  'ss_basic_furl', 'ss_basic_curl', 'ss_basic_cn_nodes', 'ss_basic_lt_web_time', 'ss_basic_lt_cru_opts', 'ss_basic_lt_cru_time',
+  'ss_basic_lsocks_port', 'ss_basic_lsocks_scope', 'ss_basic_lsocks_mode', 'ss_basic_lsocks_user', 'ss_basic_proxy_probe_mode',
   'ss_basic_hy2_up_speed', 'ss_basic_hy2_dl_speed', 'ss_basic_hy2_tfo_switch', 'ss_basic_hy2_cg_opt',
 ];
 
@@ -314,7 +334,7 @@ const ALL_SS_CHECK_KEYS = [
   'ss_basic_chng_china_dns_1_chk', 'ss_basic_chng_china_dns_2_chk', 'ss_basic_chng_china_dns_3_chk',
   'ss_basic_chng_trust_dns_1_chk', 'ss_basic_chng_trust_dns_2_chk', 'ss_basic_chng_trust_dns_3_chk',
   'ss_basic_block_resov',
-  'ss_basic_proxy_newb', 'ss_basic_proxy_ipv6', 'ss_basic_router_proxy', 'ss_basic_sniff_override', 'ss_basic_node_ipv4_only',
+  'ss_basic_proxy_newb', 'ss_basic_proxy_ipv6', 'ss_basic_router_proxy', 'ss_basic_sniff_override', 'ss_basic_node_ipv4_only', 'ss_basic_lsocks_enable',
   'ss_basic_udpoff', 'ss_basic_udpall', 'ss_basic_block_quic',
   'ss_basic_sub_ai', 'ss_basic_sub_node_log', 'ss_basic_sub_keep_info_node',
 ];
@@ -322,7 +342,7 @@ const ALL_SS_CHECK_KEYS = [
 const ALL_SS_B64_KEYS = [
   'ss_dnsmasq', 'ss_wan_white_ip', 'ss_wan_white_domain',
   'ss_wan_black_ip', 'ss_wan_black_domain', 'ss_online_links', 'ss_basic_custom',
-  'ss_basic_router_domains', 'ss_basic_sniff_exclude',
+  'ss_basic_router_domains', 'ss_basic_sniff_exclude', 'ss_basic_lsocks_pass',
 ];
 
 function jq() {
@@ -1046,7 +1066,7 @@ function sync_pkg_runtime_meta() {
   shellState.pkg.exta = nextExta;
   shellState.pkg.fullName = fullName;
   shellState.pkg.model = env.model || env.odmpid || env.productid || w.MODEL || 'Router';
-  shellState.pkg.versionLocal = db_ss.ss_basic_version_local || '3.7.5';
+  shellState.pkg.versionLocal = db_ss.ss_basic_version_local || '3.7.6';
   const v6Svc = env.ipv6_service || env.ipv6Service || '';
   shellState.ipv6ServiceEnabled = Boolean(v6Svc && v6Svc !== 'disabled');
   shellState.skin = (typeof document !== 'undefined' && document.body && document.body.getAttribute('skin')) || env.sc_skin || env.skin || 'ASUSWRT';
@@ -1237,6 +1257,59 @@ function node_needs_plugin_enable_for_test(nodeId, conf) {
   return is_node_airport_special_dns(nodeId, conf);
 }
 
+export function get_local_nodes_for_cn_picker() {
+  const orderedIds = Array.isArray(ss_nodes) ? ss_nodes : [];
+  const out = [];
+  for (let i = 0; i < orderedIds.length; i++) {
+    const nid = String(orderedIds[i] || '');
+    const c = confs[nid];
+    if (!nid || !c) continue;
+    const meta = ChainHelper.getAirportMeta(nid);
+    if (meta.isSubscribe) continue;
+    const raw = get_fss_raw_node(nid) || {};
+    const t = Number(c.type);
+    let srv = String(c.server || '');
+    let port = String(c.port || '');
+    if (t === 8) { srv = String(c.hy2_server || ''); port = String(c.hy2_port || ''); }
+    else if (t === 6) { srv = String(c.naive_server || ''); port = String(c.naive_port || ''); }
+    else if (t === 9) { srv = String(c.anytls_server || ''); port = String(c.anytls_port || ''); }
+    else if (t === 11) { srv = String(c.mieru_server || ''); port = String(c.mieru_port || ''); }
+    else if (t === 10) { srv = String(ChainHelper.getChainSummaryText(c) || ''); port = ''; }
+    out.push({
+      id: nid,
+      displayIdx: i + 1,
+      name: String(c.name || `节点 #${nid}`),
+      type: t,
+      typeLabel: String(get_node_display_type_label(c) || ''),
+      protoClass: String(get_node_card_protocol_class(c) || ''),
+      server: srv,
+      port,
+      chainSummary: t === 10 ? String(ChainHelper.getChainSummaryText(c) || '') : '',
+      isPureSocks: is_pure_socks_node_conf(c),
+      identity: String(raw._identity || c._identity || ''),
+      identityPrimary: String(raw._identity_primary || c._identity_primary || ''),
+      identitySecondary: String(raw._identity_secondary || c._identity_secondary || ''),
+      isSubscribe: false,
+    });
+  }
+  return out;
+}
+
+function get_resolved_cn_node_id_set() {
+  const raw = String(db_ss.ss_basic_cn_nodes || '');
+  if (!raw) return new Set();
+  return resolveCnNodeIds(raw, get_local_nodes_for_cn_picker());
+}
+
+function is_cn_marked_node(nid) {
+  if (!db_ss.ss_basic_cn_nodes) return false;
+  return get_resolved_cn_node_id_set().has(String(nid || ''));
+}
+
+function is_socks_blocked_from_direct_test(nid, c) {
+  return Boolean(c && is_pure_socks_node_conf(c) && !is_cn_marked_node(nid));
+}
+
 function all_testable_nodes_need_enable() {
   if (is_plugin_service_enabled() || !airportSpecialIdSet.size || !ss_nodes.length) return false;
   let needCount = 0;
@@ -1245,7 +1318,7 @@ function all_testable_nodes_need_enable() {
     const nid = String(ss_nodes[i]);
     const c = confs[nid];
     if (!c) continue;
-    if (is_pure_socks_node_conf(c) || get_chain_broken_badge_info(c) || get_node_cfg_err_info(nid, c)) continue;
+    if (is_socks_blocked_from_direct_test(nid, c) || get_chain_broken_badge_info(c) || get_node_cfg_err_info(nid, c)) continue;
     if (node_needs_plugin_enable_for_test(nid, c)) needCount++;
     else testableCount++;
   }
@@ -1258,6 +1331,19 @@ function clear_stale_need_enable_latency() {
       delete nodeLatencyStateMap[id];
     }
   });
+}
+
+function normalizeDefaultTab(raw) {
+  const v = String(raw == null ? '' : raw).trim();
+  if (v === '1' || v === '6') return v;
+  return '0';
+}
+
+function resolveDefaultStartTab(hasNodes) {
+  const pref = normalizeDefaultTab(db_ss.ss_basic_tablet);
+  if (pref === '1') return 1;
+  if (pref === '6') return hasNodes ? 6 : 0;
+  return 0;
 }
 
 function syncShellFromDb() {
@@ -1280,6 +1366,7 @@ function syncShellFromDb() {
   shellState.notices.enabled = db_ss.ss_close_mesg !== '0';
   shellState.latencySettings.furl = db_ss.ss_basic_furl || LATENCY_FOREIGN_URLS[0];
   shellState.latencySettings.curl = db_ss.ss_basic_curl || LATENCY_CHINA_URLS[0];
+  shellState.latencySettings.cnNodes = String(db_ss.ss_basic_cn_nodes || '');
   shellState.latencySettings.cruOpts = String(db_ss.ss_basic_lt_cru_opts || '0');
   shellState.latencySettings.cruTime = String(db_ss.ss_basic_lt_cru_time || '15');
   shellState.latencySettings.webTime = String(db_ss.ss_basic_lt_web_time || '30');
@@ -1299,9 +1386,19 @@ function syncShellFromDb() {
   shellState.airportConflicts = parse_airport_dns_conflicts(db_fss.fss_data_airport_dns_conflicts || '');
   sync_airport_special_ids(db_fss.fss_data_airport_special_ids || '');
   if (!shellState.userSwitchedTab && !shellState.ready) {
-    shellState.activeTab = db_ss.ss_basic_tablet === '1' ? 1 : 0;
+    const nextTab = resolveDefaultStartTab(ss_nodes.length > 0);
+    const changed = shellState.activeTab !== nextTab;
+    shellState.activeTab = nextTab;
+    if (changed && w.fssShuntPage && typeof w.fssShuntPage.tab === 'function') {
+      w.fssShuntPage.tab(nextTab);
+    }
   } else if (ss_nodes.length === 0 && !EMPTY_NODE_ALLOWED_TABS.has(Number(shellState.activeTab))) {
-    shellState.activeTab = db_ss.ss_basic_tablet === '1' ? 1 : 0;
+    const fallbackTab = resolveDefaultStartTab(false);
+    const changed = shellState.activeTab !== fallbackTab;
+    shellState.activeTab = fallbackTab;
+    if (changed && w.fssShuntPage && typeof w.fssShuntPage.tab === 'function') {
+      w.fssShuntPage.tab(fallbackTab);
+    }
   }
   syncUptimeFromSources();
   if (!shellState.enabled) {
@@ -1378,11 +1475,17 @@ export function syncHostRuntimeState(info) {
   }
 }
 
-export function refreshHostRuntimeState() {
+export function refreshHostRuntimeState(opts = null) {
   if (suspendPollInFlight) return Promise.resolve(null);
   if (!shellState.enabled) {
     syncHostRuntimeState({ runtimeState: 'stopped' });
     return Promise.resolve(null);
+  }
+  const reuseMs = opts && typeof opts.reuseRecentMs === 'number' ? opts.reuseRecentMs : 0;
+  if (reuseMs > 0 && isArmHttpdGuardEnabled() && !is_ws_available() &&
+      w.__FSS_HOST_RUNTIME__ && (Date.now() - (Number(w.__FSS_HOST_RUNTIME__.at) || 0)) < reuseMs) {
+    syncHostRuntimeState(w.__FSS_HOST_RUNTIME__);
+    return Promise.resolve(w.__FSS_HOST_RUNTIME__);
   }
   suspendPollInFlight = true;
   return readDiagJsonView('shunt-host', 6000)
@@ -1774,6 +1877,28 @@ function fetch_dbus_bundle_or_http(includeSs, ssExtraOpts) {
     }
     const $ = jq();
     if (!$) return null;
+    if (isArmHttpdGuardEnabled()) {
+      const loadFssSeq = (ssRes) =>
+        fetch_dbus_json($, '/_api/fss_data').then((fssDataRes) =>
+          fetch_dbus_json($, '/_api/fss_node').then((fssNodeRes) =>
+            fetch_dbus_json($, '/_api/ss_subprof_').then((subProfRes) => ({
+              ssRes,
+              fssDataRes,
+              fssNodeRes,
+              subProfRes,
+            }))
+          )
+        );
+      if (includeSs) {
+        return fetch_dbus_json($, '/_api/ss', ssExtraOpts).then((ssRes) => {
+          if (!ssRes || !ssRes.ok) {
+            return { ssRes, fssDataRes: null, fssNodeRes: null, subProfRes: null };
+          }
+          return loadFssSeq(ssRes);
+        });
+      }
+      return loadFssSeq(null);
+    }
     if (includeSs) {
       return Promise.all([
         fetch_dbus_json($, '/_api/ss', ssExtraOpts),
@@ -1916,7 +2041,7 @@ export function get_dbus_data(cb) {
       notify_vue_nodes_sync(true);
       sync_status_polling_after_dbus_refresh();
       if (db_ss.ss_basic_enable === '1') {
-        refreshHostRuntimeState();
+        refreshHostRuntimeState({ reuseRecentMs: 4000 });
       } else {
         syncHostRuntimeState({ runtimeState: 'stopped' });
       }
@@ -2670,11 +2795,15 @@ function poll_text_file(opts) {
   const scheduleNext = (delay) => {
     if (textFilePollStates[key] !== state || state.epoch !== epoch) return;
     if (state.timer) clearTimeout(state.timer);
+    let nextDelay = delay || 0;
+    if (isArmHttpdGuardEnabled() && (state.wsFallback || !view || !is_ws_available())) {
+      nextDelay = Math.max(600, nextDelay);
+    }
     state.timer = setTimeout(() => {
       state.timer = null;
       if (textFilePollStates[key] !== state || state.epoch !== epoch) return;
       poll_text_file(Object.assign({}, opts, { reset: false }));
-    }, delay || 0);
+    }, nextDelay);
   };
 
   const handleSuccess = (response) => {
@@ -2981,13 +3110,16 @@ export function stop_front_status_runtime() {
   clear_front_status_ws_watchdog();
   statusFrontPending = false;
   statusFrontHttpPending = false;
+  statusBackHttpPending = false;
   close_front_status_socket();
 }
 
 function get_status_refresh_delay_ms() {
   const time_plus = Math.pow(2, Number(db_ss.ss_basic_interval || 2)) * 1000;
   const time_base = Math.max(1000, time_plus - 1000);
-  return Math.floor(Math.random() * time_base) + time_plus;
+  const delay = Math.floor(Math.random() * time_base) + time_plus;
+  if (isArmHttpdGuardEnabled() && !is_ws_available()) return Math.max(6000, delay);
+  return delay;
 }
 
 function schedule_next_front_status_poll(delayMs) {
@@ -3195,15 +3327,23 @@ function get_ss_status_back_websocket() {
 
 function get_ss_status_back_httpd() {
   clear_back_status_poll_timer();
+  if (statusBackHttpPending) return;
   if (db_ss.ss_basic_enable !== '1') { set_ss_status_waiting('插件未开启'); return; }
   if (db_ss.ss_basic_status_bg !== '1') return;
+  statusBackHttpPending = true;
   w.fssAdminRead('status-cache', {
     timeout: 8000,
     silentAuth: true,
     success(res) { apply_ss_status(trimStr(res)); },
     error() { if (!statusFrontHasValidPayload) set_ss_status_waiting('Waiting....'); },
+    complete() {
+      if (!statusBackHttpPending) return;
+      statusBackHttpPending = false;
+      if (db_ss.ss_basic_enable === '1' && db_ss.ss_basic_status_bg === '1' && shellState.runtime.state !== 'suspended') {
+        statusBackPollTimer = setTimeout(get_ss_status_back_httpd, isArmHttpdGuardEnabled() ? 3000 : 1500);
+      }
+    },
   });
-  statusBackPollTimer = setTimeout(get_ss_status_back_httpd, 1500);
 }
 
 export function get_ss_status(useWs) {
@@ -3265,6 +3405,7 @@ function sync_status_polling_after_dbus_refresh() {
   const hasActiveLoop =
     statusFrontPending ||
     statusFrontHttpPending ||
+    statusBackHttpPending ||
     Boolean(statusFrontPollTimer) ||
     Boolean(statusBackPollTimer) ||
     (bgOn && wss_open === 1);
@@ -3343,7 +3484,7 @@ function readDiagJsonView(viewName, timeoutMs = 15000) {
               pluginUptimeSec: shellState.enabled ? 3642 : -1,
               loadAvg: '0.18 0.22 0.19',
               pkgName: shellState.pkg.fullName || 'fancyss_mtk_full',
-              pkgVersion: shellState.pkg.versionLocal || '3.7.5',
+              pkgVersion: shellState.pkg.versionLocal || '3.7.6',
               mem: { totalKb: 2035324, availKb: 1492100, usedKb: 543224, usedPct: 27 },
               jffs: { totalKb: 15188776, availKb: 13285200, usedPct: 8 },
               tmp: { totalKb: 1017660, availKb: 952100, usedPct: 6 },
@@ -3663,7 +3804,7 @@ function latency_results_incomplete() {
     return (
       c &&
       !is_latency_terminal_state(nodeLatencyStateMap[id]) &&
-      !is_pure_socks_node_conf(c) &&
+      !is_socks_blocked_from_direct_test(id, c) &&
       !get_chain_broken_badge_info(c) &&
       !get_node_cfg_err_info(id, c) &&
       !node_needs_plugin_enable_for_test(id, c)
@@ -3959,10 +4100,11 @@ function get_latency_data_single(node, retry, pollSeq) {
         if (k === 'stop') hasStop = true;
         else if (k === String(node)) value = v;
       });
-      if (!value) { setTimeout(() => get_latency_data_single(node, retry + 1, seq), 250); return; }
+      const retryMs = isArmHttpdGuardEnabled() ? 600 : 250;
+      if (!value) { setTimeout(() => get_latency_data_single(node, retry + 1, seq), retryMs); return; }
       write_webtest([[String(node), value]]);
       if (is_latency_transient_state(value) || !hasStop) {
-        setTimeout(() => get_latency_data_single(node, retry + 1, seq), 250);
+        setTimeout(() => get_latency_data_single(node, retry + 1, seq), retryMs);
         return;
       }
       single_test_running = false;
@@ -3972,7 +4114,7 @@ function get_latency_data_single(node, retry, pollSeq) {
     },
     error() {
       if (seq !== singleLatencyPollSeq || !single_test_running) return;
-      setTimeout(() => get_latency_data_single(node, retry + 1, seq), 300);
+      setTimeout(() => get_latency_data_single(node, retry + 1, seq), isArmHttpdGuardEnabled() ? 600 : 300);
     },
   });
 }
@@ -4171,7 +4313,7 @@ export function test_latency_now(testFlag) {
       let skippedNeedEnable = 0;
       ss_nodes.forEach((nid) => {
         const c = confs[nid];
-        if (!c || is_pure_socks_node_conf(c) || get_chain_broken_badge_info(c) || get_node_cfg_err_info(nid, c)) return;
+        if (!c || is_socks_blocked_from_direct_test(nid, c) || get_chain_broken_badge_info(c) || get_node_cfg_err_info(nid, c)) return;
         if (node_needs_plugin_enable_for_test(nid, c)) {
           nodeLatencyStateMap[nid] = 'need_enable';
           skippedNeedEnable++;
@@ -4211,7 +4353,7 @@ export function test_latency_group(sectionKey) {
     if (!c || !c.node) return;
     const nid = String(c.node);
     nodeIds.push(nid);
-    if (is_pure_socks_node_conf(c) || get_chain_broken_badge_info(c) || get_node_cfg_err_info(nid, c)) return;
+    if (is_socks_blocked_from_direct_test(nid, c) || get_chain_broken_badge_info(c) || get_node_cfg_err_info(nid, c)) return;
     if (node_needs_plugin_enable_for_test(nid, c)) needEnableIds.push(nid);
     else testableIds.push(nid);
   });
@@ -4278,8 +4420,8 @@ export function test_latency_single(node) {
   const sid = String(node || '');
   if (!sid || !is_latency_feature_enabled()) return;
   const c = confs[sid];
-  if (c && is_pure_socks_node_conf(c)) {
-    fssUi.msg('纯 SOCKS5 节点为明文协议，不建议直连测速；请设为链式落地节点后再测速', { tone: 'warn' });
+  if (c && is_socks_blocked_from_direct_test(sid, c)) {
+    fssUi.msg('纯 SOCKS5 节点为明文协议，不建议直连测速；请设为链式落地节点后再测速（或在「延迟测试设置 → 国内落地节点」中标记）', { tone: 'warn' });
     return;
   }
   const broken = c ? get_chain_broken_badge_info(c) : null;
@@ -4471,6 +4613,49 @@ export function save_latency_sett(payload) {
   });
 }
 
+export function save_cn_nodes(selectedIds, fallbackLocalNodes) {
+  return new Promise((resolve) => {
+    const locals = get_local_nodes_for_cn_picker();
+    const effectiveLocals = locals.length ? locals : (Array.isArray(fallbackLocalNodes) ? fallbackLocalNodes : []);
+    const serialized = serializeCnNodeSelection(selectedIds, effectiveLocals);
+    const prev = String(db_ss.ss_basic_cn_nodes || shellState.latencySettings.cnNodes || '');
+    const cnt = serialized ? serialized.split(',').length : 0;
+    if (serialized === prev) {
+      shellState.latencySettings.cnNodes = serialized;
+      resolve({ ok: true, unchanged: true, value: serialized, count: cnt });
+      return;
+    }
+    if (typeof w.fssAdminControl !== 'function') {
+      db_ss.ss_basic_cn_nodes = serialized;
+      shellState.latencySettings.cnNodes = serialized;
+      notify_vue_nodes_sync(true);
+      resolve({ ok: true, value: serialized, count: cnt });
+      return;
+    }
+    const id = Math.floor(Math.random() * 100000000);
+    w.fssAdminControl(
+      id,
+      ['test-settings', '0'],
+      { ss_basic_cn_nodes: serialized },
+      (resp) => {
+        if (String(resp.result) === String(id)) {
+          db_ss.ss_basic_cn_nodes = serialized;
+          shellState.latencySettings.cnNodes = serialized;
+          notify_vue_nodes_sync(true);
+          refresh_dbss();
+          resolve({ ok: true, value: serialized, count: cnt });
+        } else {
+          resolve({ ok: false, message: '保存未确认' });
+        }
+      },
+      () => {
+        resolve({ ok: false, message: '保存请求失败' });
+        return true;
+      }
+    );
+  });
+}
+
 // ============================================================================
 // Route File Downloads, Plugin Pack, Restore, Reset, Rules, Cron, Update, Remote Notices
 // ============================================================================
@@ -4558,34 +4743,49 @@ function direct_download_file(url, fileName) {
 }
 
 function download_blob_file(url, fileName, cb) {
-  const xhr = new XMLHttpRequest();
-  xhr.open('GET', `${url}${url.indexOf('?') === -1 ? '?' : '&'}_dl=${Date.now()}`, true);
-  xhr.responseType = 'blob';
-  xhr.onload = () => {
-    if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
-      const objUrl = URL.createObjectURL(xhr.response);
-      const a = document.createElement('a');
-      a.href = objUrl;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+  runArmHttpdGate((release) => {
+    let released = false;
+    const releaseOnce = () => { if (!released) { released = true; release(); } };
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', `${url}${url.indexOf('?') === -1 ? '?' : '&'}_dl=${Date.now()}`, true);
+    xhr.responseType = 'blob';
+    xhr.onloadend = releaseOnce;
+    xhr.onabort = releaseOnce;
+    xhr.ontimeout = releaseOnce;
+    xhr.onload = () => {
+      releaseOnce();
+      if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
+        const objUrl = URL.createObjectURL(xhr.response);
+        const a = document.createElement('a');
+        a.href = objUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+        if (typeof cb === 'function') cb(true, '');
+        return;
+      }
+      if (xhr.status >= 400) {
+        if (typeof cb === 'function') cb(false, format_route_http_error('下载备份文件', xhr));
+        return;
+      }
+      direct_download_file(url, fileName);
       if (typeof cb === 'function') cb(true, '');
-      return;
+    };
+    xhr.onerror = () => {
+      releaseOnce();
+      direct_download_file(url, fileName);
+      if (typeof cb === 'function') cb(true, '');
+    };
+    try {
+      xhr.send();
+    } catch (err) {
+      releaseOnce();
+      direct_download_file(url, fileName);
+      if (typeof cb === 'function') cb(true, '');
     }
-    if (xhr.status >= 400) {
-      if (typeof cb === 'function') cb(false, format_route_http_error('下载备份文件', xhr));
-      return;
-    }
-    direct_download_file(url, fileName);
-    if (typeof cb === 'function') cb(true, '');
-  };
-  xhr.onerror = () => {
-    direct_download_file(url, fileName);
-    if (typeof cb === 'function') cb(true, '');
-  };
-  xhr.send();
+  }, { priority: 'high' });
 }
 
 function flush_route_file_callbacks(arg, ok, message = '', taskStarted = true) {
@@ -4597,45 +4797,63 @@ function flush_route_file_callbacks(arg, ok, message = '', taskStarted = true) {
 
 function poll_route_file_ready(arg, meta, retry, lastStatus = 0, authDenyCount = 0) {
   const probeUrl = meta.statusUrl || meta.url;
-  const xhr = new XMLHttpRequest();
-  xhr.open('GET', `${probeUrl}${probeUrl.indexOf('?') === -1 ? '?' : '&'}_probe=${Date.now()}`, true);
-  if (!meta.statusUrl) xhr.responseType = 'blob';
-  xhr.onload = () => {
-    if (xhr.status >= 200 && xhr.status < 300) {
-      if (!meta.statusUrl) return flush_route_file_callbacks(arg, true, '');
-      const text = trimStr(xhr.responseText);
-      if (text.indexOf('OK|') === 0) return flush_route_file_callbacks(arg, true, '');
-      if (text.indexOf('ERR|') === 0) {
-        const code = trimStr(text.slice(4));
-        return flush_route_file_callbacks(arg, false, format_route_marker_error(code, `${meta.label || '导出文件'}失败，请查看上方日志。`));
+  const retryDelay = isArmHttpdGuardEnabled() ? Math.max(800, meta.retryDelay || 400) : (meta.retryDelay || 400);
+  runArmHttpdGate((release) => {
+    let released = false;
+    const releaseOnce = () => { if (!released) { released = true; release(); } };
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', `${probeUrl}${probeUrl.indexOf('?') === -1 ? '?' : '&'}_probe=${Date.now()}`, true);
+    if (!meta.statusUrl) xhr.responseType = 'blob';
+    xhr.onloadend = releaseOnce;
+    xhr.onabort = releaseOnce;
+    xhr.ontimeout = releaseOnce;
+    xhr.onload = () => {
+      releaseOnce();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (!meta.statusUrl) return flush_route_file_callbacks(arg, true, '');
+        const text = trimStr(xhr.responseText);
+        if (text.indexOf('OK|') === 0) return flush_route_file_callbacks(arg, true, '');
+        if (text.indexOf('ERR|') === 0) {
+          const code = trimStr(text.slice(4));
+          return flush_route_file_callbacks(arg, false, format_route_marker_error(code, `${meta.label || '导出文件'}失败，请查看上方日志。`));
+        }
+        if (is_html_login_redirect(text)) {
+          return flush_route_file_callbacks(arg, false, '登录会话已失效或被反向代理重定向，请重新登录后重试。');
+        }
       }
-      if (is_html_login_redirect(text)) {
-        return flush_route_file_callbacks(arg, false, '登录会话已失效或被反向代理重定向，请重新登录后重试。');
+      const nextStatus = xhr.status || lastStatus;
+      if (xhr.status === 401 || xhr.status === 403) {
+        if (authDenyCount >= 1) {
+          return flush_route_file_callbacks(arg, false, format_route_http_error(`读取${meta.label || '导出'}状态`, xhr));
+        }
+        setTimeout(() => poll_route_file_ready(arg, meta, retry + 1, nextStatus, authDenyCount + 1), retryDelay);
+        return;
       }
-    }
-    const nextStatus = xhr.status || lastStatus;
-    if (xhr.status === 401 || xhr.status === 403) {
-      if (authDenyCount >= 1) {
-        return flush_route_file_callbacks(arg, false, format_route_http_error(`读取${meta.label || '导出'}状态`, xhr));
+      if (retry >= (meta.maxRetry || 60)) {
+        const timeoutMsg = nextStatus === 404
+          ? `等待${meta.label || '导出文件'}超时（/_root/files/ 返回 404），请检查 /koolshare/webs/files 映射或反向代理是否放行 /_root/。`
+          : (nextStatus ? format_route_http_error(meta.label || '导出文件', { status: nextStatus }) : `等待${meta.label || '导出文件'}超时，请查看日志后重试。`);
+        return flush_route_file_callbacks(arg, false, timeoutMsg);
       }
-      setTimeout(() => poll_route_file_ready(arg, meta, retry + 1, nextStatus, authDenyCount + 1), meta.retryDelay || 400);
-      return;
+      setTimeout(() => poll_route_file_ready(arg, meta, retry + 1, nextStatus, 0), retryDelay);
+    };
+    xhr.onerror = () => {
+      releaseOnce();
+      if (retry >= (meta.maxRetry || 60)) {
+        return flush_route_file_callbacks(arg, false, `等待${meta.label || '导出文件'}超时，网络连接异常，请重试。`);
+      }
+      setTimeout(() => poll_route_file_ready(arg, meta, retry + 1, lastStatus, authDenyCount), retryDelay);
+    };
+    try {
+      xhr.send();
+    } catch (err) {
+      releaseOnce();
+      if (retry >= (meta.maxRetry || 60)) {
+        return flush_route_file_callbacks(arg, false, `等待${meta.label || '导出文件'}超时，网络连接异常，请重试。`);
+      }
+      setTimeout(() => poll_route_file_ready(arg, meta, retry + 1, lastStatus, authDenyCount), retryDelay);
     }
-    if (retry >= (meta.maxRetry || 60)) {
-      const timeoutMsg = nextStatus === 404
-        ? `等待${meta.label || '导出文件'}超时（/_root/files/ 返回 404），请检查 /koolshare/webs/files 映射或反向代理是否放行 /_root/。`
-        : (nextStatus ? format_route_http_error(meta.label || '导出文件', { status: nextStatus }) : `等待${meta.label || '导出文件'}超时，请查看日志后重试。`);
-      return flush_route_file_callbacks(arg, false, timeoutMsg);
-    }
-    setTimeout(() => poll_route_file_ready(arg, meta, retry + 1, nextStatus, 0), meta.retryDelay || 400);
-  };
-  xhr.onerror = () => {
-    if (retry >= (meta.maxRetry || 60)) {
-      return flush_route_file_callbacks(arg, false, `等待${meta.label || '导出文件'}超时，网络连接异常，请重试。`);
-    }
-    setTimeout(() => poll_route_file_ready(arg, meta, retry + 1, lastStatus, authDenyCount), meta.retryDelay || 400);
-  };
-  xhr.send();
+  }, { priority: 'high' });
 }
 
 function prepare_route_file(arg, cb) {
@@ -4695,25 +4913,67 @@ function download_prepared_route_file(arg, cb) {
 }
 
 function poll_plugin_pack_ready(retry, cb, lastStatus = 0, authDenyCount = 0) {
-  const xhr = new XMLHttpRequest();
-  xhr.open('GET', `/_root/files/fancyss_pack_ready.txt?_probe=${Date.now()}`, true);
-  xhr.onload = () => {
-    if (xhr.status >= 200 && xhr.status < 300) {
-      const text = trimStr(xhr.responseText);
-      if (text.indexOf('OK|') === 0) {
-        const fileName = trimStr(text.slice(3)) || `${shellState.pkg.fullName}_${shellState.pkg.versionLocal}.tar.gz`;
-        prepared_route_files[2] = false;
-        route_file_log_outcomes[2] = 'ok';
-        route_file_log_errors[2] = '';
-        direct_download_file(`/_root/files/${fileName}`, fileName);
-        fssUi.finishLogModal({ ok: true });
-        fssUi.startLogCountdown(5);
-        if (typeof cb === 'function') cb(true, '');
+  runArmHttpdGate((release) => {
+    let released = false;
+    const releaseOnce = () => { if (!released) { released = true; release(); } };
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', `/_root/files/fancyss_pack_ready.txt?_probe=${Date.now()}`, true);
+    xhr.onloadend = releaseOnce;
+    xhr.onabort = releaseOnce;
+    xhr.ontimeout = releaseOnce;
+    xhr.onload = () => {
+      releaseOnce();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const text = trimStr(xhr.responseText);
+        if (text.indexOf('OK|') === 0) {
+          const fileName = trimStr(text.slice(3)) || `${shellState.pkg.fullName}_${shellState.pkg.versionLocal}.tar.gz`;
+          prepared_route_files[2] = false;
+          route_file_log_outcomes[2] = 'ok';
+          route_file_log_errors[2] = '';
+          direct_download_file(`/_root/files/${fileName}`, fileName);
+          fssUi.finishLogModal({ ok: true });
+          fssUi.startLogCountdown(5);
+          if (typeof cb === 'function') cb(true, '');
+          return;
+        }
+        if (text.indexOf('ERR|') === 0) {
+          const code = trimStr(text.slice(4));
+          const msg = format_route_marker_error(code, '插件打包失败，请查看上方日志。');
+          prepared_route_files[2] = false;
+          route_file_log_outcomes[2] = 'err';
+          route_file_log_errors[2] = msg;
+          fssUi.finishLogModal({ note: msg, ok: false });
+          if (typeof cb === 'function') cb(false, msg);
+          return;
+        }
+        if (is_html_login_redirect(text)) {
+          const msg = '登录会话已失效或被反向代理重定向，请重新登录后重试。';
+          prepared_route_files[2] = false;
+          route_file_log_outcomes[2] = 'err';
+          route_file_log_errors[2] = msg;
+          fssUi.finishLogModal({ note: msg, ok: false });
+          if (typeof cb === 'function') cb(false, msg);
+          return;
+        }
+      }
+      const nextStatus = xhr.status || lastStatus;
+      if (xhr.status === 401 || xhr.status === 403) {
+        if (authDenyCount >= 1) {
+          const msg = format_route_http_error('读取打包状态', xhr);
+          prepared_route_files[2] = false;
+          route_file_log_outcomes[2] = 'err';
+          route_file_log_errors[2] = msg;
+          fssUi.finishLogModal({ note: msg, ok: false });
+          if (typeof cb === 'function') cb(false, msg);
+          return;
+        }
+        setTimeout(() => poll_plugin_pack_ready(retry + 1, cb, nextStatus, authDenyCount + 1), 800);
         return;
       }
-      if (text.indexOf('ERR|') === 0) {
-        const code = trimStr(text.slice(4));
-        const msg = format_route_marker_error(code, '插件打包失败，请查看上方日志。');
+      if (retry >= 240) {
+        const msg = nextStatus === 404
+          ? '等待插件打包超时（/_root/files/ 返回 404），请检查 /koolshare/webs/files 映射或反向代理是否放行 /_root/。'
+          : (nextStatus ? format_route_http_error('插件打包', { status: nextStatus }) : '等待插件打包超时，请检查日志后重试。');
         prepared_route_files[2] = false;
         route_file_log_outcomes[2] = 'err';
         route_file_log_errors[2] = msg;
@@ -4721,8 +4981,12 @@ function poll_plugin_pack_ready(retry, cb, lastStatus = 0, authDenyCount = 0) {
         if (typeof cb === 'function') cb(false, msg);
         return;
       }
-      if (is_html_login_redirect(text)) {
-        const msg = '登录会话已失效或被反向代理重定向，请重新登录后重试。';
+      setTimeout(() => poll_plugin_pack_ready(retry + 1, cb, nextStatus, 0), 800);
+    };
+    xhr.onerror = () => {
+      releaseOnce();
+      if (retry >= 240) {
+        const msg = '等待插件打包超时，网络连接异常，请重试。';
         prepared_route_files[2] = false;
         route_file_log_outcomes[2] = 'err';
         route_file_log_errors[2] = msg;
@@ -4730,11 +4994,14 @@ function poll_plugin_pack_ready(retry, cb, lastStatus = 0, authDenyCount = 0) {
         if (typeof cb === 'function') cb(false, msg);
         return;
       }
-    }
-    const nextStatus = xhr.status || lastStatus;
-    if (xhr.status === 401 || xhr.status === 403) {
-      if (authDenyCount >= 1) {
-        const msg = format_route_http_error('读取打包状态', xhr);
+      setTimeout(() => poll_plugin_pack_ready(retry + 1, cb, lastStatus, authDenyCount), 800);
+    };
+    try {
+      xhr.send();
+    } catch (err) {
+      releaseOnce();
+      if (retry >= 240) {
+        const msg = '等待插件打包超时，网络连接异常，请重试。';
         prepared_route_files[2] = false;
         route_file_log_outcomes[2] = 'err';
         route_file_log_errors[2] = msg;
@@ -4742,35 +5009,9 @@ function poll_plugin_pack_ready(retry, cb, lastStatus = 0, authDenyCount = 0) {
         if (typeof cb === 'function') cb(false, msg);
         return;
       }
-      setTimeout(() => poll_plugin_pack_ready(retry + 1, cb, nextStatus, authDenyCount + 1), 800);
-      return;
+      setTimeout(() => poll_plugin_pack_ready(retry + 1, cb, lastStatus, authDenyCount), 800);
     }
-    if (retry >= 240) {
-      const msg = nextStatus === 404
-        ? '等待插件打包超时（/_root/files/ 返回 404），请检查 /koolshare/webs/files 映射或反向代理是否放行 /_root/。'
-        : (nextStatus ? format_route_http_error('插件打包', { status: nextStatus }) : '等待插件打包超时，请检查日志后重试。');
-      prepared_route_files[2] = false;
-      route_file_log_outcomes[2] = 'err';
-      route_file_log_errors[2] = msg;
-      fssUi.finishLogModal({ note: msg, ok: false });
-      if (typeof cb === 'function') cb(false, msg);
-      return;
-    }
-    setTimeout(() => poll_plugin_pack_ready(retry + 1, cb, nextStatus, 0), 800);
-  };
-  xhr.onerror = () => {
-    if (retry >= 240) {
-      const msg = '等待插件打包超时，网络连接异常，请重试。';
-      prepared_route_files[2] = false;
-      route_file_log_outcomes[2] = 'err';
-      route_file_log_errors[2] = msg;
-      fssUi.finishLogModal({ note: msg, ok: false });
-      if (typeof cb === 'function') cb(false, msg);
-      return;
-    }
-    setTimeout(() => poll_plugin_pack_ready(retry + 1, cb, lastStatus, authDenyCount), 800);
-  };
-  xhr.send();
+  }, { priority: 'high' });
 }
 
 export function download_route_file(arg, cb) {
@@ -5006,7 +5247,7 @@ export function check_plugin_update(force = false) {
       return;
     }
     // Preview / standalone mock fallback
-    const localVer = shellState.pkg.versionLocal || db_ss.ss_basic_version_local || '3.7.5';
+    const localVer = shellState.pkg.versionLocal || db_ss.ss_basic_version_local || '3.7.6';
     setTimeout(() => {
       finish({
         ok: true,
@@ -5547,6 +5788,7 @@ function getAccountHostSnapshot() {
 
 function getNodesHostSnapshot() {
   let totalNeedEnableCount = 0;
+  const cnIdSet = get_resolved_cn_node_id_set();
   const sections = get_node_card_sections().map((sec) => {
     const list = [];
     let secNeedEnable = 0;
@@ -5570,11 +5812,12 @@ function getNodesHostSnapshot() {
       else if (t === 11) { srv = String(c.mieru_server || ''); port = String(c.mieru_port || ''); }
       else if (t === 10) { srv = String(ChainHelper.getChainSummaryText(c) || ''); port = ''; }
       const isPureSocks = is_pure_socks_node_conf(c);
+      const isCnNode = cnIdSet.has(nid);
       const chainBroken = get_chain_broken_badge_info(c);
       const cfgErr = get_node_cfg_err_info(nid, c);
       const airportSpecialDns = is_node_airport_special_dns(nid, c);
       const needsEnableForTest = !is_plugin_service_enabled() && airportSpecialDns;
-      if (!isPureSocks && !chainBroken && !cfgErr) {
+      if ((!isPureSocks || isCnNode) && !chainBroken && !cfgErr) {
         if (needsEnableForTest) {
           secNeedEnable++;
           totalNeedEnableCount++;
@@ -5595,6 +5838,7 @@ function getNodesHostSnapshot() {
         ss_obfs: String(c.ss_obfs || ''),
         shuntSupported: is_shunt_supported_node(nid),
         isPureSocks,
+        isCnNode,
         airportSpecialDns,
         needsEnableForTest,
         chainSummary: t === 10 ? String(ChainHelper.getChainSummaryText(c) || '') : '',
@@ -5813,12 +6057,12 @@ function saveNodeFromVue(payload) {
     const doCommit = () => {
       let ns = {};
       const p = 'ssconf_basic';
-      let nameVal = trimStr(f.name);
+      let nameVal = sanitizeSingleLineText(trimStr(f.name)).trim();
       const modeVal = trimStr(f.mode || '7');
       if (flag === 'chain' && !nameVal) {
         const rC = confs[String(f.chain_relay_id || '')];
         const lC = confs[String(f.chain_landing_id || '')];
-        if (rC && lC) nameVal = `${rC.name || ''} → ${lC.name || ''}`.slice(0, 64);
+        if (rC && lC) nameVal = truncateSingleLineText(`${rC.name || ''} → ${lC.name || ''}`, 64).trim();
       }
       if (!nameVal) return resolve({ ok: false, error: '节点名不能为空！' });
 
@@ -6809,6 +7053,16 @@ function buildPagesHostBridge() {
         routerDomains: db_ss.ss_basic_router_domains ? Base64.decode(db_ss.ss_basic_router_domains) : '',
         sniffExclude: db_ss.ss_basic_sniff_exclude ? Base64.decode(db_ss.ss_basic_sniff_exclude) : '',
         savedSniffOverride: db_ss.ss_basic_sniff_override !== '0',
+        lanIp: String(getEnv().lan_ipaddr || (typeof window !== 'undefined' && window.location ? window.location.hostname : '') || '192.168.50.1'),
+        localSocks: {
+          enabled: db_ss.ss_basic_lsocks_enable === '1',
+          port: String(db_ss.ss_basic_lsocks_port || '10808'),
+          scope: db_ss.ss_basic_lsocks_scope === 'wan' ? 'wan' : 'lan',
+          mode: db_ss.ss_basic_lsocks_mode === 'direct' ? 'direct' : 'proxy',
+          user: String(db_ss.ss_basic_lsocks_user || ''),
+          pass: db_ss.ss_basic_lsocks_pass ? Base64.decode(db_ss.ss_basic_lsocks_pass) : '',
+          activePort: String(db_ss.ss_basic_lsocks_active_port || ''),
+        },
         reboot: {
           mode: String(db_ss.ss_reboot_check || '0'),
           week: String(db_ss.ss_basic_week || '1'),
@@ -6824,6 +7078,7 @@ function buildPagesHostBridge() {
         uiPrefs: {
           row: String(db_ss.ss_basic_row || '16'),
           nodeCards: db_ss.ss_basic_node_cards !== '0',
+          defaultTab: normalizeDefaultTab(db_ss.ss_basic_tablet),
           defaultNodesTab: db_ss.ss_basic_tablet === '1',
           hideServer: db_ss.ss_basic_noserver === '1',
           heroTheme: normalizeHeroTheme(db_ss.ss_basic_hero_theme),
@@ -6837,6 +7092,9 @@ function buildPagesHostBridge() {
           noNetCheck: db_ss.ss_basic_nonetcheck !== '0',
           noChnIpCheck: db_ss.ss_basic_nochnipcheck !== '0',
           noFrnIpCheck: db_ss.ss_basic_nofrnipcheck === '1',
+          proxyProbeMode: ['0', '1', '2'].includes(String(db_ss.ss_basic_proxy_probe_mode || '0'))
+            ? String(db_ss.ss_basic_proxy_probe_mode || '0')
+            : '0',
         },
       };
     },
@@ -6908,7 +7166,9 @@ function buildPagesHostBridge() {
       return new Promise((resolve) => {
         const allowed = { ss_basic_row: 1, ss_basic_node_cards: 1, ss_basic_tablet: 1, ss_basic_noserver: 1, ss_basic_hero_theme: 1 };
         if (!allowed[dbusKey]) return resolve({ ok: false, message: '不支持的配置项' });
-        const strVal = dbusKey === 'ss_basic_hero_theme' ? normalizeHeroTheme(val) : String(val == null ? '' : val);
+        const strVal = dbusKey === 'ss_basic_hero_theme'
+          ? normalizeHeroTheme(val)
+          : (dbusKey === 'ss_basic_tablet' ? normalizeDefaultTab(val) : String(val == null ? '' : val));
         db_ss[dbusKey] = strVal;
         if (dbusKey === 'ss_basic_hero_theme') {
           shellState.uptime.heroTheme = strVal;
@@ -6944,6 +7204,9 @@ function buildPagesHostBridge() {
           ss_basic_nonetcheck: beh.noNetCheck ? '1' : '0',
           ss_basic_nochnipcheck: beh.noChnIpCheck ? '1' : '0',
           ss_basic_nofrnipcheck: beh.noFrnIpCheck ? '1' : '0',
+          ss_basic_proxy_probe_mode: ['0', '1', '2'].includes(String(beh.proxyProbeMode || '0'))
+            ? String(beh.proxyProbeMode || '0')
+            : '0',
         };
         const ok = save({ overlay });
         resolve(ok === false ? { ok: false, message: '配置校验未通过，请检查后重试' } : { ok: true });
@@ -6995,6 +7258,72 @@ function buildPagesHostBridge() {
               ok: true,
               result: 'ok:saved',
               message: '域名覆写排除名单已保存，将在开启插件与域名覆写后生效',
+            });
+          } else {
+            resolve({ ok: false, message: `保存失败：${r || '请检查运行状态'}` });
+          }
+        }, (msg) => { resolve({ ok: false, message: msg || '请求超时或网络异常，请检查登录状态' }); return true; });
+      });
+    },
+    saveLocalSocks(cfg) {
+      return new Promise((resolve) => {
+        const c = cfg && typeof cfg === 'object' ? cfg : {};
+        const en = c.enabled ? '1' : '0';
+        const portNum = Math.floor(Number(String(c.port ?? '10808').trim()));
+        const portStr = Number.isFinite(portNum) && portNum >= 1024 && portNum <= 65535 ? String(portNum) : '';
+        const scope = c.scope === 'wan' ? 'wan' : 'lan';
+        const mode = c.mode === 'direct' ? 'direct' : 'proxy';
+        const user = String(c.user || '').replace(/[\r\n\t]/g, '');
+        const passRaw = String(c.pass || '').replace(/[\r\n]/g, '');
+        if (en === '1') {
+          if (!portStr) {
+            resolve({ ok: false, message: '监听端口须为 1024–65535 之间的整数' });
+            return;
+          }
+          if (user.length > 128 || passRaw.length > 128) {
+            resolve({ ok: false, message: '账号或密码长度不能超过 128 个字符' });
+            return;
+          }
+          if (scope === 'wan' && (!user || !passRaw)) {
+            resolve({ ok: false, message: '监听范围包含 WAN 时必须同时设置账号和密码' });
+            return;
+          }
+          if (Boolean(user) !== Boolean(passRaw)) {
+            resolve({ ok: false, message: '账号和密码需要同时填写，或同时留空' });
+            return;
+          }
+        }
+        const passB64 = passRaw ? base64_encode_utf8(passRaw) : '';
+        const fields = {
+          ss_basic_lsocks_enable: en,
+          ss_basic_lsocks_port: portStr || '10808',
+          ss_basic_lsocks_scope: scope,
+          ss_basic_lsocks_mode: mode,
+          ss_basic_lsocks_user: user,
+          ss_basic_lsocks_pass: passB64,
+        };
+        const wasEnabled = db_ss.ss_basic_lsocks_enable === '1';
+        if (shellState.enabled && (wasEnabled || en === '1')) {
+          const ok = save({ overlay: fields });
+          if (ok === false) {
+            resolve({ ok: false, message: '配置校验未通过或当前正在应用其他变更，请稍后重试' });
+          } else {
+            Object.assign(db_ss, fields);
+            notify_vue_nodes_sync(false);
+            resolve({ ok: true, result: 'ok:applying', message: '本机 SOCKS5 配置已提交应用' });
+          }
+          return;
+        }
+        const id = 1 + Math.floor(Math.random() * 99999999);
+        w.fssAdminControl(id, ['local-socks-save'], fields, (resp) => {
+          const r = String((resp && resp.result) || '');
+          if (r.indexOf('ok:') === 0) {
+            Object.assign(db_ss, fields);
+            notify_vue_nodes_sync(false);
+            resolve({
+              ok: true,
+              result: 'ok:saved',
+              message: en === '1' ? '本机 SOCKS5 配置已保存，将在启动插件后生效' : '本机 SOCKS5 配置已保存',
             });
           } else {
             resolve({ ok: false, message: `保存失败：${r || '请检查运行状态'}` });
@@ -7203,6 +7532,8 @@ export function initFssRuntime() {
     refresh_proc_status,
     save_status_settings,
     save_latency_sett,
+    get_local_nodes_for_cn_picker,
+    save_cn_nodes,
     download_route_file,
     openHelp: () => fssUi.openHelp(),
   };

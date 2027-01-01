@@ -4,6 +4,7 @@ import FssIcon from './FssIcon.vue';
 import HintLabel from './HintLabel.vue';
 import RouterProxyModal from './RouterProxyModal.vue';
 import SniffExcludeModal from './SniffExcludeModal.vue';
+import LocalSocksModal from './LocalSocksModal.vue';
 import { shellState } from '../runtime/host.js';
 import { fssUi } from '../runtime/ui-state.js';
 import { formatDownloadChannelSummary } from '../runtime/utils.js';
@@ -63,14 +64,24 @@ const reboot = ref({
 const rebootSaving = ref(false);
 
 // Band 3: Node List & UI Preferences (instant DBus save)
+const DEFAULT_TAB_OPTIONS = [
+  { value: '0', label: '帐号设置（默认）' },
+  { value: '1', label: '节点管理' },
+  { value: '6', label: '高级分流' },
+];
 const HERO_THEME_OPTIONS = [
   { value: 'globe', label: '旋转星球（默认）' },
   { value: 'radar', label: '战术雷达' },
   { value: 'none', label: '关闭动效' },
 ];
+const PROXY_PROBE_MODE_OPTIONS = [
+  { value: '0', label: '检测并挂起（默认，推荐）' },
+  { value: '1', label: '仅检测告警（不挂起）' },
+  { value: '2', label: '跳过检测（加速启动）' },
+];
 const uiPrefs = ref({
   row: '16',
-  defaultNodesTab: false,
+  defaultTab: '0',
   heroTheme: 'globe',
 });
 const prefSavedTag = ref('');
@@ -86,13 +97,24 @@ const behavior = ref({
   noNetCheck: true,
   noChnIpCheck: true,
   noFrnIpCheck: false,
+  proxyProbeMode: '0',
 });
 const routerDomains = ref('');
 const sniffExclude = ref('');
 const savedSniffOverride = ref(true);
+const localSocks = ref({
+  enabled: false,
+  port: '10808',
+  scope: 'lan',
+  mode: 'proxy',
+  user: '',
+  pass: '',
+  activePort: '',
+});
 const currentMode = ref('7');
 const routerProxyModalOpen = ref(false);
 const sniffExcludeModalOpen = ref(false);
+const localSocksModalOpen = ref(false);
 const dirty = ref(false);
 const applying = ref(false);
 let baselineJson = '';
@@ -109,6 +131,23 @@ const sniffOverrideSummary = computed(() => {
   if (!behavior.value.sniffOverride) return '已关闭（仅用于分流路由）';
   const base = `仅 Web/CDN 端口 · 排除内置 ${SNIFF_EXCLUDE_BUILTIN_DOMAINS.length} 项`;
   return sniffCustomCount.value > 0 ? `${base} · 自定义 ${sniffCustomCount.value} 项` : base;
+});
+const localSocksSummary = computed(() => {
+  const ls = localSocks.value || {};
+  if (!ls.enabled) return '已关闭';
+  const scopeTxt = ls.scope === 'wan' ? 'LAN & WAN' : '仅 LAN';
+  const modeTxt = ls.mode === 'direct' ? '转发本地 WAN' : '转发主节点';
+  const authTxt = ls.user && ls.pass ? ' · 已设认证' : '';
+  if (shellState.enabled && ls.activePort === 'standalone') {
+    return `已启用（独立核心自动跳过） · ${scopeTxt} · ${modeTxt}`;
+  }
+  const active = /^\d{4,5}$/.test(String(ls.activePort || '')) ? String(ls.activePort) : '';
+  const cfgPort = String(ls.port || '10808');
+  if (shellState.enabled && active && active !== cfgPort) {
+    return `端口 ${active}（原 ${cfgPort} 顺延） · ${scopeTxt} · ${modeTxt}${authTxt}`;
+  }
+  const portTxt = active || cfgPort;
+  return `端口 ${portTxt} · ${scopeTxt} · ${modeTxt}${authTxt}`;
 });
 
 const ROW_OPTIONS = Array.from({ length: 50 }, (_, i) => String(i + 1));
@@ -163,9 +202,12 @@ function hydrateFromHost(force = false) {
   const snap = pagesHost.value?.getAddonsSnapshot?.();
   if (!snap) return;
   if (snap.uiPrefs) {
+    const rawDef = snap.uiPrefs.defaultTab != null
+      ? String(snap.uiPrefs.defaultTab)
+      : (snap.uiPrefs.defaultNodesTab ? '1' : '0');
     uiPrefs.value = {
       row: String(snap.uiPrefs.row || '16'),
-      defaultNodesTab: Boolean(snap.uiPrefs.defaultNodesTab),
+      defaultTab: ['0', '1', '6'].includes(rawDef) ? rawDef : '0',
       heroTheme: String(snap.uiPrefs.heroTheme || 'globe'),
     };
   }
@@ -188,6 +230,17 @@ function hydrateFromHost(force = false) {
   if (snap.routerDomains != null) routerDomains.value = String(snap.routerDomains || '');
   if (snap.sniffExclude != null) sniffExclude.value = String(snap.sniffExclude || '');
   if (snap.savedSniffOverride != null) savedSniffOverride.value = snap.savedSniffOverride !== false;
+  if (snap.localSocks) {
+    localSocks.value = {
+      enabled: Boolean(snap.localSocks.enabled),
+      port: String(snap.localSocks.port || '10808'),
+      scope: snap.localSocks.scope === 'wan' ? 'wan' : 'lan',
+      mode: snap.localSocks.mode === 'direct' ? 'direct' : 'proxy',
+      user: String(snap.localSocks.user || ''),
+      pass: String(snap.localSocks.pass || ''),
+      activePort: String(snap.localSocks.activePort || ''),
+    };
+  }
   if (!force && dirty.value) return;
   if (snap.behavior) {
     behavior.value = {
@@ -199,6 +252,9 @@ function hydrateFromHost(force = false) {
       noNetCheck: snap.behavior.noNetCheck !== false,
       noChnIpCheck: snap.behavior.noChnIpCheck !== false,
       noFrnIpCheck: Boolean(snap.behavior.noFrnIpCheck),
+      proxyProbeMode: ['0', '1', '2'].includes(String(snap.behavior.proxyProbeMode || '0'))
+        ? String(snap.behavior.proxyProbeMode || '0')
+        : '0',
     };
   }
   baselineJson = JSON.stringify(behavior.value);
@@ -323,10 +379,30 @@ async function handleSaveRebootCron() {
 }
 
 // ---------- Instant UI Preferences ----------
+function switchToSelectedDefaultTab(tabIdx) {
+  const idx = Number(tabIdx);
+  const nh = props.bridge?.nodesHost;
+  if (idx === 1 && typeof nh?.switchToNodesTab === 'function') {
+    nh.switchToNodesTab();
+    return true;
+  }
+  if (idx === 6 && typeof nh?.switchToShuntTab === 'function') {
+    nh.switchToShuntTab();
+    return true;
+  }
+  if (typeof nh?.switchToTab === 'function') {
+    return nh.switchToTab(idx) !== false;
+  }
+  if (typeof window !== 'undefined' && typeof window.fssSwitchTab === 'function') {
+    return window.fssSwitchTab(idx) !== false;
+  }
+  return false;
+}
+
 async function handleUiPrefChange(key, value) {
   const dbusMap = {
     row: ['ss_basic_row', String(value || '16')],
-    defaultNodesTab: ['ss_basic_tablet', value ? '1' : '0'],
+    defaultTab: ['ss_basic_tablet', ['1', '6'].includes(String(value)) ? String(value) : '0'],
     heroTheme: ['ss_basic_hero_theme', String(value || 'globe')],
   };
   const pair = dbusMap[key];
@@ -337,8 +413,15 @@ async function handleUiPrefChange(key, value) {
       flashNotice('error', res.message || '保存界面偏好失败');
     } else {
       flashPrefSaved('已即时保存');
-      if (key === 'row' || (key === 'defaultNodesTab' && value)) {
+      if (key === 'row') {
         props.bridge?.nodesHost?.switchToNodesTab?.();
+      } else if (key === 'defaultTab') {
+        const targetTab = Number(pair[1]);
+        if (targetTab === 6 && noNodes.value) {
+          flashNotice('info', '已保存默认进入「高级分流」，当前暂无节点，添加节点后即可进入');
+        } else {
+          switchToSelectedDefaultTab(targetTab);
+        }
       }
     }
   } catch (e) {
@@ -353,6 +436,19 @@ function onRouterProxyDomainsSaved(joined) {
 
 function onSniffExcludeSaved(joined) {
   sniffExclude.value = String(joined || '');
+}
+
+function onLocalSocksSaved(cfg) {
+  if (!cfg) return;
+  localSocks.value = {
+    ...localSocks.value,
+    enabled: Boolean(cfg.enabled),
+    port: String(cfg.port || '10808'),
+    scope: cfg.scope === 'wan' ? 'wan' : 'lan',
+    mode: cfg.mode === 'direct' ? 'direct' : 'proxy',
+    user: String(cfg.user || ''),
+    pass: String(cfg.pass || ''),
+  };
 }
 
 function resetBehavior() {
@@ -664,14 +760,16 @@ async function handleApplyBehavior() {
       <div class="fss-kv-row">
         <div class="fss-kv-key"><HintLabel text="默认进入标签页" hint-key="addons_default_nodes_tab" /></div>
         <div class="fss-kv-val">
-          <label class="fss-kv-check">
-            <input
-              v-model="uiPrefs.defaultNodesTab"
-              type="checkbox"
-              @change="handleUiPrefChange('defaultNodesTab', uiPrefs.defaultNodesTab)"
-            />
-            <span>默认进入「节点管理」</span>
-          </label>
+          <div class="fss-kv-ctrl">
+            <select
+              v-model="uiPrefs.defaultTab"
+              class="fss-select fss-ctrl-auto"
+              aria-label="默认进入标签页"
+              @change="handleUiPrefChange('defaultTab', uiPrefs.defaultTab)"
+            >
+              <option v-for="t in DEFAULT_TAB_OPTIONS" :key="t.value" :value="t.value">{{ t.label }}</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -733,6 +831,23 @@ async function handleApplyBehavior() {
       </div>
 
       <div class="fss-kv-row">
+        <div class="fss-kv-key"><HintLabel text="本机 SOCKS5" hint-key="addons_local_socks" /></div>
+        <div class="fss-kv-val">
+          <div class="fss-kv-ctrl fss-dl-src-ctrl">
+            <button
+              type="button"
+              class="fss-form-btn"
+              @click="localSocksModalOpen = true"
+            >
+              <FssIcon name="server" size="xs" />
+              <span>{{ localSocks.enabled ? '配置服务' : '配置开启' }}</span>
+            </button>
+            <span class="fss-dl-src-summary">{{ localSocksSummary }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="fss-kv-row">
         <div class="fss-kv-key"><HintLabel text="域名覆写" hint-key="addons_sniff_override" /></div>
         <div class="fss-kv-val">
           <div class="fss-kv-ctrl fss-dl-src-ctrl">
@@ -778,6 +893,22 @@ async function handleApplyBehavior() {
         <span class="fss-kv-band-left">
           <span>插件开启时启动检测</span>
         </span>
+      </div>
+
+      <div class="fss-kv-row">
+        <div class="fss-kv-key"><HintLabel text="启动时代理通道检测" hint-key="addons_proxy_probe_mode" /></div>
+        <div class="fss-kv-val">
+          <div class="fss-kv-ctrl">
+            <select
+              v-model="behavior.proxyProbeMode"
+              class="fss-select fss-ctrl-auto"
+              aria-label="启动时代理通道检测"
+              @change="recomputeDirty"
+            >
+              <option v-for="opt in PROXY_PROBE_MODE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       <div class="fss-kv-row">
@@ -845,6 +976,15 @@ async function handleApplyBehavior() {
       :plugin-enabled="shellState.enabled"
       @close="sniffExcludeModalOpen = false"
       @saved="onSniffExcludeSaved"
+    />
+
+    <LocalSocksModal
+      :open="localSocksModalOpen"
+      :skin="skin"
+      :bridge="bridge"
+      :plugin-enabled="shellState.enabled"
+      @close="localSocksModalOpen = false"
+      @saved="onLocalSocksSaved"
     />
   </div>
 </template>

@@ -28,7 +28,7 @@ fss_admin_fields_commit() {
 	"$jq_bin" -ces --arg op "$op" --arg action "$action" --argjson id "$inner" '
 		def valid_key:
 			if $op == "test-settings" then
-				IN("ss_basic_furl","ss_basic_curl","ss_basic_lt_web_time","ss_basic_lt_cru_opts","ss_basic_lt_cru_time")
+				IN("ss_basic_furl","ss_basic_curl","ss_basic_cn_nodes","ss_basic_lt_web_time","ss_basic_lt_cru_opts","ss_basic_lt_cru_time")
 			elif $op == "status-settings" then
 				IN("ss_basic_status_bg","ss_basic_interval","ss_basic_status_furl","ss_basic_status_curl")
 			elif $op == "update-settings" then
@@ -45,6 +45,8 @@ fss_admin_fields_commit() {
 				IN("ss_basic_router_domains")
 			elif $op == "sniff-exclude-save" then
 				IN("ss_basic_sniff_exclude")
+			elif $op == "local-socks-save" then
+				IN("ss_basic_lsocks_enable","ss_basic_lsocks_port","ss_basic_lsocks_scope","ss_basic_lsocks_mode","ss_basic_lsocks_user","ss_basic_lsocks_pass")
 			elif $op == "conf-action" and $action == "10" then
 				. == "ss_basic_logname"
 			elif $op == "conf-action" then false
@@ -76,6 +78,7 @@ fss_admin_fields_commit() {
 		| select((has("ss_basic_enable")|not) or .ss_basic_enable==(if $op=="stop" then "0" else "1" end))
 		| select($op!="test-settings" or all(to_entries[];
 			if .key=="ss_basic_furl" or .key=="ss_basic_curl" then (.value|test("^https?://[^[:space:]]+\\z") or .=="")
+			elif .key=="ss_basic_cn_nodes" then (.value|type=="string") and ((.value|length)<=4096) and (.value=="" or (.value|test("^[1-9][0-9]*:[0-9a-fA-F]{4,32}_[0-9a-fA-F]{4,32}(,[1-9][0-9]*:[0-9a-fA-F]{4,32}_[0-9a-fA-F]{4,32})*\\z")))
 			else (.value|tostring|test("^[0-9]+\\z")) end))
 		| select($op!="status-settings" or all(to_entries[];
 			if .key=="ss_basic_status_bg" then (.value|tostring|test("^[01]\\z"))
@@ -88,6 +91,21 @@ fss_admin_fields_commit() {
 			else (.value|type=="string") and (.value=="" or ((.value|length)<=256 and (.value|test("^https://[A-Za-z0-9._~:/?#@!%+,=-]+(\\{url\\}[A-Za-z0-9._~:/?#@!%+,=-]*)?\\z")))) end))
 		| select(($op!="smartdns-cache-save" and $op!="chinadns-cache-save" and $op!="router-proxy-save" and $op!="sniff-exclude-save" and $op!="subprof-save") or all(to_entries[];
 			(.value|type=="string") and (.value|test("^[A-Za-z0-9+/=]*\\z"))))
+		| select($op!="local-socks-save" or (
+			all(to_entries[];
+				if .key=="ss_basic_lsocks_enable" then (.value|tostring|IN("0","1"))
+				elif .key=="ss_basic_lsocks_port" then (.value|tostring|test("^[0-9]{4,5}\\z")) and ((.value|tonumber)>=1024 and (.value|tonumber)<=65535)
+				elif .key=="ss_basic_lsocks_scope" then (.value|type=="string") and (.value|IN("lan","wan"))
+				elif .key=="ss_basic_lsocks_mode" then (.value|type=="string") and (.value|IN("proxy","direct"))
+				elif .key=="ss_basic_lsocks_user" then (.value|type=="string") and ((.value|length)<=128) and (.value|test("^[^\\r\\n\\t]*\\z"))
+				elif .key=="ss_basic_lsocks_pass" then (.value|type=="string") and ((.value|length)<=256) and (.value|test("^[A-Za-z0-9+/=]*\\z"))
+				else false end) and
+			(if (.ss_basic_lsocks_enable // "0") == "1" then
+				(((.ss_basic_lsocks_user // "") | length) > 0) == (((.ss_basic_lsocks_pass // "") | length) > 0) and
+				(if (.ss_basic_lsocks_scope // "lan") == "wan" then
+					(((.ss_basic_lsocks_user // "") | length) > 0) and (((.ss_basic_lsocks_pass // "") | length) > 0)
+				else true end)
+			else true end)))
 		| select(($op!="smartdns-custom-save" and $op!="smartdns-dns-apply") or all(to_entries[];
 			(.value|type=="string") and (.value|test("^(j1:[A-Za-z0-9+/=]+)?\\z"))))
 		| select($op!="conf-action" or all(to_entries[];

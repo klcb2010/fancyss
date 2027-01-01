@@ -9,6 +9,8 @@ import {
   createDevice,
   normalizeProfiles,
   queryEntityReferences,
+  sanitizeSingleLineText,
+  truncateSingleLineText,
   uid,
 } from './schema.js';
 import { planContextKey, profileContent, readLoadedProfiles, runningContextReady, snapshot } from './transaction.js';
@@ -523,6 +525,7 @@ export function createMockBridge(options = {}) {
   const mockUiPrefs = {
     row: '16',
     nodeCards: true,
+    defaultTab: '0',
     defaultNodesTab: false,
     hideServer: false,
     heroTheme: 'globe',
@@ -829,11 +832,11 @@ export function createMockBridge(options = {}) {
       }
       const nextNum = nodes.reduce((m, n) => Math.max(m, Number(n.id) || 0), 0) + 1;
       const id = String(nextNum);
-      let finalName = String(form.name || '').trim();
+      let finalName = sanitizeSingleLineText(form.name || '').trim();
       if (!finalName && type === 10) {
         const r = nodes.find((x) => String(x.id) === String(form.chain_relay_id || ''));
         const l = nodes.find((x) => String(x.id) === String(form.chain_landing_id || ''));
-        finalName = r && l ? `${r.name} → ${l.name}`.slice(0, 64) : `链式节点 #${id}`;
+        finalName = r && l ? truncateSingleLineText(`${r.name} → ${l.name}`, 64).trim() : `链式节点 #${id}`;
       }
       nodes.push({
         ...form,
@@ -1038,6 +1041,16 @@ export function createMockBridge(options = {}) {
       if (typeof window !== 'undefined' && typeof window.alert === 'function') {
         window.alert('在路由器端将跳转至「更新管理 → 节点订阅设置」');
       }
+    },
+    switchToTab(idx) {
+      if (typeof window !== 'undefined' && typeof window.fssSwitchTab === 'function') {
+        return window.fssSwitchTab(idx) !== false;
+      }
+      if (typeof window !== 'undefined' && typeof window.__FSS_PREVIEW_SWITCH_TAB__ === 'function') {
+        window.__FSS_PREVIEW_SWITCH_TAB__(Number(idx));
+        return true;
+      }
+      return false;
     },
     switchToNodesTab() {
       if (typeof window !== 'undefined' && typeof window.__FSS_PREVIEW_SWITCH_TAB__ === 'function') {
@@ -1854,9 +1867,19 @@ export function createMockBridge(options = {}) {
           routerDomains: mockAddonsState.routerDomains || '',
           sniffExclude: mockAddonsState.sniffExclude || '',
           savedSniffOverride: mockAddonsState.behavior?.sniffOverride !== false,
+          lanIp: '192.168.50.1',
+          localSocks: mockAddonsState.localSocks || {
+            enabled: false,
+            port: '10808',
+            scope: 'lan',
+            mode: 'proxy',
+            user: '',
+            pass: '',
+            activePort: '',
+          },
           reboot: mockAddonsState.reboot,
           uiPrefs: mockAddonsState.uiPrefs,
-          behavior: { routerProxy: true, sniffOverride: true, ...mockAddonsState.behavior, proxyIpv6 },
+          behavior: { routerProxy: true, sniffOverride: true, proxyProbeMode: '0', ...mockAddonsState.behavior, proxyIpv6 },
         }),
         exportBackup: async (kind) => {
           await delay(140);
@@ -1882,7 +1905,11 @@ export function createMockBridge(options = {}) {
         saveAddonsUiPref: async (dbusKey, val) => {
           if (dbusKey === 'ss_basic_row') mockUiPrefs.row = String(val || '16');
           if (dbusKey === 'ss_basic_node_cards') mockUiPrefs.nodeCards = String(val) === '1';
-          if (dbusKey === 'ss_basic_tablet') mockUiPrefs.defaultNodesTab = String(val) === '1';
+          if (dbusKey === 'ss_basic_tablet') {
+            const norm = ['1', '6'].includes(String(val)) ? String(val) : '0';
+            mockUiPrefs.defaultTab = norm;
+            mockUiPrefs.defaultNodesTab = norm === '1';
+          }
           if (dbusKey === 'ss_basic_noserver') mockUiPrefs.hideServer = String(val) === '1';
           if (dbusKey === 'ss_basic_hero_theme') {
             const nextTheme = val === 'radar' || val === 'none' ? val : 'globe';
@@ -1915,6 +1942,24 @@ export function createMockBridge(options = {}) {
           return {
             ok: true,
             result: mockEnabled && mockAddonsState.behavior?.sniffOverride !== false ? 'ok:applying' : 'ok:saved',
+          };
+        },
+        saveLocalSocks: async (cfg) => {
+          const prev = mockAddonsState.localSocks || { enabled: false };
+          mockAddonsState.localSocks = {
+            enabled: Boolean(cfg?.enabled),
+            port: String(cfg?.port || '10808'),
+            scope: cfg?.scope === 'wan' ? 'wan' : 'lan',
+            mode: cfg?.mode === 'direct' ? 'direct' : 'proxy',
+            user: String(cfg?.user || ''),
+            pass: String(cfg?.pass || ''),
+            activePort: mockEnabled && cfg?.enabled ? String(cfg?.port || '10808') : '',
+          };
+          await delay(140);
+          emit();
+          return {
+            ok: true,
+            result: mockEnabled && (prev.enabled || cfg?.enabled) ? 'ok:applying' : 'ok:saved',
           };
         },
       };

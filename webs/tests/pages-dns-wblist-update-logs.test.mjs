@@ -275,6 +275,8 @@ test('All new Vue 3 components avoid legacy .active class and reference valid hi
     'SubscriptionLogModal.vue',
     'AddonsApp.vue',
     'RouterProxyModal.vue',
+    'SniffExcludeModal.vue',
+    'LocalSocksModal.vue',
     'LogsApp.vue',
   ];
   for (const f of files) {
@@ -353,6 +355,57 @@ test('ss-shunt-page.js buildPagesHost() forwards every pagesHost method used by 
 
   const adminJs = fs.readFileSync(path.join(repoDir, 'fancyss/res/ss-admin.js'), 'utf8');
   assert(adminJs.includes('reason.indexOf("err:") === 0'), 'ss-admin.js fssAdminControl should forward err: messages');
+});
+
+test('Local SOCKS5 feature wires modal, host RPC, WAN auth guard, and firewall guard hooks', () => {
+  const modalSrc = fs.readFileSync(path.join(websDir, 'src/components/LocalSocksModal.vue'), 'utf8');
+  assert(modalSrc.includes('pagesHost.value?.saveLocalSocks'), 'LocalSocksModal must call saveLocalSocks');
+  assert(modalSrc.includes("scope.value === 'wan'"), 'LocalSocksModal must enforce WAN auth validation');
+  assert(modalSrc.includes('socks5://'), 'LocalSocksModal must render socks5:// share link preview');
+
+  const addonsSrc = fs.readFileSync(path.join(websDir, 'src/components/AddonsApp.vue'), 'utf8');
+  assert(addonsSrc.includes('hint-key="addons_local_socks"'), 'AddonsApp must render addons_local_socks hint');
+  assert(addonsSrc.includes('<LocalSocksModal'), 'AddonsApp must mount LocalSocksModal');
+
+  const hostSrc = fs.readFileSync(path.join(websDir, 'src/runtime/host.js'), 'utf8');
+  assert(hostSrc.includes("'ss_basic_lsocks_pass'"), 'host.js must keep ss_basic_lsocks_pass in ALL_SS_B64_KEYS');
+  assert(hostSrc.includes("['local-socks-save']"), 'host.js must support local-socks-save when idle');
+
+  const fieldsSrc = fs.readFileSync(path.join(repoDir, 'fancyss/scripts/ss_admin_fields.sh'), 'utf8');
+  assert(fieldsSrc.includes('$op == "local-socks-save"'), 'ss_admin_fields.sh must validate local-socks-save');
+  const engineSrc = fs.readFileSync(path.join(repoDir, 'fancyss/ss/ss_shunt_engine.sh'), 'utf8');
+  assert(engineSrc.includes('local-socks-in') && engineSrc.includes('_LSOCKS_IN'), 'ss_shunt_engine.sh must track local-socks-in listener and firewall guard');
+});
+
+test('Startup proxy probe layered diagnosis, probe mode selector, and colored RealtimeLogModal', () => {
+  const lines = parseLogLines([
+    '【20270101 09:15:18】: ❌ ======================== 代理通道连通性检测失败 ========================',
+    '【20270101 09:15:18】: 🚨 主探测地址：https://www.google.com/generate_204',
+    '【20270101 09:15:19】: 🔎 [1/4] 国内基础网络：✅ 正常（ICMP 223.5.5.5 可达）',
+    '【20270101 09:15:19】: 🔎 [2/4] 本机 DNS 链路：⚠️ 部分异常',
+    '【20270101 09:15:19】: 💡 诊断结论：问题在当前节点本身',
+    '【20270101 09:15:19】: ======================= 梅林固件 - 【科学上网】 ========================',
+  ].join('\n'));
+  assert.deepEqual(lines.map((l) => l.level), ['error', 'error', 'success', 'warn', 'warn', 'section']);
+
+  const rtLogSrc = fs.readFileSync(path.join(websDir, 'src/components/RealtimeLogModal.vue'), 'utf8');
+  assert(rtLogSrc.includes('parseLogLines') && rtLogSrc.includes('fss-rtlog-line'), 'RealtimeLogModal must render colored log lines');
+
+  const addonsSrc = fs.readFileSync(path.join(websDir, 'src/components/AddonsApp.vue'), 'utf8');
+  assert(addonsSrc.includes('hint-key="addons_proxy_probe_mode"') && addonsSrc.includes('PROXY_PROBE_MODE_OPTIONS'), 'AddonsApp must expose startup proxy probe mode selector');
+
+  const hostSrc = fs.readFileSync(path.join(websDir, 'src/runtime/host.js'), 'utf8');
+  assert(hostSrc.includes('ss_basic_proxy_probe_mode'), 'host.js must persist ss_basic_proxy_probe_mode');
+
+  const engineSrc = fs.readFileSync(path.join(repoDir, 'fancyss/ss/ss_shunt_engine.sh'), 'utf8');
+  assert(
+    engineSrc.includes('ss_basic_proxy_probe_mode') &&
+    engineSrc.includes('probe_diag_domestic') &&
+    engineSrc.includes('probe_diag_local_dns') &&
+    engineSrc.includes('probe_diag_node_dns') &&
+    engineSrc.includes('www.youtube.com/generate_204'),
+    'ss_shunt_engine.sh must implement 4-layer failure diagnosis, secondary overseas fallback, and 3-mode proxy probe policy'
+  );
 });
 
 console.log(`pages-dns-wblist-update-logs.test.mjs: ${passed} passed`);

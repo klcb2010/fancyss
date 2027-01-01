@@ -27,6 +27,35 @@ eng_log() {
 		printf '【%s】: %s\n' "$(TZ=UTC-8 date '+%Y%m%d %H:%M:%S')" "$*"
 	fi
 }
+eng_sanitize_msg() {
+	local s=""
+	s=$(printf '%s' "${1:-}" | tr '\r\n\t' '   ' | sed 's#http://[^[:space:],'\''")][^[:space:],'\''")]*#http://<redacted>#g; s#https://[^[:space:],'\''")][^[:space:],'\''")]*#https://<redacted>#g; s/  */ /g; s/^ //; s/ $//')
+	if type jq >/dev/null 2>&1; then
+		printf '%s' "$s" | jq -Rr '.[0:160]' 2>/dev/null || printf '%s' "$s"
+	else
+		printf '%s' "$s" | cut -c1-160
+	fi
+}
+eng_record_fail() {
+	local stage="$1" reason="$2" detail="${3:-}" quiet="${4:-}" full="" wrote=0
+	[ "${FSS_HOST_VERBOSE_LOG:-0}" = 1 ] || [ "${FSS_CAPTURE_FAIL_REASON:-0}" = 1 ] || return 0
+	reason=$(eng_sanitize_msg "$reason")
+	detail=$(eng_sanitize_msg "$detail")
+	full="${stage:+[${stage}] }${reason}${detail:+（${detail}）}"
+	if type jq >/dev/null 2>&1; then
+		full=$(printf '%s' "$full" | jq -Rr '.[0:200]' 2>/dev/null || printf '%s' "$full")
+	else
+		full=$(printf '%s' "$full" | cut -c1-200)
+	fi
+	if [ -d "$root" ] && [ ! -s "$root/last_fail_reason" ]; then
+		if (umask 077; printf '%s\n' "$full" >"$root/last_fail_reason.tmp.$$" && mv -f "$root/last_fail_reason.tmp.$$" "$root/last_fail_reason") 2>/dev/null; then
+			wrote=1
+		fi
+	fi
+	if [ "$quiet" != "quiet" ] && { [ "$wrote" = 1 ] || [ ! -d "$root" ]; }; then
+		eng_log "❌ 启动失败：${full}"
+	fi
+}
 eng_mode_label() {
 	case "$1" in
 	1) echo "GFW列表模式" ;;
@@ -231,28 +260,51 @@ select_family() {
 	case "$family" in 4) xt=iptables;addrtype=inet;all=0.0.0.0/0;prefix=SHADOWSOCKS ;; 6) xt=ip6tables;addrtype=inet6;all=::/0;prefix=SHADOWSOCKS6 ;; *) return 1 ;; esac
 }
 host_routes() {
-	local marker="v$family" prior
+	local marker="v$family" prior _rerr=""
 	if [ "$1" = del ]; then
 		if [ -f "$marker.rule" ]; then
 			if ip "-$family" rule show 2>/dev/null | grep -Eq '^10146:'; then
-				ip "-$family" rule del fwmark 0x07 pref 10146 table 346 || return 1
+				if ! _rerr=$(ip "-$family" rule del fwmark 0x07 pref 10146 table 346 2>&1); then
+					eng_record_fail "清理策略路由" "删除 IPv${family} 策略规则 pref 10146 失败" "$(printf '%s\n' "$_rerr" | head -n 1)"
+					return 1
+				fi
 			fi
 			rm "$marker.rule"
 		fi
 		if [ -f "$marker.route" ]; then
 			if [ -n "$(ip "-$family" route show table 346 2>/dev/null)" ]; then
-				ip "-$family" route del local "$all" dev lo table 346 || return 1
+				if ! _rerr=$(ip "-$family" route del local "$all" dev lo table 346 2>&1); then
+					eng_record_fail "清理策略路由" "删除 IPv${family} 路由表 346 失败" "$(printf '%s\n' "$_rerr" | head -n 1)"
+					return 1
+				fi
 			fi
 			rm "$marker.route"
 		fi
 		return 0
 	fi
 	jq -e ".v$family.udpRoute" "${2:-dual/dual.json}" >/dev/null || return 0
-	prior=$(ip "-$family" rule show) || return 1
-	printf '%s\n' "$prior" | grep -Eq '^10146:|(lookup|table) 346( |$)' && return 1
-	[ -z "$(ip "-$family" route show table 346 2>/dev/null)" ] || return 1
-	ip "-$family" route add local "$all" dev lo table 346 && : >"$marker.route" &&
-		ip "-$family" rule add fwmark 0x07 pref 10146 table 346 && : >"$marker.rule"
+	if ! prior=$(ip "-$family" rule show 2>&1); then
+		eng_record_fail "策略路由" "当前内核不支持 IPv${family} 策略路由（ip -${family} rule）" "$(printf '%s\n' "$prior" | head -n 1)"
+		return 1
+	fi
+	if printf '%s\n' "$prior" | grep -Eq '^10146:|(lookup|table) 346( |$)'; then
+		eng_record_fail "策略路由" "IPv${family} 策略规则 pref 10146 或路由表 346 已被占用（请检查残留规则或第三方插件冲突）"
+		return 1
+	fi
+	if [ -n "$(ip "-$family" route show table 346 2>/dev/null)" ]; then
+		eng_record_fail "策略路由" "IPv${family} 路由表 346 非空（存在残留路由）"
+		return 1
+	fi
+	if ! _rerr=$(ip "-$family" route add local "$all" dev lo table 346 2>&1); then
+		eng_record_fail "策略路由" "写入 IPv${family} TPROXY 本地路由（table 346）失败" "$(printf '%s\n' "$_rerr" | head -n 1)"
+		return 1
+	fi
+	: >"$marker.route" || return 1
+	if ! _rerr=$(ip "-$family" rule add fwmark 0x07 pref 10146 table 346 2>&1); then
+		eng_record_fail "策略路由" "写入 IPv${family} TPROXY 策略规则（pref 10146）失败" "$(printf '%s\n' "$_rerr" | head -n 1)"
+		return 1
+	fi
+	: >"$marker.rule"
 }
 
 # Built-in static CIDRs for gfwlist ipset (Mode 1 proxy / Mode 6 overseas direct):
@@ -281,24 +333,30 @@ host_write_gfwlist_static_ips() {
 # All names come from the verified dual projection. Never populate the
 # legacy ipsets or flush a set for which this generation has no marker.
 make_sets() {
-	local logical name type f v="$1" names="" verb="创建" slot_tag="${key#"${key%?}"}"
+	local logical name type f v="$1" names="" verb="创建" slot_tag="${key#"${key%?}"}" _serr=""
 	select_family "$v" || return 1
-	jq -r ".v$v.sets | to_entries[] | [.key,.value]|@tsv" dual/dual.json >"v$v.sets" || return 1
+	jq -r ".v$v.sets | to_entries[] | [.key,.value]|@tsv" dual/dual.json >"v$v.sets" || {
+		eng_record_fail "创建 ipset 名单" "解析 IPv${v} 集合清单（dual.json）失败"
+		return 1
+	}
 	names=$(awk '{printf "%s%s", (NR>1?"|":""), $1}' "v$v.sets")
 	[ -z "$active" ] || verb="预创建"
 	eng_log "${verb}ipset名单：IPv${v}（${names}）"
 	while read -r logical name; do
 		if [ "$v" = 4 ]; then
-			case "$name" in fss_[a-z_]*_"$slot_tag") ;; *) return 1 ;; esac
+			case "$name" in fss_[a-z_]*_"$slot_tag") ;; *) eng_record_fail "创建 ipset 名单" "集合命名校验失败：${name}"; return 1 ;; esac
 		else
-			case "$name" in fss_[a-z_]*6_"$slot_tag") ;; *) return 1 ;; esac
+			case "$name" in fss_[a-z_]*6_"$slot_tag") ;; *) eng_record_fail "创建 ipset 名单" "IPv6 集合命名校验失败：${name}"; return 1 ;; esac
 		fi
 		type=hash:net expiry=""
 		case "$logical" in
 		shunt_od_dyn*) type=hash:ip; expiry="timeout 600" ;;
 		esac
-		ipset create "$name" "$type" family "$addrtype" hashsize 128 maxelem 131072 $expiry || return 1
-		: >"$name.owned" || { ipset destroy "$name"; return 1; }
+		if ! _serr=$(ipset create "$name" "$type" family "$addrtype" hashsize 128 maxelem 131072 $expiry 2>&1); then
+			eng_record_fail "创建 ipset 名单" "创建 IPv${v} 集合 ${name}（${type}）失败，请检查内核 ipset 模块或残留集合" "$(printf '%s\n' "$_serr" | head -n 1)"
+			return 1
+		fi
+		: >"$name.owned" || { ipset destroy "$name"; eng_record_fail "创建 ipset 名单" "写入集合所有权标记失败（请检查 /tmp 剩余空间）"; return 1; }
 		case "$logical" in
 		ignlist*)
 			ip "-$v" addr show | awk '$1=="inet"||$1=="inet6"{split($2,b,"/");print b[1]}' >bypass
@@ -310,19 +368,33 @@ make_sets() {
 			host_append_active_node_ips "$v" bypass
 			f=bypass ;;
 		chnroute)
-			"$bins/geotool" geoip-export -i "$dat/geoip.dat" -c cn --ipv"$v" -o "cn$v" >/dev/null || return 1
+			if ! _serr=$("$bins/geotool" geoip-export -i "$dat/geoip.dat" -c cn --ipv"$v" -o "cn$v" 2>&1); then
+				eng_record_fail "导出地理规则" "geotool 导出 IPv${v} 大陆网段失败（请检查 geoip.dat 是否完整）" "$(printf '%s\n' "$_serr" | head -n 1)"
+				return 1
+			fi
 			f="cn$v" ;;
 		gfwlist)
-			host_write_gfwlist_static_ips "$v" "gfw_static$v" || return 1
+			host_write_gfwlist_static_ips "$v" "gfw_static$v" || { eng_record_fail "加载 ipset 名单" "生成 IPv${v} gfwlist 预置网段失败"; return 1; }
 			f="gfw_static$v" ;;
 		shunt_od_static*) f="ondemand/$logical.txt" ;;
 		white_list|black_list)
-			jq -r --arg k "${logical%_list}Cidrs" --arg v "$v" '.xrayLists[$k][]|select(contains(":")==($v=="6"))' snapshot >cidrs || return 1
+			jq -r --arg k "${logical%_list}Cidrs" --arg v "$v" '.xrayLists[$k][]|select(contains(":")==($v=="6"))' snapshot >cidrs || {
+				eng_record_fail "加载 ipset 名单" "提取黑白名单 IP/CIDR（${logical}）失败"
+				return 1
+			}
 			f=cidrs ;;
 		*) continue ;;
 		esac
-		awk -v s="$name" 'NF && $1 !~ /^#/ {if(NF!=1||$1!~/^[0-9a-fA-F:.\/]+$/)exit 1;print "add",s,$1}' "$f" >entries || return 1
-		if [ -s entries ];then ipset -! restore <entries || return 1; fi
+		if ! awk -v s="$name" 'NF && $1 !~ /^#/ {if(NF!=1||$1!~/^[0-9a-fA-F:.\/]+$/)exit 1;print "add",s,$1}' "$f" >entries; then
+			eng_record_fail "加载 ipset 名单" "集合 ${name} 包含非法 IP/CIDR 条目"
+			return 1
+		fi
+		if [ -s entries ]; then
+			if ! _serr=$(ipset -! restore <entries 2>&1); then
+				eng_record_fail "加载 ipset 名单" "导入 IPv${v} 集合 ${name} 条目失败" "$(printf '%s\n' "$_serr" | head -n 1)"
+				return 1
+			fi
+		fi
 	done <"v$v.sets"
 }
 
@@ -337,8 +409,11 @@ cleanup_slot() (
 	done
 	eng_log "清除${tag}iptables规则（${fam_list:-IPv4} nat/mangle/filter 及策略路由，网桥 ${iface}）..."
 	for family in 6 4;do
-		select_family "$family" &&
-		dual_table nat del && dual_table mangle del && dual_table filter del && host_routes del || exit 1
+		select_family "$family" || exit 1
+		dual_table nat del || { eng_record_fail "清理旧防火墙" "清理 IPv${family} nat 表旧规则失败" "${DUAL_LAST_ERR:-}"; exit 1; }
+		dual_table mangle del || { eng_record_fail "清理旧防火墙" "清理 IPv${family} mangle 表旧规则失败" "${DUAL_LAST_ERR:-}"; exit 1; }
+		dual_table filter del || { eng_record_fail "清理旧防火墙" "清理 IPv${family} filter 表旧规则失败" "${DUAL_LAST_ERR:-}"; exit 1; }
+		host_routes del || exit 1
 	done
 	dns_bin=chinadns-ng
 	[ ! -f smart ] || dns_bin=smartdns
@@ -1322,10 +1397,14 @@ render_dns() {
 	[ ! -e v6.sets ] || v6=1
 	block_resov=$(dbus get ss_basic_block_resov 2>/dev/null)
 	jq -e '.v4.sets.router != null' dual/dual.json >/dev/null 2>&1 && router_has=1
+	local _gerr=""
 	if [ -n "$fss_joint_previous" ] && [ -s "$fss_joint_previous/chn" ] && [ -s "$fss_joint_previous/gfw" ] &&
 		[ -s "$fss_joint_previous/snapshot" ] &&
 		jq -e --slurpfile prev "$fss_joint_previous/snapshot" '.rulesetRev!=null and .rulesetRev==$prev[0].rulesetRev' snapshot >/dev/null 2>&1; then
-		cp "$fss_joint_previous/chn" "$PWD/chn" && cp "$fss_joint_previous/gfw" "$PWD/gfw" || return 1
+		cp "$fss_joint_previous/chn" "$PWD/chn" && cp "$fss_joint_previous/gfw" "$PWD/gfw" || {
+			eng_record_fail "复用域名规则" "复制基础域名缓存（chn/gfw）失败，请检查 /tmp 空间"
+			return 1
+		}
 		: >geo.plan
 		local reused_lbl="chnlist|gfwlist" extra_lbl=""
 		if [ "$block_resov" = 1 ]; then
@@ -1347,7 +1426,10 @@ render_dns() {
 			fi
 		fi
 		if [ -s geo.plan ]; then
-			"$bins/geotool" batch-export --geosite "$dat/geosite.dat" --geoip "$dat/geoip.dat" --plan geo.plan >/dev/null || return 1
+			if ! _gerr=$("$bins/geotool" batch-export --geosite "$dat/geosite.dat" --geoip "$dat/geoip.dat" --plan geo.plan 2>&1); then
+				eng_record_fail "导出域名规则" "geotool 导出 ${extra_lbl} 失败（请检查 geosite.dat 是否完整）" "$(printf '%s\n' "$_gerr" | head -n 1)"
+				return 1
+			fi
 			eng_log "复用基础域名规则缓存：${reused_lbl}（已导出 ${extra_lbl}）"
 		else
 			eng_log "复用基础域名规则缓存：${reused_lbl}"
@@ -1364,7 +1446,10 @@ render_dns() {
 			exp_lbl="${exp_lbl}|rotlist"
 		fi
 		eng_log "通过geotool批量导出基础规则：${exp_lbl}"
-		"$bins/geotool" batch-export --geosite "$dat/geosite.dat" --geoip "$dat/geoip.dat" --plan geo.plan >/dev/null || return 1
+		if ! _gerr=$("$bins/geotool" batch-export --geosite "$dat/geosite.dat" --geoip "$dat/geoip.dat" --plan geo.plan 2>&1); then
+			eng_record_fail "导出域名规则" "geotool 批量导出基础规则（${exp_lbl}）失败，请检查 geosite.dat 或 /tmp 剩余空间" "$(printf '%s\n' "$_gerr" | head -n 1)"
+			return 1
+		fi
 	fi
 	if [ "$router_has" = 1 ]; then
 		host_build_router_list
@@ -1372,16 +1457,25 @@ render_dns() {
 		rm -f "$PWD/rotlist" "$PWD/router.list"
 	fi
 	host_generate_hosts
-	host_prepare_airport_dns || return 1
+	host_prepare_airport_dns || {
+		eng_record_fail "机场专属 DNS" "准备机场专属 DNS 配置失败"
+		return 1
+	}
 	local dns_listen="0.0.0.0:1053"
 	[ "$v6" != 1 ] || dns_listen="[::]:1053"
 	if [ "$(jq -r .capabilities.dnsPlan snapshot)" = smartdns ];then
 		eng_log "生成smartdns运行时配置（监听 ${dns_listen}）..."
-		host_smartdns "$v6"
-		return $?
+		host_smartdns "$v6" || {
+			eng_record_fail "生成 DNS 配置" "生成 SmartDNS 运行时配置失败，请检查「DNS 设定」上游参数"
+			return 1
+		}
+		return 0
 	fi
 	eng_log "生成chinadns-ng运行时配置（监听 ${dns_listen}）..."
-	host_chinadns "$v6"
+	host_chinadns "$v6" || {
+		eng_record_fail "生成 DNS 配置" "生成 ChinaDNS-NG 运行时配置失败，请检查「DNS 设定」上游参数或分流集合"
+		return 1
+	}
 }
 
 # Cold and hot candidates use the same projection and receipt checks.
@@ -1424,7 +1518,7 @@ project_material() (
 		' core.json >ports || exit 1
 	else
 		jq -er '.inbounds[]|. as $i|
-			(if .tag=="socks-in" or .tag=="api-in" then ["tcp"]
+			(if .tag=="socks-in" or .tag=="api-in" or .tag=="local-socks-in" then ["tcp"]
 			else (.settings.network|split(",")) end)[] as $proto |
 			[$i.port,$proto,(if $i.listen=="::" then "6" elif $i.listen=="0.0.0.0" then "" else "4" end)]|@tsv' xray.json >ports || exit 1
 	fi
@@ -1433,7 +1527,10 @@ project_material() (
 prepare_slot() (
 	local key="${id%?}$slot" material="$root/$gen/material" family xt prefix addrtype all t v4_ok v6_ok v6_req v6_reason v6_udp v6_reason_msg f_ok
 	mkdir "$slot" && cd "$slot" && echo "$key" >owner && echo "$iface $addr" >ingress || exit 1
-	project_material "$material" "$key" "$root/request.json" || exit 1
+	project_material "$material" "$key" "$root/request.json" || {
+		eng_record_fail "配置装配" "运行配置材料投影或回执核对失败（请检查 /tmp 剩余空间或节点配置）"
+		exit 1
+	}
 	read -r v4_ok v6_ok v6_req v6_reason v6_udp <<-EOF
 	$(jq -r '[(.v4!=null),(.v6!=null),(.requested==true),(.reason // "-"),(.v6.udpRoute==true)]|@tsv' dual/dual.json)
 	EOF
@@ -1453,15 +1550,35 @@ prepare_slot() (
 	fi
 	for family in 4 6;do
 		if [ "$family" = 4 ]; then f_ok=$v4_ok; else f_ok=$v6_ok; fi
-		[ "$f_ok" = true ] || continue
-		make_sets "$family" || exit 1
-		for t in guard filter mangle nat;do
-			if [ -n "$active" ] && [ -f "../$active/v$family.$t.intent" ] && [ -f "../$active/dual/v$family.$t.del" ]; then
-				dual_table "$t" check "../$active/dual/v$family.$t.del" || exit 1
+		if [ "$f_ok" = true ]; then
+			make_sets "$family" || exit 1
+			for t in guard filter mangle nat;do
+				if [ -n "$active" ] && [ -f "../$active/v$family.$t.intent" ] && [ -f "../$active/dual/v$family.$t.del" ]; then
+					dual_table "$t" check "../$active/dual/v$family.$t.del" || {
+						eng_record_fail "防火墙预检" "IPv${family} ${t} 表规则预检（${xt}-restore -t）未通过" "${DUAL_LAST_ERR:-}"
+						exit 1
+					}
+				else
+					dual_table "$t" check || {
+						eng_record_fail "防火墙预检" "IPv${family} ${t} 表规则预检（${xt}-restore -t）未通过" "${DUAL_LAST_ERR:-}"
+						exit 1
+					}
+				fi
+			done
+		elif [ -f "dual/v$family.guard.add" ]; then
+			select_family "$family" || exit 1
+			if [ -n "$active" ] && [ -f "../$active/v$family.guard.intent" ] && [ -f "../$active/dual/v$family.guard.del" ]; then
+				dual_table guard check "../$active/dual/v$family.guard.del" || {
+					eng_record_fail "防火墙预检" "IPv${family} guard 保护链预检未通过" "${DUAL_LAST_ERR:-}"
+					exit 1
+				}
 			else
-				dual_table "$t" check || exit 1
+				dual_table guard check || {
+					eng_record_fail "防火墙预检" "IPv${family} guard 保护链预检未通过" "${DUAL_LAST_ERR:-}"
+					exit 1
+				}
 			fi
-		done
+		fi
 	done
 	render_dns || exit 1
 	if [ -n "${FSS_CANDIDATE_KEY:-}" ]; then
@@ -1489,28 +1606,54 @@ worker_log() {
 	[ -n "$ticks" ] && echo "$pid $ticks" >"$out"
 }
 listeners() {
-	local pid ticks dns_wait=5000 core_bin="" core_proto="" socks_port=23456 redir_port=0 core_wait=6000 dns_specs="--spec tcp4:1053 --spec udp4:1053"
+	local pid ticks dns_wait=5000 core_bin="" core_proto="" socks_port=23456 redir_port=0 core_wait=6000 dns_specs="--spec tcp4:1053 --spec udp4:1053" dns_lbl="chinadns-ng"
+	LISTENER_FAIL_DETAIL=""
 	if slot_is_standalone .; then
-		core_bin=$(slot_core_bin .) || return 1
+		core_bin=$(slot_core_bin .) || { LISTENER_FAIL_DETAIL="无法识别独立代理核心二进制"; return 1; }
 		read -r core_proto socks_port redir_port <<-EOF
 		$(jq -r '[(.protocol // "-"), (.socksPort // 23456), (.redirPort // 0)] | @tsv' core.json 2>/dev/null)
 		EOF
 		[ "$core_proto" != "-" ] || core_proto=""
 		[ "$core_proto" != tuic ] || core_wait=10000
-		owned core.worker "$core_bin" "$PWD/standalone.json" && read -r pid ticks <core.worker || return 1
-		"$proc" wait-all --pid "$pid" --start-time "$ticks" --spec "tcp4:$socks_port" --timeout-ms "$core_wait" >/dev/null || return 1
+		owned core.worker "$core_bin" "$PWD/standalone.json" && read -r pid ticks <core.worker || {
+			LISTENER_FAIL_DETAIL="独立核心进程（${core_bin##*/}）未存活或已异常退出"
+			return 1
+		}
+		"$proc" wait-all --pid "$pid" --start-time "$ticks" --spec "tcp4:$socks_port" --timeout-ms "$core_wait" >/dev/null || {
+			LISTENER_FAIL_DETAIL="独立核心（${core_bin##*/}，PID ${pid}）未监听 SOCKS5 端口 tcp/${socks_port}"
+			return 1
+		}
 		if [ "${redir_port:-0}" -gt 0 ]; then
-			owned ipt2socks.worker "$bins/ipt2socks" "$redir_port" && read -r pid ticks <ipt2socks.worker || return 1
-			"$proc" wait-all --pid "$pid" --start-time "$ticks" --ports-file ports --exclude-port "$socks_port" --timeout-ms 6000 >/dev/null || return 1
+			owned ipt2socks.worker "$bins/ipt2socks" "$redir_port" && read -r pid ticks <ipt2socks.worker || {
+				LISTENER_FAIL_DETAIL="ipt2socks 转发进程未存活或已异常退出"
+				return 1
+			}
+			"$proc" wait-all --pid "$pid" --start-time "$ticks" --ports-file ports --exclude-port "$socks_port" --timeout-ms 6000 >/dev/null || {
+				LISTENER_FAIL_DETAIL="ipt2socks（PID ${pid}）未在预期透明代理端口（${redir_port}）建立监听"
+				return 1
+			}
 		fi
 	else
-		owned core.worker "$bins/xray" "$PWD/xray.json" && read -r pid ticks <core.worker || return 1
-		"$proc" wait-all --pid "$pid" --start-time "$ticks" --ports-file ports --timeout-ms 10000 >/dev/null || return 1
+		owned core.worker "$bins/xray" "$PWD/xray.json" && read -r pid ticks <core.worker || {
+			LISTENER_FAIL_DETAIL="Xray 核心进程未存活或已异常退出"
+			return 1
+		}
+		"$proc" wait-all --pid "$pid" --start-time "$ticks" --ports-file ports --timeout-ms 10000 >/dev/null || {
+			LISTENER_FAIL_DETAIL="Xray 核心（PID ${pid}）未完成全部预期入站端口监听（请检查端口占用或配置）"
+			return 1
+		}
 	fi
-	owned dns.worker "$(host_dns_bin "$PWD")" "$PWD/dns.conf" && read -r pid ticks <dns.worker || return 1
+	[ ! -f smart ] || dns_lbl="smartdns"
+	owned dns.worker "$(host_dns_bin "$PWD")" "$PWD/dns.conf" && read -r pid ticks <dns.worker || {
+		LISTENER_FAIL_DETAIL="分流 DNS 进程（${dns_lbl}）未存活或已异常退出"
+		return 1
+	}
 	[ ! -f smart ] || dns_wait=8000
 	[ ! -f v6.sets ] || dns_specs="--spec tcp6:1053 --spec udp6:1053"
-	"$proc" wait-all --pid "$pid" --start-time "$ticks" $dns_specs --timeout-ms "$dns_wait" >/dev/null || return 1
+	"$proc" wait-all --pid "$pid" --start-time "$ticks" $dns_specs --timeout-ms "$dns_wait" >/dev/null || {
+		LISTENER_FAIL_DETAIL="分流 DNS（${dns_lbl}，PID ${pid}）未监听 1053 端口"
+		return 1
+	}
 }
 
 host_xray_gomemlimit() {
@@ -1607,14 +1750,14 @@ launch() (
 			occ_pid=$("$proc" owners --proto "$proto" --ports "$port" --pids all 2>/dev/null | awk 'NR==1{print $2}')
 			occ_comm=""
 			[ -n "$occ_pid" ] && [ -r "/proc/$occ_pid/comm" ] && read -r occ_comm <"/proc/$occ_pid/comm" 2>/dev/null || occ_comm=""
-			eng_log "⚠️ 本地端口 ${proto}/${port} 已被占用${occ_pid:+（PID ${occ_pid}${occ_comm:+ / ${occ_comm}}）}，无法启动代理核心！"
+			eng_record_fail "端口冲突" "本地端口 ${proto}/${port} 已被占用${occ_pid:+（PID ${occ_pid}${occ_comm:+ / ${occ_comm}}）}，无法启动代理核心"
 			exit 1
 		fi
 	done <ports
 	for family in 4 6;do
-		if [ -f "v$family.sets" ]; then
+		if [ -f "v$family.sets" ] || [ -f "dual/v$family.guard.add" ]; then
 			if ! { select_family "$family" && dual_table guard add; }; then
-				eng_log "⚠️ 写入 IPv${family} 防火墙保护链（guard）失败！"
+				eng_record_fail "防火墙保护链" "写入 IPv${family} 防火墙保护链（guard）失败" "${DUAL_LAST_ERR:-}"
 				exit 1
 			fi
 		fi
@@ -1644,6 +1787,11 @@ launch() (
 				derr=$(printf '%s\n' "$derr" | sed -E 's#https?://[^[:space:],'\''"]+#https://<redacted>#g')
 				eng_log "⚠️ ${dns_name}启动诊断：${derr}"
 			fi
+		fi
+		if [ -n "$occ_pid" ] && [ "$occ_pid" != "${dns_pid:-}" ]; then
+			eng_record_fail "分流 DNS 启动" "端口 1053 已被其他进程占用（PID ${occ_pid}${occ_comm:+ / ${occ_comm}}），导致 ${dns_name} 无法启动" "" quiet
+		else
+			eng_record_fail "分流 DNS 启动" "${dns_name} 启动或 :1053 端口就绪检测失败" "${derr:-}" quiet
 		fi
 		exit 1
 	fi
@@ -1690,36 +1838,56 @@ launch() (
 			{ [ -z "$ipt_pid" ] || "$proc" wait --pid "$ipt_pid" --proto tcp4 --port "$redir_port" --timeout-ms 6000 >/dev/null; } &&
 			listeners
 		}; then
-			eng_log "⚠️ ${core_lbl}独立核心启动或端口就绪检测失败！"
+			local _serr=""
+			if [ "${FSS_HOST_VERBOSE_LOG:-0}" = 1 ] && [ -x "$bins/timeout-zig" ] && ! kill -0 "$pid" 2>/dev/null; then
+				case "$core_proto" in
+				anytls) _serr=$("$bins/timeout-zig" 2 "$bins/anytls-zig" -c "$PWD/standalone.json" </dev/null 2>&1 | grep -m1 -E 'error|Error|fail|Fail|invalid|bind' || true) ;;
+				tuic) _serr=$("$bins/timeout-zig" 2 "$bins/tuic-client" -c "$PWD/standalone.json" </dev/null 2>&1 | grep -m1 -E 'ERROR|error|Error|fail|Fail|invalid|bind' || true) ;;
+				ssr) _serr=$("$bins/timeout-zig" 2 "$bins/rss-local" -b 127.0.0.1 -l "$socks_port" -c "$PWD/standalone.json" -u </dev/null 2>&1 | grep -m1 -E 'ERROR|error|Error|fail|Fail|invalid|bind' || true) ;;
+				naive) _serr=$("$bins/timeout-zig" 2 "$bins/naive" "$PWD/standalone.json" </dev/null 2>&1 | grep -m1 -E 'ERROR|error|Error|fail|Fail|invalid|bind' || true) ;;
+				esac
+			fi
+			eng_record_fail "代理核心启动" "${core_lbl} 独立核心启动或端口就绪检测失败" "${_serr:-${LISTENER_FAIL_DETAIL:-}}"
 			exit 1
 		fi
 	else
 		[ -x /koolshare/scripts/ss_runtime_log.sh ] && /bin/sh /koolshare/scripts/ss_runtime_log.sh vnode-sync-mode >/dev/null 2>&1 || :
 		xmem=$(host_xray_gomemlimit)
 		if [ -n "$xmem" ]; then
-			worker core.worker env -i "PATH=$PATH" "xray.location.asset=$dat" "GOMEMLIMIT=$xmem" "$bins/xray" run -c "$PWD/xray.json" || exit 1
+			worker core.worker env -i "PATH=$PATH" "xray.location.asset=$dat" "GOMEMLIMIT=$xmem" "$bins/xray" run -c "$PWD/xray.json" || {
+				eng_record_fail "代理核心启动" "拉起 Xray 主进程失败（请检查 /koolshare/bin/xray 权限与可执行性）"
+				exit 1
+			}
 		else
-			worker core.worker env -i "PATH=$PATH" "xray.location.asset=$dat" "$bins/xray" run -c "$PWD/xray.json" || exit 1
+			worker core.worker env -i "PATH=$PATH" "xray.location.asset=$dat" "$bins/xray" run -c "$PWD/xray.json" || {
+				eng_record_fail "代理核心启动" "拉起 Xray 主进程失败（请检查 /koolshare/bin/xray 权限与可执行性）"
+				exit 1
+			}
 		fi
 		read -r pid ticks <core.worker
 		eng_log "开启Xray主进程（PID ${pid}${xmem:+，GOMEMLIMIT ${xmem}}）与${dns_name}进程（PID ${dns_pid}）..."
 		# Give exec a chance to replace the spawning shell before checking inode.
 		if ! { "$proc" wait --pid "$pid" --proto tcp4 --port 10085 --timeout-ms 10000 >/dev/null && listeners; }; then
-			eng_log "⚠️ Xray主进程启动或端口就绪检测失败！"
+			local _xerr=""
 			if [ "${FSS_HOST_VERBOSE_LOG:-0}" = 1 ]; then
-				local _xerr=""
 				_xerr=$(env -i "PATH=$PATH" "xray.location.asset=$dat" "$bins/xray" run -test -c "$PWD/xray.json" </dev/null 2>&1 | grep -m1 -E 'Failed to|Error|error|invalid|unknown' || true)
-				[ -z "$_xerr" ] || eng_log "⚠️ Xray启动失败诊断：${_xerr}"
 			fi
+			eng_record_fail "代理核心启动" "Xray 主进程启动或端口就绪检测失败" "${_xerr:-${LISTENER_FAIL_DETAIL:-}}"
 			exit 1
 		fi
-		apply_manual_overrides "$PWD/core.json" || exit 1
+		apply_manual_overrides "$PWD/core.json" || {
+			eng_record_fail "虚拟节点调度" "向 Xray 控制端口(:10085) 下发虚拟节点手动出站失败"
+			exit 1
+		}
 	fi
 	for family in 4 6;do
 		[ -f "v$family.sets" ] || continue
 		fam_list="${fam_list:+${fam_list}/}IPv${family}"
-		select_family "$family" && host_routes add &&
-			dual_table filter add && dual_table mangle add && dual_table nat add || exit 1
+		select_family "$family" || exit 1
+		host_routes add || exit 1
+		dual_table filter add || { eng_record_fail "防火墙规则写入" "写入 IPv${family} filter 表规则失败" "${DUAL_LAST_ERR:-}"; exit 1; }
+		dual_table mangle add || { eng_record_fail "防火墙规则写入" "写入 IPv${family} mangle 表规则失败" "${DUAL_LAST_ERR:-}"; exit 1; }
+		dual_table nat add || { eng_record_fail "防火墙规则写入" "写入 IPv${family} nat 表规则失败" "${DUAL_LAST_ERR:-}"; exit 1; }
 	done
 	eng_log "写入iptables规则到nat/mangle/filter表中（${fam_list:-IPv4}，网桥 ${iface}）..."
 	local _dh_port=""
@@ -1732,22 +1900,233 @@ launch() (
 	*)
 		eng_log "开启DNS劫持功能，防止DNS污染（LAN/VPN :53 -> ${dns_bind}）..." ;;
 	esac
+	local _ls_active="" _ls_skipped="" _ls_req="" _ls_port="" _ls_scope="" _ls_mode="" _ls_v6="" _ls_auth=""
+	read -r _ls_active _ls_skipped _ls_req _ls_port _ls_scope _ls_mode _ls_v6 _ls_auth <<-EOF
+	$(jq -r '[(.localSocks.active==true), (.localSocks.skippedStandalone==true), (.localSocks.requestedPort // 0), (.localSocks.port // 0), (.localSocks.scope // "lan"), (.localSocks.mode // "proxy"), (.localSocks.ipv6==true), (.localSocks.auth==true)] | @tsv' dual/dual.json 2>/dev/null)
+	EOF
+	if [ "$_ls_active" = true ] && [ "${_ls_port:-0}" -ge 1024 ] 2>/dev/null; then
+		dbus set ss_basic_lsocks_active_port="$_ls_port" >/dev/null 2>&1 || :
+		if [ "${_ls_req:-0}" -ge 1024 ] 2>/dev/null && [ "$_ls_port" != "$_ls_req" ]; then
+			eng_log "⚠️ 本机 SOCKS5 设定端口 ${_ls_req} 已被占用或为保留端口，已自动顺延至 ${_ls_port}！"
+		fi
+		local _ls_s_lbl="仅 LAN" _ls_m_lbl="转发主节点流量" _ls_a_lbl="无认证" _ls_v6_lbl=""
+		[ "$_ls_scope" != "wan" ] || _ls_s_lbl="LAN & WAN（已放行防火墙）"
+		[ "$_ls_mode" != "direct" ] || _ls_m_lbl="转发本地 WAN 流量"
+		[ "$_ls_auth" != true ] || _ls_a_lbl="账号密码认证"
+		[ "$_ls_v6" != true ] || _ls_v6_lbl="，IPv4+IPv6"
+		eng_log "开启本机 SOCKS5 服务：端口 ${_ls_port}（${_ls_s_lbl}，${_ls_m_lbl}，${_ls_a_lbl}${_ls_v6_lbl}）..."
+	elif [ "$_ls_skipped" = true ]; then
+		dbus set ss_basic_lsocks_active_port="standalone" >/dev/null 2>&1 || :
+		eng_log "ℹ️ 当前使用独立非 Xray 核心，已自动跳过本机 SOCKS5 服务（未开放端口与防火墙）。"
+	else
+		dbus set ss_basic_lsocks_active_port="" >/dev/null 2>&1 || :
+	fi
 )
+
+probe_dns_domain() {
+	local domain
+	domain=$(dbus get ss_basic_curl 2>/dev/null)
+	domain=${domain#*://}; domain=${domain%%/*}; domain=${domain%%:*}
+	printf '%s\n' "$domain" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9.-]*$' || domain=www.baidu.com
+	printf '%s\n' "$domain"
+}
 
 probe_dns() {
 	local domain
-	domain=$(dbus get ss_basic_curl)
-	domain=${domain#*://}; domain=${domain%%/*}; domain=${domain%%:*}
-	printf '%s\n' "$domain" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9.-]*$' || domain=www.baidu.com
+	domain=$(probe_dns_domain)
 	"$bins/dnsclient" -q -4 -p 1053 -t 2 -i 1 "@$addr" "$domain" 2>/dev/null |
 		grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
 }
 
+probe_curl_rc_desc() {
+	case "$1" in
+	0) printf '%s' "返回异常 HTTP 状态码" ;;
+	6) printf '%s' "域名无法解析" ;;
+	7) printf '%s' "无法连接本地代理或远端端口" ;;
+	28) printf '%s' "连接或等待响应超时" ;;
+	35) printf '%s' "SSL/TLS 握手失败" ;;
+	52) printf '%s' "远端未返回数据（空响应）" ;;
+	56) printf '%s' "接收数据时连接被重置" ;;
+	60) printf '%s' "SSL 证书校验失败（请检查系统时间）" ;;
+	97) printf '%s' "SOCKS5 代理握手失败（节点域名或端口异常）" ;;
+	*) printf '%s' "网络探测异常" ;;
+	esac
+}
+
+probe_fmt_sec() {
+	awk -v v="${1:-0}" 'BEGIN { if (v ~ /^[0-9]+(\.[0-9]+)?$/) printf "%.2fs", v + 0; else printf "0.00s" }'
+}
+
+probe_http_once() {
+	local url="$1" ct="$2" mt="$3" ca_bundle="$4" raw="" rc=0 sep=""
+	local code="" t_conn="" t_tls="" t_tot="" emsg=""
+	sep=$(printf '\t')
+	if [ -n "$ca_bundle" ]; then
+		raw=$("$bins/curl-fancyss" -qs --socks5-hostname 127.0.0.1:23456 --noproxy '' \
+			--cacert "$ca_bundle" --connect-timeout "$ct" --max-time "$mt" --proto '=http,https' \
+			-o /dev/null -w '%{http_code}\t%{time_connect}\t%{time_appconnect}\t%{time_total}\t%{errormsg}' -- "$url" 2>/dev/null) || rc=$?
+	else
+		raw=$("$bins/curl-fancyss" -qs --socks5-hostname 127.0.0.1:23456 --noproxy '' \
+			--connect-timeout "$ct" --max-time "$mt" --proto '=http,https' \
+			-o /dev/null -w '%{http_code}\t%{time_connect}\t%{time_appconnect}\t%{time_total}\t%{errormsg}' -- "$url" 2>/dev/null) || rc=$?
+	fi
+	IFS="$sep" read -r code t_conn t_tls t_tot emsg <<-EOF
+	$raw
+	EOF
+	PROBE_ONCE_RC="$rc"
+	PROBE_ONCE_CODE="${code:-000}"
+	PROBE_ONCE_CONN="${t_conn:-0}"
+	PROBE_ONCE_TLS="${t_tls:-0}"
+	PROBE_ONCE_TOTAL="${t_tot:-0}"
+	PROBE_ONCE_ERR=$(printf '%s' "${emsg:-}" | tr '\r\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-140)
+	if [ "$rc" = 0 ]; then
+		case "$PROBE_ONCE_CODE" in 2??|3??) return 0 ;; esac
+	fi
+	return 1
+}
+
+probe_diag_domestic() {
+	local wan_if="" icmp_ok=0 icmp_ip="" http_ok=0 http_code="" t="" u=""
+	DIAG_DOMESTIC_OK="0"
+	if [ -f /koolshare/scripts/ss_wan.sh ]; then
+		(
+			. /koolshare/scripts/ss_wan.sh 2>/dev/null && fss_wan_refresh 2>/dev/null && printf '%s\n' "${FSS_WAN_IF:-}"
+		) >.diag_wan_if 2>/dev/null || :
+		[ -s .diag_wan_if ] && read -r wan_if <.diag_wan_if 2>/dev/null || wan_if=""
+		rm -f .diag_wan_if 2>/dev/null || :
+	fi
+	for t in 223.5.5.5 119.29.29.29; do
+		if [ -n "$wan_if" ] && [ -d "/sys/class/net/$wan_if" ]; then
+			if ping -I "$wan_if" -c 1 -w 2 "$t" >/dev/null 2>&1; then
+				icmp_ok=1; icmp_ip="$t"; break
+			fi
+		else
+			if ping -c 1 -w 2 "$t" >/dev/null 2>&1; then
+				icmp_ok=1; icmp_ip="$t"; break
+			fi
+		fi
+	done
+	for u in http://connectivitycheck.platform.hicloud.com/generate_204 http://connect.rom.miui.com/generate_204; do
+		if [ -n "$wan_if" ] && [ -d "/sys/class/net/$wan_if" ]; then
+			http_code=$("$bins/curl-fancyss" -4 -qs --noproxy '*' --interface "if!$wan_if" --connect-timeout 2 --max-time 3 -o /dev/null -w '%{http_code}' "$u" 2>/dev/null) || http_code=""
+		else
+			http_code=$("$bins/curl-fancyss" -4 -qs --noproxy '*' --connect-timeout 2 --max-time 3 -o /dev/null -w '%{http_code}' "$u" 2>/dev/null) || http_code=""
+		fi
+		case "$http_code" in 204|200|301|302) http_ok=1; break ;; esac
+	done
+	if [ "$icmp_ok" = 0 ] && [ "$http_ok" = 0 ]; then
+		local doh_code=""
+		if [ -n "$wan_if" ] && [ -d "/sys/class/net/$wan_if" ]; then
+			doh_code=$("$bins/curl-fancyss" -4 -qs --noproxy '*' --interface "if!$wan_if" --connect-timeout 2 --max-time 3 -o /dev/null -w '%{http_code}' "https://223.5.5.5/resolve?name=example.com&type=A" 2>/dev/null) || doh_code=""
+		else
+			doh_code=$("$bins/curl-fancyss" -4 -qs --noproxy '*' --connect-timeout 2 --max-time 3 -o /dev/null -w '%{http_code}' "https://223.5.5.5/resolve?name=example.com&type=A" 2>/dev/null) || doh_code=""
+		fi
+		[ "$doh_code" != "200" ] || { icmp_ok=1; icmp_ip="HTTPS 223.5.5.5"; }
+	fi
+	if [ "$icmp_ok" = 1 ] && [ "$http_ok" = 1 ]; then
+		DIAG_DOMESTIC_OK="1"
+		eng_log "🔎 [1/4] 国内基础网络：✅ 正常（ICMP ${icmp_ip}${wan_if:+/${wan_if}} 可达，直连国内 HTTP ${http_code} 正常）"
+	elif [ "$icmp_ok" = 1 ]; then
+		DIAG_DOMESTIC_OK="warn"
+		eng_log "🔎 [1/4] 国内基础网络：⚠️ 部分异常（ICMP ${icmp_ip}${wan_if:+/${wan_if}} 可达，但直连国内 HTTP 失败；需排查本机 DNS / 路由 / MTU）"
+	elif [ "$http_ok" = 1 ]; then
+		DIAG_DOMESTIC_OK="1"
+		eng_log "🔎 [1/4] 国内基础网络：✅ 正常（直连国内 HTTP ${http_code} 正常，ICMP 禁 ping）"
+	else
+		DIAG_DOMESTIC_OK="0"
+		eng_log "🔎 [1/4] 国内基础网络：❌ 不通（ICMP 223.5.5.5/119.29.29.29 与直连国内 HTTP 均失败）"
+	fi
+}
+
+probe_diag_local_dns() {
+	local domain="" ok_1053=0 ok_53=0
+	DIAG_DNS_OK="0"
+	domain=$(probe_dns_domain)
+	"$bins/dnsclient" -q -4 -p 1053 -t 2 -i 1 "@$addr" "$domain" 2>/dev/null | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' && ok_1053=1
+	"$bins/dnsclient" -q -4 -p 53 -t 2 -i 1 "@127.0.0.1" "$domain" 2>/dev/null | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' && ok_53=1
+	if [ "$ok_1053" = 1 ] && [ "$ok_53" = 1 ]; then
+		DIAG_DNS_OK="1"
+		eng_log "🔎 [2/4] 本机 DNS 链路：✅ 正常（分流 DNS :1053 与本机 dnsmasq :53 均响应正常）"
+	elif [ "$ok_1053" = 1 ]; then
+		DIAG_DNS_OK="dnsmasq_fail"
+		eng_log "🔎 [2/4] 本机 DNS 链路：❌ 分流 DNS(:1053) 正常，但本机 dnsmasq(:53) 解析失败（请检查 jffs2_scripts 或第三方 DNS 冲突）！"
+	else
+		DIAG_DNS_OK="1053_fail"
+		eng_log "🔎 [2/4] 本机 DNS 链路：❌ 分流 DNS(:1053) 无法解析 ${domain}（请检查「DNS 设定」中的中国 DNS 上游）！"
+	fi
+}
+
+probe_diag_node_dns() {
+	local host="" a_1053=0 aaaa_1053=0 a_53=0 v6_on=0 v4_only=0
+	DIAG_NODE_DNS="skip"
+	if [ -s "$PWD/xray.json" ] && jq -e '(.routing.balancers // []) | length > 0 and (.routing.rules[]? | select(.ruleTag=="fss_socks_in") | .balancerTag != null)' "$PWD/xray.json" >/dev/null 2>&1; then
+		eng_log "🔎 [3/4] 节点域名解析：ℹ️ 当前主出口为虚拟节点组（多节点自动调度）"
+		return 0
+	fi
+	if [ -s "$PWD/snapshot" ]; then
+		host=$(jq -r '
+			(.mainId // "") as $m |
+			([(.nodes // [])[] | select((.id | tostring) == ($m | tostring))][0] // {}) |
+			(.server // .hy2_server // .anytls_server // .mieru_server // .naive_server //
+			 ((.tuic_json // "") | if type=="string" and length>0 then (fromjson? | (.relay.server // .server // "")) else "" end) // "")
+		' "$PWD/snapshot" 2>/dev/null || true)
+	fi
+	if [ -z "$host" ] && [ -s "$PWD/xray.json" ]; then
+		host=$(jq -r '
+			first(.routing.rules[]? | select(.ruleTag=="fss_socks_in") | .outboundTag) as $tag |
+			first(.outbounds[]? | select(.tag == $tag) |
+				(.settings.address // .settings.vnext[0].address // .settings.servers[0].address //
+				 (.settings.peers[0].endpoint // "" | sub(":[0-9]+$"; "")) // empty)) // ""
+		' "$PWD/xray.json" 2>/dev/null || true)
+	fi
+	host=$(printf '%s' "$host" | tr -d '\r\n []' | sed 's/^[a-zA-Z0-9+.-]*:\/\///; s/^.*@//; s/[\/?#].*$//; s/:[0-9]*$//; s/\.*$//')
+	if [ -z "$host" ]; then
+		eng_log "🔎 [3/4] 节点域名解析：ℹ️ 未提取到单一节点域名，跳过单项解析诊断"
+		return 0
+	fi
+	case "$host" in
+	*:*)
+		eng_log "🔎 [3/4] 节点域名解析：ℹ️ 当前主节点使用直连 IPv6 地址（无需域名解析）"
+		return 0 ;;
+	esac
+	if printf '%s\n' "$host" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+		eng_log "🔎 [3/4] 节点域名解析：ℹ️ 当前主节点使用直连 IPv4 地址（无需域名解析）"
+		return 0
+	fi
+	a_1053=$("$bins/dnsclient" -q -4 -p 1053 -t 2 -i 1 "@$addr" "$host" 2>/dev/null | grep -Ec '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' || echo 0)
+	aaaa_1053=$("$bins/dnsclient" -q -6 -p 1053 -t 2 -i 1 "@$addr" "$host" 2>/dev/null | grep -Ec '^[0-9a-fA-F:]+:[0-9a-fA-F:]*$' || echo 0)
+	a_53=$("$bins/dnsclient" -q -4 -p 53 -t 2 -i 1 "@127.0.0.1" "$host" 2>/dev/null | grep -Ec '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' || echo 0)
+	[ "$(dbus get ss_basic_proxy_ipv6 2>/dev/null)" = 1 ] && v6_on=1
+	[ "$(dbus get ss_basic_node_ipv4_only 2>/dev/null)" = 1 ] && v4_only=1
+	if [ "${a_1053:-0}" = 0 ] && [ "${aaaa_1053:-0}" = 0 ]; then
+		DIAG_NODE_DNS="fail_1053"
+		eng_log "🔎 [3/4] 节点域名解析：❌ 当前主节点域名无法经分流 DNS(:1053) 解析（请检查节点域名是否过期、国内 DNS 上游或机场专属 DNS）！"
+	elif [ "${a_1053:-0}" = 0 ] && [ "${aaaa_1053:-0}" -gt 0 ] && [ "$v6_on" = 0 ]; then
+		DIAG_NODE_DNS="v6_only"
+		eng_log "🔎 [3/4] 节点域名解析：⚠️ 当前主节点域名仅解析出 IPv6(AAAA) 记录（${aaaa_1053} 条），未返回 IPv4 地址！"
+	elif [ "${a_1053:-0}" -gt 0 ] && [ "${a_53:-0}" = 0 ]; then
+		DIAG_NODE_DNS="fail_53"
+		eng_log "🔎 [3/4] 节点域名解析：❌ 分流 DNS(:1053) 可解析主节点域名，但本机 dnsmasq(:53) 解析失败！"
+	elif [ "${aaaa_1053:-0}" -gt 0 ] && [ "$v6_on" = 0 ] && [ "$v4_only" = 0 ]; then
+		DIAG_NODE_DNS="ok"
+		eng_log "🔎 [3/4] 节点域名解析：✅ 正常（IPv4 ${a_1053} 条 + IPv6 ${aaaa_1053} 条；若本机 IPv6 半通，可在附加功能开启「节点域名仅解析 IPv4」）"
+	else
+		DIAG_NODE_DNS="ok"
+		eng_log "🔎 [3/4] 节点域名解析：✅ 正常（已解析出 IPv4 ${a_1053} 条，:1053 与 :53 均响应正常）"
+	fi
+}
+
 probe_http() {
-	local url code curl_rc tries=2 i=0 ct=4 mt=8 has_bal=0 probed_obs=0 ca_bundle=""
-	local last_rc=0 last_code="000"
+	local url fb_url="" tries=2 i=0 ct=4 mt=8 has_bal=0 probed_obs=0 ca_bundle=""
+	local PROBE_ONCE_RC="" PROBE_ONCE_CODE="" PROBE_ONCE_CONN="" PROBE_ONCE_TLS="" PROBE_ONCE_TOTAL="" PROBE_ONCE_ERR=""
 	url=$(dbus get ss_basic_furl)
 	case "$url" in http://*|https://*) ;; *) url=https://www.google.com/generate_204 ;; esac
+	PROBE_HTTP_URL="$url"
+	PROBE_HTTP_FALLBACK_OK="0"
+	PROBE_FB_URL=""
+	PROBE_FB_RC=""
+	PROBE_FB_CODE=""
+	PROBE_FB_TOTAL=""
 	for ca_bundle in /etc/ssl/certs/ca-certificates.crt /rom/etc/ssl/certs/ca-certificates.crt; do
 		if [ -s "$ca_bundle" ]; then break; else ca_bundle=""; fi
 	done
@@ -1771,98 +2150,210 @@ probe_http() {
 				sleep 1
 			fi
 		fi
-		curl_rc=0
-		if [ -n "$ca_bundle" ]; then
-			code=$("$bins/curl-fancyss" -qs --socks5-hostname 127.0.0.1:23456 --noproxy '' \
-				--cacert "$ca_bundle" --connect-timeout "$ct" --max-time "$mt" --proto '=http,https' \
-				-o /dev/null -w '%{http_code}' -- "$url") || curl_rc=$?
-		else
-			code=$("$bins/curl-fancyss" -qs --socks5-hostname 127.0.0.1:23456 --noproxy '' \
-				--connect-timeout "$ct" --max-time "$mt" --proto '=http,https' \
-				-o /dev/null -w '%{http_code}' -- "$url") || curl_rc=$?
-		fi
-		last_rc=$curl_rc
-		last_code=${code:-000}
-		if [ "$curl_rc" = 0 ]; then
-			case "$code" in 2??|3??) return 0 ;; esac
+		if probe_http_once "$url" "$ct" "$mt" "$ca_bundle"; then
+			return 0
 		fi
 	done
-	PROBE_HTTP_LAST_RC="$last_rc"
-	PROBE_HTTP_LAST_CODE="$last_code"
+	PROBE_HTTP_LAST_RC="$PROBE_ONCE_RC"
+	PROBE_HTTP_LAST_CODE="$PROBE_ONCE_CODE"
+	PROBE_HTTP_LAST_CONN="$PROBE_ONCE_CONN"
+	PROBE_HTTP_LAST_TLS="$PROBE_ONCE_TLS"
+	PROBE_HTTP_LAST_TOTAL="$PROBE_ONCE_TOTAL"
+	PROBE_HTTP_LAST_ERR="$PROBE_ONCE_ERR"
+	# L4 secondary overseas fallback: distinguish single-site block/timeout from a dead tunnel
+	# (use a GFW-blocked overseas 204 endpoint so domestic-only exits never false-pass).
+	case "$url" in
+	*youtube.com*) fb_url="https://www.google.com/generate_204" ;;
+	*) fb_url="https://www.youtube.com/generate_204" ;;
+	esac
+	PROBE_FB_URL="$fb_url"
+	if probe_http_once "$fb_url" 3 5 "$ca_bundle"; then
+		PROBE_HTTP_FALLBACK_OK="1"
+		PROBE_FB_RC="$PROBE_ONCE_RC"
+		PROBE_FB_CODE="$PROBE_ONCE_CODE"
+		PROBE_FB_TOTAL="$PROBE_ONCE_TOTAL"
+		return 0
+	fi
+	PROBE_FB_RC="$PROBE_ONCE_RC"
+	PROBE_FB_CODE="$PROBE_ONCE_CODE"
+	PROBE_FB_TOTAL="$PROBE_ONCE_TOTAL"
 	return 1
 }
 
 probe() {
-	local PROBE_HTTP_LAST_RC="" PROBE_HTTP_LAST_CODE=""
+	local PROBE_HTTP_URL="" PROBE_HTTP_LAST_RC="" PROBE_HTTP_LAST_CODE="" PROBE_HTTP_LAST_CONN="" PROBE_HTTP_LAST_TLS="" PROBE_HTTP_LAST_TOTAL="" PROBE_HTTP_LAST_ERR=""
+	local PROBE_HTTP_FALLBACK_OK="0" PROBE_FB_URL="" PROBE_FB_RC="" PROBE_FB_CODE="" PROBE_FB_TOTAL=""
+	local DIAG_DOMESTIC_OK="" DIAG_DNS_OK="" DIAG_NODE_DNS=""
+	local pmode="" rc_desc="" t_conn="" t_tls="" t_tot="" fb_tot="" dns_dom=""
+	pmode=$(dbus get ss_basic_proxy_probe_mode 2>/dev/null)
+	case "$pmode" in 0|1|2) ;; *) pmode="0" ;; esac
 	eng_log "检测DNS解析与代理通道连通性..."
 	if ! probe_dns; then
+		dns_dom=$(probe_dns_domain)
+		eng_log "❌ ======================== 本地 DNS 解析检测失败 ========================"
+		eng_log "🚨 检测目标：分流 DNS（${addr}:1053）解析 ${dns_dom} 无有效 IPv4 响应"
 		if [ -f smart ] && [ -s smart.log ]; then
 			local _serr=""
 			_serr=$(tail -n 3 smart.log 2>/dev/null | grep -E 'ERROR|error|fail|Fail' | tail -n 1 || tail -n 1 smart.log 2>/dev/null || true)
-			[ -z "$_serr" ] || eng_log "⚠️ SmartDNS诊断：${_serr}"
+			[ -z "$_serr" ] || eng_log "🚨 SmartDNS 诊断：${_serr}"
 		fi
-		eng_log "DNS解析检测失败，请检查DNS上游设置！"
+		eng_log "🔎 正在执行分层故障诊断（国内基础网络 / DNS 上游）..."
+		probe_diag_domestic
+		if [ "$DIAG_DOMESTIC_OK" = "0" ]; then
+			eng_log "💡 诊断结论：路由器基础外网当前不通，请先检查宽带拨号、光猫或上级路由网络。"
+			eng_record_fail "本地 DNS 探测" "路由器国内基础外网不通，分流 DNS(:1053) 无法解析 ${dns_dom}" "" quiet
+		else
+			eng_log "💡 诊断结论：国内基础网络正常，但分流 DNS(:1053) 无法返回解析结果，请检查「DNS 设定」中的中国 DNS 上游配置！"
+			eng_record_fail "本地 DNS 探测" "分流 DNS(:1053) 解析 ${dns_dom} 无响应，请检查「DNS 设定」中国 DNS 上游" "" quiet
+		fi
+		eng_log "❌ ======================================================================"
 		return 1
 	fi
-	probe_http || { eng_log "代理通道连通性检测失败（curl=${PROBE_HTTP_LAST_RC:-?}, HTTP=${PROBE_HTTP_LAST_CODE:-000}），请检查当前节点是否可用！"; return 1; }
-	eng_log "✅ DNS解析与代理通道连通性检测通过！"
+	if [ "$pmode" = "2" ]; then
+		eng_log "✅ 本地 DNS 解析检测通过！（已按设置跳过启动时代理通道连通性检测）"
+		return 0
+	fi
+	if probe_http; then
+		if [ "$PROBE_HTTP_FALLBACK_OK" = "1" ]; then
+			rc_desc=$(probe_curl_rc_desc "$PROBE_HTTP_LAST_RC")
+			t_tot=$(probe_fmt_sec "$PROBE_HTTP_LAST_TOTAL")
+			fb_tot=$(probe_fmt_sec "$PROBE_FB_TOTAL")
+			eng_log "⚠️ ======================== 代理通道探测部分告警 ========================"
+			eng_log "⚠️ 主探测地址失败：${PROBE_HTTP_URL}（curl=${PROBE_HTTP_LAST_RC:-?} ${rc_desc}，HTTP=${PROBE_HTTP_LAST_CODE:-000}，耗时 ${t_tot}）"
+			eng_log "✅ 备选海外地址通过：${PROBE_FB_URL}（HTTP ${PROBE_FB_CODE:-204}，耗时 ${fb_tot}）"
+			eng_log "💡 判定代理通道本身可用，仅主探测地址在当前节点下超时或受限，已自动放行启动（建议核查节点或在「测速设置」调整国外测速网址）。"
+			eng_log "⚠️ ======================================================================"
+		else
+			eng_log "✅ DNS解析与代理通道连通性检测通过！"
+		fi
+		return 0
+	fi
+	rc_desc=$(probe_curl_rc_desc "$PROBE_HTTP_LAST_RC")
+	t_conn=$(probe_fmt_sec "$PROBE_HTTP_LAST_CONN")
+	t_tls=$(probe_fmt_sec "$PROBE_HTTP_LAST_TLS")
+	t_tot=$(probe_fmt_sec "$PROBE_HTTP_LAST_TOTAL")
+	fb_tot=$(probe_fmt_sec "$PROBE_FB_TOTAL")
+	eng_log "❌ ======================== 代理通道连通性检测失败 ========================"
+	eng_log "🚨 主探测地址：${PROBE_HTTP_URL}"
+	eng_log "🚨 失败详情：curl=${PROBE_HTTP_LAST_RC:-?}（${rc_desc}），HTTP=${PROBE_HTTP_LAST_CODE:-000}，耗时 建连=${t_conn} / TLS=${t_tls} / 总计=${t_tot}"
+	[ -z "$PROBE_HTTP_LAST_ERR" ] || eng_log "🚨 底层错误：${PROBE_HTTP_LAST_ERR}"
+	eng_log "🔎 正在执行分层故障诊断（国内网络 / DNS 链路 / 节点解析 / 备选通道）..."
+	probe_diag_domestic
+	probe_diag_local_dns
+	probe_diag_node_dns
+	eng_log "🔎 [4/4] 备选海外探测（${PROBE_FB_URL}）：❌ 同样失败（curl=${PROBE_FB_RC:-?}，HTTP=${PROBE_FB_CODE:-000}，耗时 ${fb_tot}）"
+	if [ "$DIAG_DOMESTIC_OK" = "0" ]; then
+		eng_log "💡 诊断结论：路由器当前国内基础外网不通，请先检查宽带拨号、光猫或上级网络。"
+	elif [ "$DIAG_DNS_OK" = "1053_fail" ]; then
+		eng_log "💡 诊断结论：国内基础网络正常，但分流 DNS(:1053) 解析异常，请检查「DNS 设定」中国 DNS 上游。"
+	elif [ "$DIAG_DNS_OK" = "dnsmasq_fail" ] || [ "$DIAG_NODE_DNS" = "fail_53" ]; then
+		eng_log "💡 诊断结论：分流 DNS(:1053) 正常，但本机 dnsmasq(:53) 解析异常，请检查 jffs2_scripts 或第三方 DNS 插件冲突。"
+	elif [ "$DIAG_NODE_DNS" = "fail_1053" ] || [ "$DIAG_NODE_DNS" = "v6_only" ]; then
+		eng_log "💡 诊断结论：当前主节点域名解析异常，请刷新订阅核对节点域名、检查国内 DNS 上游或机场专属 DNS。"
+	else
+		eng_log "💡 诊断结论：路由器国内网络与 DNS 解析均正常，问题在当前节点本身（节点失效、订阅端口/密码已变更未刷新、协议参数不匹配或线路受阻）；建议刷新订阅或在节点管理单测并切换节点。"
+	fi
+	eng_log "❌ ======================================================================"
+	if [ "$pmode" = "1" ]; then
+		eng_log "⚠️ 已设置为「仅检测告警（不挂起）」，插件将继续完成启动，请结合上方诊断检查或切换节点！"
+		return 0
+	fi
+	if [ "$DIAG_DOMESTIC_OK" = "0" ]; then
+		eng_record_fail "代理通道探测" "国内基础外网不通（curl=${PROBE_HTTP_LAST_RC:-?} ${rc_desc}），请先检查宽带或上级网络" "" quiet
+	elif [ "$DIAG_DNS_OK" = "1053_fail" ]; then
+		eng_record_fail "代理通道探测" "分流 DNS(:1053) 解析异常，请检查「DNS 设定」中国 DNS 上游" "" quiet
+	elif [ "$DIAG_DNS_OK" = "dnsmasq_fail" ] || [ "$DIAG_NODE_DNS" = "fail_53" ]; then
+		eng_record_fail "代理通道探测" "本机 dnsmasq(:53) 解析异常，请检查 jffs2_scripts 或第三方 DNS 冲突" "" quiet
+	elif [ "$DIAG_NODE_DNS" = "fail_1053" ] || [ "$DIAG_NODE_DNS" = "v6_only" ]; then
+		eng_record_fail "代理通道探测" "当前主节点域名解析异常，请刷新订阅或检查国内/机场专属 DNS" "" quiet
+	else
+		eng_record_fail "代理通道探测" "当前节点不可用（curl=${PROBE_HTTP_LAST_RC:-?} ${rc_desc}，HTTP=${PROBE_HTTP_LAST_CODE:-000}），请刷新订阅或切换节点" "" quiet
+	fi
+	return 1
 }
 
 verify_firewall_sets() {
 	local family xt prefix addrtype all n item t
-	local v4_ok v6_ok has_listeners v4_udp v6_udp v4_rproxy v6_rproxy v4_dns_port v6_dns_port f_ok f_udp f_rproxy f_dns_port
-	read -r v4_ok v6_ok has_listeners v4_udp v6_udp v4_rproxy v6_rproxy v4_dns_port v6_dns_port <<-EOF
-	$(jq -r '[(.v4!=null), (.v6!=null), (((.listeners // [])|length)>0), (.v4.udpRoute==true), (.v6.udpRoute==true), (.v4.routerProxy==true), (.v6.routerProxy==true), (.v4.dnsHijackPort // 1053), (.v6.dnsHijackPort // 1053)] | @tsv' dual/dual.json)
+	local v4_ok v6_ok has_listeners v4_udp v6_udp v4_rproxy v6_rproxy v4_dns_port v6_dns_port ls_active ls_v6 f_ok f_udp f_rproxy f_dns_port
+	FW_VERIFY_FAIL_DETAIL=""
+	read -r v4_ok v6_ok has_listeners v4_udp v6_udp v4_rproxy v6_rproxy v4_dns_port v6_dns_port ls_active ls_v6 <<-EOF
+	$(jq -r '[(.v4!=null), (.v6!=null), (((.listeners // [])|length)>0), (.v4.udpRoute==true), (.v6.udpRoute==true), (.v4.routerProxy==true), (.v6.routerProxy==true), (.v4.dnsHijackPort // 1053), (.v6.dnsHijackPort // 1053), (.localSocks.active==true), (.localSocks.ipv6==true)] | @tsv' dual/dual.json)
 	EOF
 	for family in 4 6;do
 		if [ "$family" = 4 ]; then f_ok=$v4_ok; f_udp=$v4_udp; f_rproxy=$v4_rproxy; f_dns_port=$v4_dns_port; else f_ok=$v6_ok; f_udp=$v6_udp; f_rproxy=$v6_rproxy; f_dns_port=$v6_dns_port; fi
-		[ "$f_ok" = true ] || continue
-		select_family "$family" || return 1
-		dual_list "$xt" nat PREROUTING | grep -Eq "(^| )${prefix}( |$)" || return 1
+		if [ "$f_ok" != true ]; then
+			if [ "$family" = 6 ] && [ "$ls_v6" = true ]; then
+				select_family 6 || { FW_VERIFY_FAIL_DETAIL="IPv6 防火墙初始化失败"; return 1; }
+				[ "$(dual_list "$xt" filter INPUT | grep -cE "(^| )${prefix}_LSOCKS_IN( |$)")" -ge 2 ] || { FW_VERIFY_FAIL_DETAIL="IPv6 filter/INPUT 缺少 ${prefix}_LSOCKS_IN 保护链"; return 1; }
+			fi
+			continue
+		fi
+		select_family "$family" || { FW_VERIFY_FAIL_DETAIL="IPv${family} 防火墙初始化失败"; return 1; }
+		dual_list "$xt" nat PREROUTING | grep -Eq "(^| )${prefix}( |$)" || { FW_VERIFY_FAIL_DETAIL="IPv${family} nat/PREROUTING 缺少 ${prefix} 链"; return 1; }
 		if [ "${f_dns_port:-1053}" -gt 0 ] 2>/dev/null; then
-			dual_list "$xt" nat PREROUTING | grep -Eq "(^| )${prefix}_DNS( |$)" || return 1
+			dual_list "$xt" nat PREROUTING | grep -Eq "(^| )${prefix}_DNS( |$)" || { FW_VERIFY_FAIL_DETAIL="IPv${family} nat/PREROUTING 缺少 ${prefix}_DNS 劫持链"; return 1; }
 		else
-			dual_list "$xt" nat PREROUTING | grep -Eq "(^| )${prefix}_DNS( |$)" && return 1
+			dual_list "$xt" nat PREROUTING | grep -Eq "(^| )${prefix}_DNS( |$)" && { FW_VERIFY_FAIL_DETAIL="IPv${family} nat/PREROUTING 存在未关闭的 ${prefix}_DNS 链"; return 1; }
 		fi
-		dual_list "$xt" filter INPUT | grep -Eq "(^| )${prefix}_DNS_IN( |$)" || return 1
+		dual_list "$xt" filter INPUT | grep -Eq "(^| )${prefix}_DNS_IN( |$)" || { FW_VERIFY_FAIL_DETAIL="IPv${family} filter/INPUT 缺少 ${prefix}_DNS_IN 保护链"; return 1; }
+		if [ "$family" = 4 ] && [ "$ls_active" = true ]; then
+			[ "$(dual_list "$xt" filter INPUT | grep -cE "(^| )${prefix}_LSOCKS_IN( |$)")" -ge 2 ] || { FW_VERIFY_FAIL_DETAIL="IPv4 filter/INPUT 缺少 ${prefix}_LSOCKS_IN 保护链"; return 1; }
+		elif [ "$family" = 6 ] && [ "$ls_v6" = true ]; then
+			[ "$(dual_list "$xt" filter INPUT | grep -cE "(^| )${prefix}_LSOCKS_IN( |$)")" -ge 2 ] || { FW_VERIFY_FAIL_DETAIL="IPv6 filter/INPUT 缺少 ${prefix}_LSOCKS_IN 保护链"; return 1; }
+		fi
 		if [ "$f_rproxy" = true ]; then
-			dual_list "$xt" nat OUTPUT | grep -Eq "(^| )${prefix}_OUT( |$)" || return 1
-			dual_list "$xt" mangle POSTROUTING | grep -Eq "(^| )${prefix}_POST( |$)" || return 1
+			dual_list "$xt" nat OUTPUT | grep -Eq "(^| )${prefix}_OUT( |$)" || { FW_VERIFY_FAIL_DETAIL="IPv${family} nat/OUTPUT 缺少 ${prefix}_OUT 本机代理链"; return 1; }
+			dual_list "$xt" mangle POSTROUTING | grep -Eq "(^| )${prefix}_POST( |$)" || { FW_VERIFY_FAIL_DETAIL="IPv${family} mangle/POSTROUTING 缺少 ${prefix}_POST 链"; return 1; }
 		fi
-		dual_list "$xt" mangle PREROUTING | grep -Eq "(^| )${prefix}( |$)" || return 1
+		dual_list "$xt" mangle PREROUTING | grep -Eq "(^| )${prefix}( |$)" || { FW_VERIFY_FAIL_DETAIL="IPv${family} mangle/PREROUTING 缺少 ${prefix} 链"; return 1; }
 		if [ "$has_listeners" = true ]; then
-			dual_list "$xt" filter INPUT | grep -Eq "(^| )${prefix}_IN( |$)" || return 1
+			dual_list "$xt" filter INPUT | grep -Eq "(^| )${prefix}_IN( |$)" || { FW_VERIFY_FAIL_DETAIL="IPv${family} filter/INPUT 缺少 ${prefix}_IN 保护链"; return 1; }
 		else
-			dual_list "$xt" filter "${prefix}_IN" >/dev/null || return 1
+			dual_list "$xt" filter "${prefix}_IN" >/dev/null || { FW_VERIFY_FAIL_DETAIL="IPv${family} filter 缺少 ${prefix}_IN 链"; return 1; }
 		fi
-		dual_list "$xt" filter "$prefix" >/dev/null || return 1
-		ipset list -n >live || return 1
+		dual_list "$xt" filter "$prefix" >/dev/null || { FW_VERIFY_FAIL_DETAIL="IPv${family} filter 缺少 ${prefix} 链"; return 1; }
+		ipset list -n >live || { FW_VERIFY_FAIL_DETAIL="读取内核 ipset 列表失败"; return 1; }
 		while read -r n item; do
-			regular "$item.owned" && grep -Fxq "$item" live || return 1
+			regular "$item.owned" && grep -Fxq "$item" live || { FW_VERIFY_FAIL_DETAIL="IPv${family} ipset 集合 ${item}（${n}）缺失"; return 1; }
 		done <"v$family.sets"
 		if [ "$f_udp" = true ];then
 			ip "-$family" rule show | grep '^10146:' | grep -q '346' &&
-				ip "-$family" route show table 346 | grep -q 'local .*dev lo' || return 1
+				ip "-$family" route show table 346 | grep -q 'local .*dev lo' || { FW_VERIFY_FAIL_DETAIL="IPv${family} TPROXY 策略路由（pref 10146 / table 346）缺失"; return 1; }
 		fi
 	done
 	return 0
 }
 
 verify() (
-	local probe_mode="${1:-full}" key="${id%?}$active"
-	private_dir "$active" && cd "$active" && [ "$(cat owner)" = "$key" ] &&
-		[ "$(cat ingress)" = "$iface $addr" ] &&
-		md5sum -c files.md5 >/dev/null || exit 1
+	local probe_mode="${1:-full}" key="${id%?}$active" LISTENER_FAIL_DETAIL="" FW_VERIFY_FAIL_DETAIL=""
+	if ! { private_dir "$active" && cd "$active" && [ "$(cat owner)" = "$key" ] && [ "$(cat ingress)" = "$iface $addr" ]; }; then
+		eng_record_fail "运行核验" "活动运行槽位不存在或 LAN 接口状态已变化"
+		exit 1
+	fi
+	if ! md5sum -c files.md5 >/dev/null 2>&1; then
+		eng_record_fail "运行核验" "运行槽位文件完整性校验（files.md5）未通过"
+		exit 1
+	fi
 	if [ -n "${FSS_VERIFY_KEY:-}" ] && [ -s snapshot.key ] && [ "$(cat snapshot.key)" = "$FSS_VERIFY_KEY" ]; then
 		:
 	else
-		jq -e --slurpfile current snapshot '.snapshot==$current[0]' "$source_file" >/dev/null || exit 1
+		if ! jq -e --slurpfile current snapshot '.snapshot==$current[0]' "$source_file" >/dev/null; then
+			eng_record_fail "运行核验" "运行配置快照与目标版本不一致"
+			exit 1
+		fi
 	fi
-	listeners && verify_firewall_sets || exit 1
+	if ! listeners; then
+		eng_record_fail "运行核验" "${LISTENER_FAIL_DETAIL:-代理核心或分流 DNS 监听端口未就绪}"
+		exit 1
+	fi
+	if ! verify_firewall_sets; then
+		eng_record_fail "运行核验" "${FW_VERIFY_FAIL_DETAIL:-防火墙链、ipset 集合或策略路由核验未通过}"
+		exit 1
+	fi
 	[ "${FSS_VERIFY_FULL_PROBE:-0}" != 1 ] || probe_mode=full
 	case "$probe_mode" in
 	local) return 0 ;;
-	dns) probe_dns ;;
+	dns) probe_dns || { eng_record_fail "本地 DNS 探测" "分流 DNS(:1053) 解析检测未通过"; return 1; } ;;
 	full) probe ;;
 	*) return 1 ;;
 	esac
@@ -2365,6 +2856,7 @@ debug-chinadns)
 	exit $? ;;
 stop)
 	[ -x /koolshare/scripts/ss_runtime_log.sh ] && /bin/sh /koolshare/scripts/ss_runtime_log.sh cleanup >/dev/null 2>&1 || :
+	dbus set ss_basic_lsocks_active_port="" >/dev/null 2>&1 || :
 	cleanup_slot a && cleanup_slot b && fss_shunt_helpers helpers-clear cold &&
 		rm -f active active.next request.json .dnsmasq_bootstrapped /tmp/smartdns_audit.txt /tmp/smartdns_audit.txt.* /tmp/smartdns_audit.txt-* && exit 0
 	exit 1 ;;
@@ -2400,8 +2892,14 @@ esac
 
 slot=a
 [ "$active" != a ] || slot=b
-cleanup_slot "$slot" && fss_shunt_helpers helpers-abort cold || exit 1
-jq -ce .snapshot "$source_file" >request.json || exit 1
+cleanup_slot "$slot" && fss_shunt_helpers helpers-abort cold || {
+	eng_record_fail "清理临时槽位" "清理旧运行槽位或辅助核心状态失败"
+	exit 1
+}
+jq -ce .snapshot "$source_file" >request.json || {
+	eng_record_fail "配置读取" "提取启动快照（request.json）失败"
+	exit 1
+}
 if [ "${FSS_HOST_VERBOSE_LOG:-0}" = 1 ]; then
 	read -r eng_mode eng_v6 eng_devs <<-EOF
 	$(jq -r '[(.mainMode // 2), (if .proxyIpv6 then "开启" else "关闭" end), ([.profiles.devices[]? | select(.enabled != false)] | length)] | @tsv' request.json 2>/dev/null)
@@ -2414,10 +2912,32 @@ if [ "${FSS_HOST_VERBOSE_LOG:-0}" = 1 ]; then
 	eng_log "代理模式：$(eng_mode_label "$eng_mode")，IPv6代理：${eng_v6}${eng_dev_note}，网桥：${iface}"
 	eng_log "生成并校验代理核心、防火墙与分流运行配置..."
 fi
-fss_shunt_helpers helpers-stage cold "$iface" "${id%?}$slot" && read -r gen <helpers.pending || exit 1
+_hstage_err="$root/.helpers_stage.err.$$"
+if ! { fss_shunt_helpers helpers-stage cold "$iface" "${id%?}$slot" 2>"$_hstage_err" && read -r gen <helpers.pending; }; then
+	_hmsg=$(head -n 1 "$_hstage_err" 2>/dev/null | sed 's/^shunt:[[:space:]]*//')
+	rm -f "$_hstage_err" 2>/dev/null || :
+	case "$_hmsg" in
+	material_rejected:*)
+		eng_record_fail "配置编译" "节点或分流配置编译被拒绝" "${_hmsg#material_rejected: }" ;;
+	material_rejected)
+		eng_record_fail "配置编译" "node-tool shunt-bundle 配置校验未通过，请检查节点参数与高级分流规则" ;;
+	no_ports)
+		eng_record_fail "端口分配" "本地可用动态端口不足（12000–31999）" ;;
+	peak_quota)
+		eng_record_fail "辅助核心配额" "辅助代理进程（SSR/TUIC/AnyTLS）并发数量超出上限" ;;
+	start_failed|not_ready)
+		eng_record_fail "辅助核心启动" "辅助代理进程（SSR/TUIC/AnyTLS）启动超时或监听端口未就绪" ;;
+	missing_tool)
+		eng_record_fail "组件缺失" "缺少必需组件（node-tool 或 proc-tool），请重新安装 fancyss" ;;
+	*)
+		eng_record_fail "配置编译与辅助核心" "编译运行配置或启动辅助代理进程失败" "$_hmsg" ;;
+	esac
+	exit 1
+fi
+rm -f "$_hstage_err" 2>/dev/null || :
 if prepare_slot && check_xray_vnode_compat "$slot" && { [ -z "$active" ] || cleanup_slot "$active" "旧"; } &&
-	launch && echo "$slot" >active.next && mv active.next active &&
-	fss_shunt_helpers helpers-commit cold;then
+	launch && { echo "$slot" >active.next && mv active.next active || { eng_record_fail "发布运行槽位" "写入活动槽位标记失败（请检查 /tmp 剩余空间）"; false; }; } &&
+	{ fss_shunt_helpers helpers-commit cold || { eng_record_fail "发布辅助核心" "提交辅助代理状态（helpers.json）失败"; false; }; }; then
 	host_prune_stale_dns_caches "$root/$slot" || :
 	exit 0
 fi

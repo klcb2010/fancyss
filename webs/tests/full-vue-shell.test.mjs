@@ -70,10 +70,10 @@ test('Module_shadowsocks.asp is ultra-slim, zero-layer, and preserves packaging/
 
   // Required packaging & nvram tokens (repro-packages.py + install.sh + ss_pkg_meta.sh)
   for (const token of [
-    '/res/ss-shunt-page.js?v=3.7.5',
-    '/res/ss-admin.js?v=3.7.5',
-    '/res/dns_servers.json.js?v=3.7.5',
-    '/res/shunt_manifest.json.js?v=3.7.5',
+    '/res/ss-shunt-page.js?v=3.7.6',
+    '/res/ss-admin.js?v=3.7.6',
+    '/res/dns_servers.json.js?v=3.7.6',
+    '/res/shunt_manifest.json.js?v=3.7.6',
     'id="fss_app_v2"',
     'fssShuntPage.init()',
     'function menu_hook()',
@@ -109,7 +109,7 @@ test('Module_shadowsocks.asp is ultra-slim, zero-layer, and preserves packaging/
 test('Built dist/shunt-v2.js & dist/shunt-v2.css satisfy production guards and export AppShell', () => {
   const js = fs.readFileSync(path.join(websDir, 'dist/shunt-v2.js'), 'utf8');
   const css = fs.readFileSync(path.join(websDir, 'dist/shunt-v2.css'), 'utf8');
-  for (const token of ['FssShuntV2', 'createFssBridge', 'fssAdminProfileGrant', 'loadProfiles', 'preview', 'pageRevision', 'mountAppShell', 'initRuntime', '3.7.5']) {
+  for (const token of ['FssShuntV2', 'createFssBridge', 'fssAdminProfileGrant', 'loadProfiles', 'preview', 'pageRevision', 'mountAppShell', 'initRuntime', '3.7.6']) {
     assert(js.includes(token), `Production JS bundle missing ${token}`);
   }
   for (const forbidden of ['createMockBridge', 'A4:83:E7:11:22:33', 'mockDevices', 'localhost:5179']) {
@@ -252,7 +252,7 @@ test('Proc status diagnostic parser, sharing sanitizer and static HTML board exp
   const v2Lite = {
     ok: true,
     enabled: true,
-    system: { model: 'GS7', pkgName: 'fancyss_mtk_full', pkgVersion: '3.7.5', mem: { totalKb: 2048000, availKb: 1500000, usedPct: 26 }, jffs: { availKb: 12000000 }, conntrack: { count: 500, max: 300000 } },
+    system: { model: 'GS7', pkgName: 'fancyss_mtk_full', pkgVersion: '3.7.6', mem: { totalKb: 2048000, availKb: 1500000, usedPct: 26 }, jffs: { availKb: 12000000 }, conntrack: { count: 500, max: 300000 } },
     runtime: {
       modeName: 'Xray 分流模式', proxyCore: 'xray-core', nodeName: 'Private-Airport-Node-01', nodeType: 'VLESS',
       shunt: { xrayVersion: '26.11.9', xrayCaps: 'fancyss-vnode:v2', deviceGroupCount: 1, ruleGroupCount: 2 },
@@ -386,7 +386,22 @@ test('AddonsApp omits redundant card/noserver toggles, jumps to Nodes on row cha
   assert(!addonsSrc.includes('节点管理使用卡片视图'), 'AddonsApp must not duplicate card view toggle');
   assert(!addonsSrc.includes('节点管理隐藏服务器地址'), 'AddonsApp must not duplicate hideServer toggle');
   assert(addonsSrc.includes('节点列表最大显示行数'), 'AddonsApp must keep max row setting');
-  assert(addonsSrc.includes("if (key === 'row' || (key === 'defaultNodesTab' && value))") && addonsSrc.includes('switchToNodesTab'), 'AddonsApp must jump to Nodes tab after changing row count or enabling defaultNodesTab');
+  assert(addonsSrc.includes("if (key === 'row')") && addonsSrc.includes('switchToNodesTab'), 'AddonsApp must jump to Nodes tab after changing row count');
+  assert(
+    addonsSrc.includes("value: '0', label: '帐号设置（默认）'") &&
+    addonsSrc.includes("value: '1', label: '节点管理'") &&
+    addonsSrc.includes("value: '6', label: '高级分流'") &&
+    addonsSrc.includes("handleUiPrefChange('defaultTab'") &&
+    addonsSrc.includes("else if (key === 'defaultTab')") &&
+    addonsSrc.includes('switchToSelectedDefaultTab(targetTab)'),
+    'AddonsApp default tab dropdown must support Account (0), Nodes (1), Advanced Shunt (6) and switch immediately after saving'
+  );
+  const pageGlueSrc = fs.readFileSync(path.join(repoDir, 'fancyss/res/ss-shunt-page.js'), 'utf8');
+  assert(
+    pageGlueSrc.includes('switchToTab: function (idx)') &&
+    pageGlueSrc.includes('w.fssSwitchTab(idx)'),
+    'ss-shunt-page.js nodesHost must expose switchToTab(idx) backed by window.fssSwitchTab'
+  );
 
   const nodesSrc = fs.readFileSync(path.join(websDir, 'src/components/NodesApp.vue'), 'utf8');
   assert(nodesSrc.includes('tableTargetRows'), 'NodesApp must bind table height to ss_basic_row maxRows');
@@ -395,6 +410,12 @@ test('AddonsApp omits redundant card/noserver toggles, jumps to Nodes on row cha
 
   const hostSrc = fs.readFileSync(path.join(websDir, 'src/runtime/host.js'), 'utf8');
   assert(hostSrc.includes('maxRows:'), 'host.js getNodesState must expose maxRows from ss_basic_row');
+  assert(
+    hostSrc.includes('function normalizeDefaultTab(') &&
+    hostSrc.includes("if (pref === '6') return hasNodes ? 6 : 0;") &&
+    hostSrc.includes('w.fssShuntPage.tab(nextTab)'),
+    'host.js must resolve ss_basic_tablet 0/1/6 with 0-node fallback and sync fssShuntPage.tab on boot'
+  );
 });
 
 // 8. TODO-1: A2 spotlight underline tabs + unified left-aligned KV form baseline
@@ -785,7 +806,7 @@ test('Boot waterfall preloads Vue bundle in <head>, boots synchronously on DOMCo
   // Static <head> stylesheet + defer script for Vue bundle (no query string on CSS!)
   assert(asp.includes('href="/res/app/shunt-v2.css"'), 'ASP must preload /res/app/shunt-v2.css directly in <head>');
   assert(!asp.includes('shunt-v2.css?'), 'ASP must not append query string to /res/app/shunt-v2.css (ASUS httpd 404)');
-  assert(asp.includes('<script defer language="JavaScript" type="text/javascript" src="/res/app/shunt-v2.js?v=3.7.5"></script>'), 'ASP must defer-load /res/app/shunt-v2.js in <head>');
+  assert(asp.includes('<script defer language="JavaScript" type="text/javascript" src="/res/app/shunt-v2.js?v=3.7.6"></script>'), 'ASP must defer-load /res/app/shunt-v2.js in <head>');
 
   // Non-render-blocking flag-emoji font CSS & removal of unused blocking firmware scripts
   assert(asp.includes('href="/res/flag-emoji.css" media="print" onload="this.media=\'all\'"'), 'flag-emoji.css must load non-render-blocking');
@@ -801,8 +822,14 @@ test('Boot waterfall preloads Vue bundle in <head>, boots synchronously on DOMCo
   assert(pageJs.includes('function bundleApiValid(app)'), 'ss-shunt-page.js must validate preloaded bundle via bundleApiValid');
   assert(pageJs.includes('if (bundleApiValid(w.FssShuntV2) && cssMatches(w.FssShuntV2))'), 'ss-shunt-page.js must short-circuit synchronously when <head> preloaded assets match');
 
-  // host.js parallelizes all 4 DBus reads
-  assert(hostJs.includes('function apply_fss_bundle_results(') && hostJs.includes("fetch_dbus_json($, '/_api/ss', { timeout: 0 })") && hostJs.includes("fetch_dbus_json($, '/_api/ss_subprof_')"), 'host.js must fetch /_api/ss, /_api/fss_data, /_api/fss_node, /_api/ss_subprof_ in parallel');
+  // host.js prefers WS dbus-bundle and falls back to parallelizing all 4 HTTP DBus reads
+  assert(
+    hostJs.includes('function apply_fss_bundle_results(')
+      && hostJs.includes('function fetch_dbus_bundle_or_http(')
+      && hostJs.includes("fetch_dbus_json($, '/_api/ss', ssExtraOpts)")
+      && hostJs.includes("fetch_dbus_json($, '/_api/ss_subprof_')"),
+    'host.js must support WS dbus-bundle with parallel /_api/ss, /_api/fss_data, /_api/fss_node, /_api/ss_subprof_ fallback'
+  );
 
   // AccountSettingsApp suppresses empty-node flash before initial DBus hydration finishes
   assert(accSrc.includes('isBootHydrating') && accSrc.includes('fss-acc-hydrating') && accSrc.includes('mainTargetHint') && accSrc.includes('canUseBootVNodeCache'), 'AccountSettingsApp must render instant boot bypass for confirmed main physical node / verified virtual node cache while still gating unknown boot states');
