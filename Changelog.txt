@@ -1,5 +1,15 @@
 fancyss Changelog
 
+3.7.6.1（20270101）
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	chore(release): publish fancyss 3.7.6 stable release packages and indexes
+   - update	feat(web): switch immediately to selected default landing tab after instant save
+   - update	docs(todo): record virtual node fallback_mode=group plan and non-goal for arbitrary nesting (#34034)
+   - update	fix(shunt): replace surrogate-range regex in isText and use codepoint-safe node name truncation
+   - update	feat(web): allow setting Advanced Shunt as default landing tab in UI preferences
+   - update	fix(shunt): auto-rotate manual node edits, break vnode/rule draft deadlock, and recover cleanly from suspended state (node-tool v0.1.103)
+
 3.7.6（20270101）
    - add	新增「本机 SOCKS5」服务（附加功能 → 代理行为）：在 Xray 承载模式下直接开放本机 TCP/UDP SOCKS5 入站，支持自定义端口（冲突自动顺延）、仅 LAN 或 LAN & WAN（WAN 模式强制认证并自动配置防火墙），以及「转发主节点流量」或「转发本地 WAN 流量」（便于多台路由器互联），内置强密码生成与分享链接复制。
    - add	新增本地「国内落地节点」标记（节点管理 → 测速设置 → 测速目标地址）：仅限手动添加的本地节点，标记后自动使用国内测速网址完成测速与健康检查、放行本地 SOCKS5 直连测速，并在故障转移择优时自动避开国内节点，节点列表以精简 `内` 标签标识（#34014）。
