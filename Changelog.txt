@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.7.6.32（20270102）
+   - update	build: version Vue bundle cache from final patched sources
+   - update	fix: invalidate cached auto-update UI bundle on source changes
+   - update	fix: correct Vue plugin auto-update initial state
+   - update	fix: correct plugin auto-update action dispatch
+   - update	fix: align plugin update schedule fallback to 05:30
+   - update	fix: set plugin auto-update UI default to 05:30
+
 3.7.6.31（20270102）
    - update	fix: correct Vue plugin auto-update initial state
    - update	fix: correct plugin auto-update action dispatch
