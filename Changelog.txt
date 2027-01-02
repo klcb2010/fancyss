@@ -1,5 +1,14 @@
 fancyss Changelog
 
+3.7.6.9（20270102）
+   - update	fix: allow upstream service entrypoint during sync
+   - update	fix: skip legacy WAN hook on unified service entrypoint
+   - update	fix: use upstream Xray updater with fork release channel
+   - update	fix: adopt upstream unified service lifecycle
+   - update	fix: remove duplicated workflow tail after release step
+   - update	revert: remove fragile archive pipeline verification
+   - update	fix: simplify archive asset verification without early pipe exit
+
 3.7.6.8（20270102）
    - update	fix: remove duplicated workflow tail after release step
    - update	revert: remove fragile archive pipeline verification
