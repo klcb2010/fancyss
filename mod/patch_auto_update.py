@@ -420,7 +420,7 @@ if rule_script.exists():
     if dispatch_index is not None:
         indent = dispatch_lines[dispatch_index][:len(dispatch_lines[dispatch_index]) - len(dispatch_lines[dispatch_index].lstrip())]
         dispatch_lines[dispatch_index] = indent + 'if [ "$action" = settings ]; then change_cru; elif [ "$action" = auto_settings ]; then change_auto_cru; else rule_worker "$action"; fi'
-        s = "\\n".join(dispatch_lines) + ("\\n" if s.endswith("\\n") else "")
+        s = "\n".join(dispatch_lines) + ("\n" if s.endswith("\n") else "")
         write(rule_script, s)
         print("    ss_rule_update.sh: auto-update cron-only action patched")
     elif any('auto_settings' in line and 'change_auto_cru' in line for line in dispatch_lines):
