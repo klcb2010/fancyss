@@ -650,13 +650,184 @@ jobs:
             echo "ERROR: packages/version.json.js 缺失或为空"
             exit 1
           fi
-          # 前端入口固定引用 /res/app/ 下的两个编译产物，逐个平台检查安装包确实包含它们。
+          # tar 清单先完整写入文件，避免 grep -q 提前关闭管道触发 tar SIGPIPE。
+          listing="$(mktemp)"
+          trap 'rm -f "$listing"' EXIT
           for package in "${expected[@]}"; do
-            tar -tzf "packages/${package}" | grep -Fxq "shadowsocks/res/app/shunt-v2.js" || {
+            tar -tzf "packages/${package}" > "$listing"
+            grep -Eq '(^|/)res/app/shunt-v2\.js
+          echo "全部 7 个平台安装包及版本清单均已生成"
+          ls -lh packages/*.tar.gz packages/version.json.js
+
+      - name: Generate fork release index
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r '.version' packages/version.json.js)
+          VERSION_JSON=$(cat packages/version.json.js)
+          PACKAGES_JSON='{}'
+          for package in packages/fancyss_*.tar.gz; do
+            [ -s "$package" ] || continue
+            file="${package##*/}"
+            key="${file#fancyss_}"
+            key="${key%.tar.gz}"
+            actual_sha=$(sha256sum "$package" | awk '{print $1}')
+            actual_md5=$(md5sum "$package" | awk '{print $1}')
+            sha_key="sha256_${key}"
+            md5_key="md5_${key}"
+            VERSION_JSON=$(jq -c --arg sha_key "$sha_key" --arg md5_key "$md5_key" --arg sha "$actual_sha" --arg md5 "$actual_md5" '. + {($sha_key): $sha, ($md5_key): $md5}' <<< "$VERSION_JSON")
+            size=$(wc -c < "$package" | tr -d '[:space:]')
+            PACKAGES_JSON=$(jq -c --arg key "$key" --arg file "$file" --arg sha "$actual_sha" --argjson size "$size" '. + {($key): {file: $file, sha256: $sha, size: $size}}' <<< "$PACKAGES_JSON")
+          done
+          printf '%s\n' "$VERSION_JSON" > packages/version.json.js
+          if [ "$PACKAGES_JSON" = "{}" ]; then
+            echo "ERROR: 没有可写入 release-index.json 的安装包"
+            exit 1
+          fi
+          PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          NOTES_JSON=$(sed -n '1,30p' Changelog.txt | jq -Rsc 'split("\n") | map(select(length > 0))')
+          jq -n \
+            --arg version "$VERSION" \
+            --arg tag "v${VERSION}" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg published "$PUBLISHED_AT" \
+            --argjson packages "$PACKAGES_JSON" \
+            --argjson notes "$NOTES_JSON" \
+            '{schema:1,name:"fancyss",repo:$repo,updated_at:$published,stable:{version:$version,tag:$tag,prerelease:false,published_at:$published,notes:$notes,packages:$packages},prerelease:null}' \
+            > packages/release-index.json
+          jq -e --arg version "$VERSION" '.repo == "klcb2010/fancyss" and .stable.version == $version and (.stable.packages|length)>0' packages/release-index.json >/dev/null
+          echo "已生成指向 ${GITHUB_REPOSITORY} 的正式版 release-index.json（v${VERSION}）"
+
+      # =========================
+      # 13. release info
+      # =========================
+      - name: Generate release info
+        if: steps.build_decision.outputs.needs_build == 'true'
+        id: release_info
+        run: |
+          VERSION=$(jq -r '.version' packages/version.json.js)
+
+          if [ -z "$VERSION" ] || [ "$VERSION" = "null" ]; then
+            echo "version error"
+            exit 1
+          fi
+
+          TAG_NAME="v${VERSION}"
+          BUILD_TIME=$(TZ='Asia/Shanghai' date +"%Y-%m-%d %H:%M:%S")
+
+          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "release_name=FancySS v${VERSION}" >> $GITHUB_OUTPUT
+          echo "body=构建时间：${BUILD_TIME}" >> $GITHUB_OUTPUT
+
+      # =========================
+      # 14. release
+      # =========================
+      - name: Create Release
+        if: steps.build_decision.outputs.needs_build == 'true'
+        uses: softprops/action-gh-release@v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        with:
+          tag_name: ${{ steps.release_info.outputs.tag_name }}
+          name: ${{ steps.release_info.outputs.release_name }}
+          body: ${{ steps.release_info.outputs.body }}
+          files: |
+            packages/*.tar.gz
+            packages/version.json.js
+            packages/release-index.json
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true
+          generate_release_notes: false
+ "$listing" || {
               echo "ERROR: ${package} 缺少高级分流 JS 资源"
               exit 1
             }
-            tar -tzf "packages/${package}" | grep -Fxq "shadowsocks/res/app/shunt-v2.css" || {
+            grep -Eq '(^|/)res/app/shunt-v2\.css
+          echo "全部 7 个平台安装包及版本清单均已生成"
+          ls -lh packages/*.tar.gz packages/version.json.js
+
+      - name: Generate fork release index
+        if: steps.build_decision.outputs.needs_build == 'true'
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r '.version' packages/version.json.js)
+          VERSION_JSON=$(cat packages/version.json.js)
+          PACKAGES_JSON='{}'
+          for package in packages/fancyss_*.tar.gz; do
+            [ -s "$package" ] || continue
+            file="${package##*/}"
+            key="${file#fancyss_}"
+            key="${key%.tar.gz}"
+            actual_sha=$(sha256sum "$package" | awk '{print $1}')
+            actual_md5=$(md5sum "$package" | awk '{print $1}')
+            sha_key="sha256_${key}"
+            md5_key="md5_${key}"
+            VERSION_JSON=$(jq -c --arg sha_key "$sha_key" --arg md5_key "$md5_key" --arg sha "$actual_sha" --arg md5 "$actual_md5" '. + {($sha_key): $sha, ($md5_key): $md5}' <<< "$VERSION_JSON")
+            size=$(wc -c < "$package" | tr -d '[:space:]')
+            PACKAGES_JSON=$(jq -c --arg key "$key" --arg file "$file" --arg sha "$actual_sha" --argjson size "$size" '. + {($key): {file: $file, sha256: $sha, size: $size}}' <<< "$PACKAGES_JSON")
+          done
+          printf '%s\n' "$VERSION_JSON" > packages/version.json.js
+          if [ "$PACKAGES_JSON" = "{}" ]; then
+            echo "ERROR: 没有可写入 release-index.json 的安装包"
+            exit 1
+          fi
+          PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          NOTES_JSON=$(sed -n '1,30p' Changelog.txt | jq -Rsc 'split("\n") | map(select(length > 0))')
+          jq -n \
+            --arg version "$VERSION" \
+            --arg tag "v${VERSION}" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg published "$PUBLISHED_AT" \
+            --argjson packages "$PACKAGES_JSON" \
+            --argjson notes "$NOTES_JSON" \
+            '{schema:1,name:"fancyss",repo:$repo,updated_at:$published,stable:{version:$version,tag:$tag,prerelease:false,published_at:$published,notes:$notes,packages:$packages},prerelease:null}' \
+            > packages/release-index.json
+          jq -e --arg version "$VERSION" '.repo == "klcb2010/fancyss" and .stable.version == $version and (.stable.packages|length)>0' packages/release-index.json >/dev/null
+          echo "已生成指向 ${GITHUB_REPOSITORY} 的正式版 release-index.json（v${VERSION}）"
+
+      # =========================
+      # 13. release info
+      # =========================
+      - name: Generate release info
+        if: steps.build_decision.outputs.needs_build == 'true'
+        id: release_info
+        run: |
+          VERSION=$(jq -r '.version' packages/version.json.js)
+
+          if [ -z "$VERSION" ] || [ "$VERSION" = "null" ]; then
+            echo "version error"
+            exit 1
+          fi
+
+          TAG_NAME="v${VERSION}"
+          BUILD_TIME=$(TZ='Asia/Shanghai' date +"%Y-%m-%d %H:%M:%S")
+
+          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "release_name=FancySS v${VERSION}" >> $GITHUB_OUTPUT
+          echo "body=构建时间：${BUILD_TIME}" >> $GITHUB_OUTPUT
+
+      # =========================
+      # 14. release
+      # =========================
+      - name: Create Release
+        if: steps.build_decision.outputs.needs_build == 'true'
+        uses: softprops/action-gh-release@v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        with:
+          tag_name: ${{ steps.release_info.outputs.tag_name }}
+          name: ${{ steps.release_info.outputs.release_name }}
+          body: ${{ steps.release_info.outputs.body }}
+          files: |
+            packages/*.tar.gz
+            packages/version.json.js
+            packages/release-index.json
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true
+          generate_release_notes: false
+ "$listing" || {
               echo "ERROR: ${package} 缺少高级分流 CSS 资源"
               exit 1
             }
