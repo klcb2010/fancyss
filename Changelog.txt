@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.4（20270102）
+   - update	fix: patch active custom build node-tool source
+   - update	fix: sync verified node-tool binaries into packages
+   - update	fix: confirm plugin auto-update schedule save
+   - update	fix: correct plugin auto-update cron expression
+   - update	fix: authorize plugin auto-update schedule save
+
 3.7.6.3（20270102）
    - update	fix: sync verified node-tool binaries into packages
    - update	fix: confirm plugin auto-update schedule save
