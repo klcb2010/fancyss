@@ -603,12 +603,13 @@ else:
     print("    ss_cron.sh: plugin auto-update DBus fields already present in cron input loader")
 
 
+
 # Security bridge: action 3 is exclusively the plugin auto-update schedule.
 fields_lib = ROOT / "fancyss/scripts/ss_admin_fields.sh"
 if fields_lib.exists():
     f = read(fields_lib)
-    old = '\\t\\t\\telif $op == "rule-update" and $action == "1" then'
-    new = old + '\\n\\t\\t\\t\\tIN("ss_basic_auto_update","ss_basic_auto_update_time","ss_basic_auto_update_min","ss_basic_auto_update_week","ss_basic_auto_update_day")\\n\\t\\t\\telif $op == "rule-update" and $action == "1" then'
+    old = chr(9) * 3 + 'elif $op == "rule-update" and $action == "1" then'
+    new = old + chr(10) + chr(9) * 4 + 'IN("ss_basic_auto_update","ss_basic_auto_update_time","ss_basic_auto_update_min","ss_basic_auto_update_week","ss_basic_auto_update_day")' + chr(10) + old
     if 'elif $op == "rule-update" and $action == "3" then' not in f:
         if f.count(old) != 1:
             raise SystemExit("ERROR: cannot locate unique rule-update whitelist in ss_admin_fields.sh")
@@ -623,7 +624,8 @@ if rule_script.exists():
         anchor = "2:*:1|2:*:2)"
         if f.count(anchor) != 1:
             raise SystemExit("ERROR: cannot locate rule-update action parser")
-        f = f.replace(anchor, anchor + '\\n\\tcase "$1" in \'\'|*[!0-9]*) exit 1 ;; esac\\n\\taction=auto_settings ;;\\n2:*:3)", 1)
+        injected = anchor + chr(10) + chr(9) + 'case "$1" in \'\'|*[!0-9]*) exit 1 ;; esac' + chr(10) + chr(9) + "action=auto_settings ;;" + chr(10) + "2:*:3)"
+        f = f.replace(anchor, injected, 1)
     old_dispatch = 'if [ "$action" = settings ]; then change_cru; else rule_worker "$action"; fi'
     new_dispatch = 'if [ "$action" = settings ]; then change_cru; elif [ "$action" = auto_settings ]; then change_auto_cru; else rule_worker "$action"; fi'
     if old_dispatch in f:
@@ -633,12 +635,9 @@ if rule_script.exists():
     write(rule_script, f)
     print("    ss_rule_update.sh: action 3 dispatched to auto-update cron handler")
 
-# Ensure the action policy permits only the five schedule fields under action 3.
 policy = ROOT / "fancyss/scripts/ss_admin_policy.sh"
 if policy.exists():
     f = read(policy)
-    old = '2:rule-update) case "$2" in 1|2|3) return 0 ;; *) return 1 ;; esac ;;'
-    if old not in f:
+    if '2:rule-update) case "$2" in 1|2|3) return 0 ;; *) return 1 ;; esac ;;' not in f:
         raise SystemExit("ERROR: rule-update action policy anchor not found")
-    # The policy accepts the action; field-level authorization remains in ss_admin_fields.sh.
-    print("    ss_admin_policy.sh: rule-update action 3 permitted; field whitelist is scoped separately")
+    print("    ss_admin_policy.sh: rule-update action 3 permitted")
