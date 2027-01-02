@@ -527,3 +527,59 @@ if config.exists():
         print("    ssconfig.sh: auto-update scheduler registered at boot")
 else:
     warn("ssconfig.sh not found for boot scheduler")
+
+
+# --------------------------------------------------------------------------
+# 5) Authorize the dedicated plugin auto-update form fields and load them
+#    before applying its cron entry. The action is separately allowlisted
+#    in ss_admin_policy.sh; the field schema must agree with that policy.
+# --------------------------------------------------------------------------
+fields_script = ROOT / "fancyss/scripts/ss_admin_fields.sh"
+if fields_script.exists():
+    fields = read(fields_script)
+    marker = '[fss_auto_update_admin_fields]'
+    if marker not in fields:
+        old = '''\t\t\telif $op == "rule-update" then false'''
+        new = '''\t\t\telif $op == "rule-update" and $action == "3" then
+\t\t\t\tIN("ss_basic_auto_update","ss_basic_auto_update_time","ss_basic_auto_update_min","ss_basic_auto_update_week","ss_basic_auto_update_day")
+\t\t\telif $op == "rule-update" then false'''
+        if fields.count(old) != 1:
+            raise SystemExit("ERROR: ss_admin_fields.sh rule-update field policy anchor not unique")
+        fields = fields.replace(old, new, 1)
+        fields = fields.replace(
+            'elif $op == "rule-update" and $action == "3" then',
+            marker + '\n\t\t\telif $op == "rule-update" and $action == "3" then',
+            1,
+        )
+        write(fields_script, fields)
+        print("    ss_admin_fields.sh: plugin auto-update fields explicitly authorized")
+    else:
+        print("    ss_admin_fields.sh: plugin auto-update field policy already patched")
+else:
+    raise SystemExit("ERROR: ss_admin_fields.sh not found; cannot authorize plugin auto-update settings")
+
+cron_lib = ROOT / "fancyss/scripts/ss_cron.sh"
+if cron_lib.exists():
+    cron = read(cron_lib)
+    marker = "[fss_auto_update_cron_inputs]"
+    if marker not in cron:
+        old = '''\tfor key in ss_basic_rule_update ss_basic_rule_update_time ss_basic_rule_update_min \\
+\t\tss_basic_rule_update_week ss_basic_rule_update_day ss_basic_rule_update_inter_pre \\
+\t\tss_basic_rule_update_inter_hour ss_basic_rule_update_inter_day ss_basic_rule_update_custom \\
+\t\tss_basic_node_update'''
+        new = '''\t# [fss_auto_update_cron_inputs] include the dedicated auto-update form values.
+\tfor key in ss_basic_rule_update ss_basic_rule_update_time ss_basic_rule_update_min \\
+\t\tss_basic_rule_update_week ss_basic_rule_update_day ss_basic_rule_update_inter_pre \\
+\t\tss_basic_rule_update_inter_hour ss_basic_rule_update_inter_day ss_basic_rule_update_custom \\
+\t\tss_basic_auto_update ss_basic_auto_update_time ss_basic_auto_update_min \\
+\t\tss_basic_auto_update_week ss_basic_auto_update_day \\
+\t\tss_basic_node_update'''
+        if cron.count(old) != 1:
+            raise SystemExit("ERROR: ss_cron.sh read_cron_settings input anchor not unique")
+        cron = cron.replace(old, new, 1)
+        write(cron_lib, cron)
+        print("    ss_cron.sh: plugin auto-update DBus fields added to cron input loader")
+    else:
+        print("    ss_cron.sh: plugin auto-update cron inputs already patched")
+else:
+    raise SystemExit("ERROR: ss_cron.sh not found; cannot load plugin auto-update settings")
