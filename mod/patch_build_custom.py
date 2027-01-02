@@ -96,10 +96,10 @@ smartdns_block = """\t# Package the fork's patched SmartDNS build; do not run th
 \t# compressed payload. Pin known-good artifact hashes instead of scanning
 \t# packed bytes for version/help text.
 \twhile read -r expected file; do
-\t\t[ -n "\${expected}" ] || continue
-\t\tactual=$(md5sum "\${SMARTDNS_RELEASE_DIR}/\${file}" | awk '{print $1}')
-\t\t[ "\${actual}" = "\${expected}" ] || {
-\t\t\techo "ERROR: \${file} checksum mismatch (expected \${expected}, got \${actual})"
+\t\t[ -n "${expected}" ] || continue
+\t\tactual=$(md5sum "${SMARTDNS_RELEASE_DIR}/${file}" | awk '{print $1}')
+\t\t[ "${actual}" = "${expected}" ] || {
+\t\t\techo "ERROR: ${file} checksum mismatch (expected ${expected}, got ${actual})"
 \t\t\treturn 1
 \t\t}
 \tdone <<'SMARTDNS_HASHES'
