@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.29（20270102）
+   - update	fix: correct save authorization and action 3 dispatch
+   - update	fix: authorize and dispatch auto-update schedule save action
+   - update	fix: preserve shell line continuation in cron field injection
+   - update	fix: inject auto-update fields into cron loader safely
+   - update	fix: load auto-update cron fields and default to 5:30
+
 3.7.6.28（20270102）
    - update	fix: preserve shell line continuation in cron field injection
    - update	fix: inject auto-update fields into cron loader safely
