@@ -650,6 +650,18 @@ jobs:
             echo "ERROR: packages/version.json.js 缺失或为空"
             exit 1
           fi
+          # 前端入口固定引用 /res/app/ 下的两个编译产物，逐个平台检查安装包确实包含它们。
+          for package in "${expected[@]}}"; do
+            tar -tzf "packages/${package}" | grep -Fxq "shadowsocks/res/app/shunt-v2.js" || {
+              echo "ERROR: ${package} 缺少高级分流 JS 资源"
+              exit 1
+            }
+            tar -tzf "packages/${package}" | grep -Fxq "shadowsocks/res/app/shunt-v2.css" || {
+              echo "ERROR: ${package} 缺少高级分流 CSS 资源"
+              exit 1
+            }
+          done
+          echo "7 个平台均包含高级分流 JS/CSS 运行时资源"
           echo "全部 7 个平台安装包及版本清单均已生成"
           ls -lh packages/*.tar.gz packages/version.json.js
 
