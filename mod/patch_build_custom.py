@@ -75,22 +75,22 @@ start = s.find(smartdns_start)
 end = s.find(smartdns_end, start)
 if start < 0 or end < 0 or s.count(smartdns_start) != 1:
     raise SystemExit("ERROR: SmartDNS packaging block anchor not found or duplicated")
-smartdns_block = """\\t# Rebuild SmartDNS from pinned source and patches for every release build.
-\\t# Do not trust cached binaries: they may predate SMARTDNS_VER_STR.
-\\tlocal ZIG_DIR="${HOME}/.local/zig/zig-x86_64-linux-0.15.2"
-\\tlocal ZIG_BIN="${ZIG_DIR}/zig"
-\\tlocal UPX5="${HOME}/.local/bin/upx-5.0.2"
-\\tlocal UPX4="${HOME}/.local/bin/upx-4.2.4"
-\\tif [ ! -x "${ZIG_BIN}" ]; then
-\\t\\tlocal ZIG_TAR="/tmp/zig-x86_64-linux-0.15.2.tar.xz"
-\\t\\tmkdir -p "${HOME}/.local/zig"
-\\t\\tcurl -fL --retry 3 --retry-delay 2 "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz" -o "${ZIG_TAR}" || return 1
-\\t\\ttar -xJf "${ZIG_TAR}" -C "${HOME}/.local/zig" || return 1
-\\tfi
-\\t[ -x "${ZIG_BIN}" ] && [ -x "${UPX5}" ] && [ -x "${UPX4}" ] || { echo "ERROR: SmartDNS build toolchain is incomplete"; return 1; }
-\\t"${ZIG_BIN}" version | grep -Fx "0.15.2" >/dev/null || { echo "ERROR: unexpected Zig version"; return 1; }
-\\tZIG_BIN="${ZIG_BIN}" UPX5="${UPX5}" UPX4="${UPX4}" bash "${CURR_PATH}/binaries/smartdns/make_latest_minimal.sh" || return 1
-\\t# Package the freshly rebuilt fork SmartDNS; do not run the upstream downloader.
+smartdns_block = """\t# Rebuild SmartDNS from pinned source and patches for every release build.
+\t# Do not trust cached binaries: they may predate SMARTDNS_VER_STR.
+\tlocal ZIG_DIR="${HOME}/.local/zig/zig-x86_64-linux-0.15.2"
+\tlocal ZIG_BIN="${ZIG_DIR}/zig"
+\tlocal UPX5="${HOME}/.local/bin/upx-5.0.2"
+\tlocal UPX4="${HOME}/.local/bin/upx-4.2.4"
+\tif [ ! -x "${ZIG_BIN}" ]; then
+\t\tlocal ZIG_TAR="/tmp/zig-x86_64-linux-0.15.2.tar.xz"
+\t\tmkdir -p "${HOME}/.local/zig"
+\t\tcurl -fL --retry 3 --retry-delay 2 "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz" -o "${ZIG_TAR}" || return 1
+\t\ttar -xJf "${ZIG_TAR}" -C "${HOME}/.local/zig" || return 1
+\tfi
+\t[ -x "${ZIG_BIN}" ] && [ -x "${UPX5}" ] && [ -x "${UPX4}" ] || { echo "ERROR: SmartDNS build toolchain is incomplete"; return 1; }
+\t"${ZIG_BIN}" version | grep -Fx "0.15.2" >/dev/null || { echo "ERROR: unexpected Zig version"; return 1; }
+\tZIG_BIN="${ZIG_BIN}" UPX5="${UPX5}" UPX4="${UPX4}" bash "${CURR_PATH}/binaries/smartdns/make_latest_minimal.sh" || return 1
+\t# Package the freshly rebuilt fork SmartDNS; do not run the upstream downloader.
 \tlocal SMARTDNS_DIR="${CURR_PATH}/binaries/smartdns"
 \tlocal SMARTDNS_VERSION="v48.5-minimal"
 \tlocal SMARTDNS_RELEASE_DIR="${SMARTDNS_DIR}/${SMARTDNS_VERSION}"
