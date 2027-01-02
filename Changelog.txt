@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.26（20270102）
+   - update	fix: avoid duplicate cron input patch anchor
+   - update	Keep admin field patch marker valid inside jq policy
+   - update	Allow plugin auto-update settings through admin field policy
+   - update	Fix auto-update cron save dispatch newline handling
+   - update	Correct zlib release archive SHA256
+
 3.7.6.25（20270102）
    - update	Keep admin field patch marker valid inside jq policy
    - update	Allow plugin auto-update settings through admin field policy
