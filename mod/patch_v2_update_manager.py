@@ -34,7 +34,7 @@ snap_block = """        autoUpdateSchedule: {
           mode: String(db_ss.ss_basic_rule_update || '0'),"""
 if "autoUpdateSchedule:" not in h:
     h = replace_once(h, snap_anchor, snap_block, "Vue update snapshot")
-h = h.replace("String(sched.hour || '4')", "String(sched.hour ?? '4')")
+h = h.replace("String(sched.hour || '4')", "String(sched.hour ?? '5')")
 h = h.replace("String(sched.min || '0')", "String(sched.min ?? '0')")
 if "saveAutoUpdateSchedule(sched)" not in h:
     save_anchor = """    updateRulesNow() {
