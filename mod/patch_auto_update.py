@@ -167,7 +167,7 @@ if asp.exists():
                     + prefix + "\t{ id:'ss_basic_auto_update', type:'select', func:'onchange=\"update_auto_update_visibility();\"', style:'width:auto', options:[[\"1\", \"每天\"], [\"2\", \"每周\"], [\"3\", \"每月\"], [\"0\", \"禁用\"]], value:'1'},\n"
                     + prefix + "\t{ id:'ss_basic_auto_update_week', type:'select', func:'u', style:'width:auto', options:option_rule_week, value:'1'},\n"
                     + prefix + "\t{ id:'ss_basic_auto_update_day', type:'select', func:'u', style:'width:auto', options:option_rule_day, value:'1'},\n"
-                    + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', func:'u', style:'width:auto', options:option_ruleu, value:'4'},\n"
+                    + prefix + "\t{ id:'ss_basic_auto_update_time', type:'select', func:'u', style:'width:auto', options:option_ruleu, value:'5'},\n"
                     + prefix + "\t{ id:'ss_basic_auto_update_min', type:'select', func:'u', style:'width:auto', options:option_rule_min, value:'30'},\n"
                     + prefix + "\t{ suffix: '&nbsp;<a type=\"button\" class=\"ss_btn\" style=\"cursor:pointer\" onclick=\"updatelist(3)\">保存设置</a>' },\n"
                     + prefix + "]},\n"
@@ -195,14 +195,14 @@ if asp.exists():
 CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体
 \tcru d ssautoupdate >/dev/null 2>&1
 \tauto_update_mode="${ss_basic_auto_update:-1}"
-\tauto_update_hour="${ss_basic_auto_update_time:-4}"
+\tauto_update_hour="${ss_basic_auto_update_time:-5}"
 \tauto_update_min="${ss_basic_auto_update_min:-30}"
 \tauto_update_week="${ss_basic_auto_update_week:-1}"
 \tauto_update_day="${ss_basic_auto_update_day:-1}"
 \tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
 \t[ "$auto_update_min" -le 59 ] || auto_update_min=30
-\tcase "$auto_update_hour" in ''|*[!0-9]*) auto_update_hour=4 ;; esac
-\t[ "$auto_update_hour" -le 23 ] || auto_update_hour=4
+\tcase "$auto_update_hour" in ''|*[!0-9]*) auto_update_hour=5 ;; esac
+\t[ "$auto_update_hour" -le 23 ] || auto_update_hour=5
 \tcase "$auto_update_mode" in
 \t\t1) auto_update_schedule="$auto_update_min $auto_update_hour * * *"; auto_update_desc="每天" ;;
 \t\t2) case "$auto_update_week" in 1|2|3|4|5|6|7) ;; *) auto_update_week=1 ;; esac
@@ -225,14 +225,14 @@ CRON_BLOCK_CONFIG = """\t# 定时检查并更新 fancyss 本体
 CRON_BLOCK_CRON = """\t# 定时检查并更新 fancyss 本体
 \tcru d ssautoupdate
 \tauto_update_mode="${ss_basic_auto_update:-1}"
-\tauto_update_hour="${ss_basic_auto_update_time:-4}"
+\tauto_update_hour="${ss_basic_auto_update_time:-5}"
 \tauto_update_min="${ss_basic_auto_update_min:-30}"
 \tauto_update_week="${ss_basic_auto_update_week:-1}"
 \tauto_update_day="${ss_basic_auto_update_day:-1}"
 \tcase "$auto_update_min" in ''|*[!0-9]*) auto_update_min=30 ;; esac
 \t[ "$auto_update_min" -le 59 ] || auto_update_min=30
-\tcase "$auto_update_hour" in ''|*[!0-9]*) auto_update_hour=4 ;; esac
-\t[ "$auto_update_hour" -le 23 ] || auto_update_hour=4
+\tcase "$auto_update_hour" in ''|*[!0-9]*) auto_update_hour=5 ;; esac
+\t[ "$auto_update_hour" -le 23 ] || auto_update_hour=5
 \tcase "$auto_update_mode" in
 \t\t1) auto_update_schedule="$auto_update_min $auto_update_hour * * *" ;;
 \t\t2) case "$auto_update_week" in 1|2|3|4|5|6|7) ;; *) auto_update_week=1 ;; esac
@@ -338,7 +338,7 @@ if partial.exists():
 AUTO_CRU_FUNCTION = """# [fss_auto_update_cru] Apply only the plugin auto-update cron entry.
 auto_update_cron_expr() {
 \tlocal mode="${ss_basic_auto_update:-1}"
-\tlocal hour="${ss_basic_auto_update_time:-4}"
+\tlocal hour="${ss_basic_auto_update_time:-5}"
 \tlocal min="${ss_basic_auto_update_min:-30}"
 \tlocal week="${ss_basic_auto_update_week:-1}"
 \tlocal day="${ss_basic_auto_update_day:-1}"
@@ -463,7 +463,7 @@ register_auto_update_cron() {
 	week="$(dbus get ss_basic_auto_update_week 2>/dev/null)"; [ -n "$week" ] || week=1
 	day="$(dbus get ss_basic_auto_update_day 2>/dev/null)"; [ -n "$day" ] || day=1
 	cru d ssautoupdate >/dev/null 2>&1 || :
-	case "$hour" in ''|*[!0-9]*) hour=4 ;; esac
+	case "$hour" in ''|*[!0-9]*) hour=5 ;; esac
 	[ "$hour" -le 23 ] || hour=4
 	case "$min" in ''|*[!0-9]*) min=30 ;; esac
 	[ "$min" -le 59 ] || min=30
@@ -561,7 +561,9 @@ else:
 cron_lib = ROOT / "fancyss/scripts/ss_cron.sh"
 if cron_lib.exists():
     cron = read(cron_lib)
-    marker = "[fss_auto_update_cron_inputs]"
+    read_start = cron.find("read_cron_settings() {")
+    read_end = cron.find("\\n}", read_start)
+    read_block = cron[read_start:read_end] if read_start >= 0 and read_end >= 0 else ""
     required_keys = (
         "ss_basic_auto_update",
         "ss_basic_auto_update_time",
@@ -569,12 +571,17 @@ if cron_lib.exists():
         "ss_basic_auto_update_week",
         "ss_basic_auto_update_day",
     )
-    read_start = cron.find("read_cron_settings() {")
-    read_end = cron.find("\\n}", read_start)
-    read_block = cron[read_start:read_end] if read_start >= 0 and read_end >= 0 else ""
-    if all(key in read_block for key in required_keys):
-        print("    ss_cron.sh: plugin auto-update DBus fields already present in cron input loader")
+    missing = [key for key in required_keys if key not in read_block]
+    if missing:
+        node_key = "\\t\\tss_basic_node_update"
+        if read_block.count(node_key) != 1:
+            raise SystemExit("ERROR: ss_cron.sh cannot locate unique node-update key in read_cron_settings")
+        insert = "\\t\\t" + " ".join(required_keys) + " \\\\n"
+        updated_block = read_block.replace(node_key, insert + node_key, 1)
+        cron = cron[:read_start] + updated_block + cron[read_end:]
+        write(cron_lib, cron)
+        print("    ss_cron.sh: plugin auto-update DBus fields added to cron input loader")
     else:
-        raise SystemExit("ERROR: ss_cron.sh read_cron_settings is missing plugin auto-update DBus fields")
+        print("    ss_cron.sh: plugin auto-update DBus fields already present in cron input loader")
 else:
     raise SystemExit("ERROR: ss_cron.sh not found; cannot load plugin auto-update settings")
