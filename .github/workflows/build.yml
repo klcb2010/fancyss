@@ -650,12 +650,21 @@ jobs:
             echo "ERROR: packages/version.json.js 缺失或为空"
             exit 1
           fi
-          # tar 清单先完整写入文件，避免 grep -q 提前关闭管道触发 tar SIGPIPE。
+          # 先完整生成 tar 清单，再用文件匹配，避免 tar/grep 管道 SIGPIPE。
           listing="$(mktemp)"
           trap 'rm -f "$listing"' EXIT
           for package in "${expected[@]}"; do
             tar -tzf "packages/${package}" > "$listing"
-            grep -Eq '(^|/)res/app/shunt-v2\.js
+            grep -F "res/app/shunt-v2.js" "$listing" >/dev/null || {
+              echo "ERROR: ${package} 缺少高级分流 JS 资源"
+              exit 1
+            }
+            grep -F "res/app/shunt-v2.css" "$listing" >/dev/null || {
+              echo "ERROR: ${package} 缺少高级分流 CSS 资源"
+              exit 1
+            }
+          done
+          echo "7 个平台均包含高级分流 JS/CSS 运行时资源"
           echo "全部 7 个平台安装包及版本清单均已生成"
           ls -lh packages/*.tar.gz packages/version.json.js
 
