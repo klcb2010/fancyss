@@ -592,7 +592,7 @@ if missing:
         raise SystemExit("ERROR: for-key list not found inside read_cron_settings()")
     prefix = "\tfor key in "
     original = cron_lines[key_line][len(prefix):]
-    cron_lines[key_line] = prefix + " ".join(required_keys) + " \\\\n"
+    cron_lines[key_line] = prefix + " ".join(required_keys) + " " + chr(92) + "\n"
     cron_lines.insert(key_line + 1, "\t\t" + original)
     updated_block = "".join(cron_lines[func_start:func_end + 2])
     if any(key not in updated_block for key in required_keys):
