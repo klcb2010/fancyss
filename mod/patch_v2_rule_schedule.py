@@ -102,7 +102,7 @@ if "fss_rule_schedule_simple_v2" not in v:
     v = remove_select(v, '<select v-if="showRuleInterHour"')
     v = remove_select(v, '<select v-if="showRuleInterDay"')
     v = remove_select(v, '<select v-if="showRuleInter"')
-    v = remove_input(v, '              v-if="showRuleCustom"')
+    v = remove_input(v, '<input\n              v-if="showRuleCustom"')
     v = v.replace(
         "  if (ruleSched.value.mode === '5' && ruleSchedulePreview.value.normalizedCustom) {\n    ruleSched.value.custom = ruleSchedulePreview.value.normalizedCustom;\n  }\n",
         "",
