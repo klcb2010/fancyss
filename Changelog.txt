@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.22（20270102）
+   - update	Fix SmartDNS build script tab escaping
+   - update	Rebuild patched SmartDNS during release packaging
+   - update	Match auto-update save dispatch by source line
+   - update	Fix plugin auto-update settings save dispatch
+   - update	Validate lifecycle shell syntax after mod injection
+
 3.7.6.21（20270102）
    - update	Rebuild patched SmartDNS during release packaging
    - update	Match auto-update save dispatch by source line
