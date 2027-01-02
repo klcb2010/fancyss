@@ -621,10 +621,14 @@ rule_script = ROOT / "fancyss/scripts/ss_rule_update.sh"
 if rule_script.exists():
     f = read(rule_script)
     if "2:*:3)" not in f:
-        anchor = "2:*:1|2:*:2)"
+        anchor = ("2:*:1|2:*:2)" + chr(10)
+                  + chr(9) + 'case "$1" in \'\'|*[!0-9]*) exit 1 ;; esac' + chr(10)
+                  + chr(9) + 'action=update; [ "$2" != 1 ] || action=settings ;;')
         if f.count(anchor) != 1:
-            raise SystemExit("ERROR: cannot locate rule-update action parser")
-        injected = anchor + chr(10) + chr(9) + 'case "$1" in \'\'|*[!0-9]*) exit 1 ;; esac' + chr(10) + chr(9) + "action=auto_settings ;;" + chr(10) + "2:*:3)"
+            raise SystemExit("ERROR: cannot locate unique rule-update action parser")
+        injected = (anchor + chr(10) + "2:*:3)" + chr(10)
+                    + chr(9) + 'case "$1" in \'\'|*[!0-9]*) exit 1 ;; esac' + chr(10)
+                    + chr(9) + "action=auto_settings ;;")
         f = f.replace(anchor, injected, 1)
     old_dispatch = 'if [ "$action" = settings ]; then change_cru; else rule_worker "$action"; fi'
     new_dispatch = 'if [ "$action" = settings ]; then change_cru; elif [ "$action" = auto_settings ]; then change_auto_cru; else rule_worker "$action"; fi'
