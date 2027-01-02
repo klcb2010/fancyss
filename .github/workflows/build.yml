@@ -651,7 +651,7 @@ jobs:
             exit 1
           fi
           # 前端入口固定引用 /res/app/ 下的两个编译产物，逐个平台检查安装包确实包含它们。
-          for package in "${expected[@]}}"; do
+          for package in "${expected[@]}"; do
             tar -tzf "packages/${package}" | grep -Fxq "shadowsocks/res/app/shunt-v2.js" || {
               echo "ERROR: ${package} 缺少高级分流 JS 资源"
               exit 1
