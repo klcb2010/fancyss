@@ -80,8 +80,8 @@ smartdns_block = """\t# Package the fork's patched SmartDNS build; do not run th
 \tlocal SMARTDNS_VERSION="v48.5-minimal"
 \tlocal SMARTDNS_RELEASE_DIR="${SMARTDNS_DIR}/${SMARTDNS_VERSION}"
 \t# Pin the custom release marker after any upstream refresh attempt.
-\tprintf '%s\\\\n' "${SMARTDNS_VERSION}" > "${SMARTDNS_DIR}/latest.txt"
-\t[ "$(tr -d '\\\\r\\\\n' < "${SMARTDNS_DIR}/latest.txt")" = "${SMARTDNS_VERSION}" ] || {
+\tprintf '%s\n' "${SMARTDNS_VERSION}" > "${SMARTDNS_DIR}/latest.txt"
+\t[ "$(tr -d '\r\n' < "${SMARTDNS_DIR}/latest.txt")" = "${SMARTDNS_VERSION}" ] || {
 \t\techo "ERROR: failed to pin SmartDNS latest.txt to ${SMARTDNS_VERSION}"
 \t\treturn 1
 \t}
