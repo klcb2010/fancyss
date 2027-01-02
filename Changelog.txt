@@ -1,5 +1,14 @@
 fancyss Changelog
 
+3.7.6.8（20270102）
+   - update	fix: remove duplicated workflow tail after release step
+   - update	revert: remove fragile archive pipeline verification
+   - update	fix: simplify archive asset verification without early pipe exit
+   - update	build: validate advanced shunt page asset references
+   - update	fix: repair archive asset verification script
+   - update	fix: avoid tar SIGPIPE during asset verification
+   - update	fix: remove complete legacy custom-hour input element
+
 3.7.6.7（20270102）
    - update	fix: remove complete legacy custom-hour input element
    - update	fix: correct package verification loop
