@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.16（20270102）
+   - update	Verify packed SmartDNS with pinned artifact hashes
+   - update	Correct SmartDNS shell escape sequences
+   - update	Pin patched SmartDNS release marker during packaging
+   - update	fix: correct rollback registration patch expansion
+   - update	fix: recover module registration after failed install rollback
+
 3.7.6.15（20270102）
    - update	Correct SmartDNS shell escape sequences
    - update	Pin patched SmartDNS release marker during packaging
