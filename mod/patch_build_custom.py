@@ -79,9 +79,10 @@ smartdns_block = """\t# Package the fork's patched SmartDNS build; do not run th
 \tlocal SMARTDNS_DIR="${CURR_PATH}/binaries/smartdns"
 \tlocal SMARTDNS_VERSION="v48.5-minimal"
 \tlocal SMARTDNS_RELEASE_DIR="${SMARTDNS_DIR}/${SMARTDNS_VERSION}"
-\t[ -s "${SMARTDNS_DIR}/latest.txt" ] || { echo "ERROR: SmartDNS version marker missing"; return 1; }
+\t# Pin the custom release marker after any upstream refresh attempt.
+\tprintf '%s\\\\n' "${SMARTDNS_VERSION}" > "${SMARTDNS_DIR}/latest.txt"
 \t[ "$(tr -d '\\\\r\\\\n' < "${SMARTDNS_DIR}/latest.txt")" = "${SMARTDNS_VERSION}" ] || {
-\t\techo "ERROR: SmartDNS latest.txt must select ${SMARTDNS_VERSION}"
+\t\techo "ERROR: failed to pin SmartDNS latest.txt to ${SMARTDNS_VERSION}"
 \t\treturn 1
 \t}
 \tfor file in smartdns_arm64 smartdns_armv5te smartdns_armv7a smartdns_armv7hf; do
