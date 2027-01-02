@@ -9,10 +9,6 @@ if not target.exists():
     raise SystemExit("ERROR: build-custom.sh not found")
 
 s = target.read_text(encoding="utf-8", errors="surrogateescape")
-if "fss_keep_upstream_update" in s:
-    print("    build-custom.sh: upstream update backend preservation already patched")
-    sys.exit(0)
-
 old = '    cp -f "${CURR_PATH}/ss_update.sh" "${CURR_PATH}/fancyss/scripts/ss_update.sh" || exit 1\n'
 new = """    # fss_keep_upstream_update: mod now patches fancyss/scripts/ss_update.sh directly.
     # Keep the legacy root override optional so it cannot replace the Vue RPC backend.
@@ -22,9 +18,12 @@ new = """    # fss_keep_upstream_update: mod now patches fancyss/scripts/ss_upda
         echo ">>> keep mod-patched upstream ss_update.sh"
     fi
 """
-if s.count(old) != 1:
-    raise SystemExit("ERROR: build-custom.sh updater copy anchor not found")
-s = s.replace(old, new, 1)
+if "fss_keep_upstream_update" not in s:
+    if s.count(old) != 1:
+        raise SystemExit("ERROR: build-custom.sh updater copy anchor not found")
+    s = s.replace(old, new, 1)
+else:
+    print("    build-custom.sh: updater preservation already patched")
 old_node = """\tlocal NODETOOL_VER="v0.1.1"
 \tcp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-mtk/node-tool
 \tcp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-hnd_v8/node-tool
