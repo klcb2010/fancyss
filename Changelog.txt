@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.20（20270102）
+   - update	Match auto-update save dispatch by source line
+   - update	Fix plugin auto-update settings save dispatch
+   - update	Validate lifecycle shell syntax after mod injection
+   - update	Fix lifecycle patch duplicate closing brace
+   - update	Use SmartDNS release checksum manifest as source of truth
+
 3.7.6.19（20270102）
    - update	Validate lifecycle shell syntax after mod injection
    - update	Fix lifecycle patch duplicate closing brace
