@@ -25,8 +25,8 @@ snap_anchor = """        ruleSchedule: {
           mode: String(db_ss.ss_basic_rule_update || '0'),"""
 snap_block = """        autoUpdateSchedule: {
           mode: String(db_ss.ss_basic_auto_update || '1'),
-          hour: String(db_ss.ss_basic_auto_update_time || '4'),
-          min: String(db_ss.ss_basic_auto_update_min || '30'),
+          hour: String(db_ss.ss_basic_auto_update_time ?? '5'),
+          min: String(db_ss.ss_basic_auto_update_min ?? '30'),
           week: String(db_ss.ss_basic_auto_update_week || '1'),
           day: String(db_ss.ss_basic_auto_update_day || '1'),
         },
@@ -41,7 +41,7 @@ if "saveAutoUpdateSchedule(sched)" not in h:
       db_ss.ss_basic_action = '8';"""
     save_block = """    saveAutoUpdateSchedule(sched) {
       const mode = String(sched.mode ?? '0');
-      const hour = String(sched.hour ?? '4');
+      const hour = String(sched.hour ?? '5');
       const min = String(sched.min ?? '30');
       const week = String(sched.week ?? '1');
       const day = String(sched.day ?? '1');
@@ -164,7 +164,7 @@ template_block = """    <section class="fss-kv-card">
               <span>{{ autoUpdateSaving ? '保存中…' : '保存设置' }}</span>
             </button>
           </div>
-          <div class="fss-sched-preview">默认每天 04:30 检查正式版更新；禁用后不会注册自动更新任务。</div>
+          <div class="fss-sched-preview">默认每天 05:30 检查正式版更新；禁用后不会注册自动更新任务。</div>
         </div>
       </div>
       <template v-if="!noNodes">"""
