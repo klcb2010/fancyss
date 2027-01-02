@@ -41,12 +41,9 @@ ZLIB_TAR="${CACHE_DIR}/zlib-${ZLIB_VER}.tar.gz"
 
 fetch_if_missing "https://github.com/pymumu/smartdns/archive/refs/tags/${SMARTDNS_TAG}.tar.gz" "${SMARTDNS_TAR}"
 fetch_if_missing "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VER}/openssl-${OPENSSL_VER}.tar.gz" "${OPENSSL_TAR}"
-# Reuse curl's cached zlib if present
-if [ -s "${SCRIPT_DIR}/../curl/.cache/zlib-${ZLIB_VER}.tar.gz" ] && [ ! -s "${ZLIB_TAR}" ]; then
-	cp -f "${SCRIPT_DIR}/../curl/.cache/zlib-${ZLIB_VER}.tar.gz" "${ZLIB_TAR}"
-else
-	fetch_if_missing "https://github.com/madler/zlib/releases/download/v${ZLIB_VER}/zlib-${ZLIB_VER}.tar.gz" "${ZLIB_TAR}"
-fi
+# Fetch the exact pinned upstream release archive. Do not reuse another
+# component's cache: it may be a different archive format/repackaging.
+fetch_if_missing "https://github.com/madler/zlib/releases/download/v${ZLIB_VER}/zlib-${ZLIB_VER}.tar.gz" "${ZLIB_TAR}"
 
 # Pin the archives used to reproduce the bundled patch set. A custom
 # upstream version requires an explicit change of the source lock.
