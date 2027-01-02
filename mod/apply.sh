@@ -57,10 +57,10 @@ import re
 import sys
 root = pathlib.Path(sys.argv[1])
 sources = [root / "webs/src/runtime/host.js", root / "webs/src/components/UpdateManagerApp.vue"]
-digest = hashlib.sha256("\\n".join(p.read_text(encoding="utf-8") for p in sources).encode("utf-8")).hexdigest()[:16]
+digest = hashlib.sha256("\n".join(p.read_text(encoding="utf-8") for p in sources).encode("utf-8")).hexdigest()[:16]
 page_path = root / "fancyss/webs/Module_shadowsocks.asp"
 page = page_path.read_text(encoding="utf-8", errors="surrogateescape")
-pattern = re.compile(r'(src="/res/app/shunt-v2\\.js\\?v=)[^"]+(")')
+pattern = re.compile(r'(src="/res/app/shunt-v2\.js\?v=)[^"]+(")')
 page, count = pattern.subn(lambda m: m.group(1) + "mod-" + digest + m.group(2), page)
 if count != 1:
     raise SystemExit("ERROR: expected exactly one shunt-v2.js cache URL, found " + str(count))
