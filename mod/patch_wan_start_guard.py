@@ -16,6 +16,12 @@ if not target.is_file():
     raise SystemExit("ERROR: ssconfig.sh not found")
 
 text = target.read_text(encoding="utf-8", errors="surrogateescape")
+# The new upstream service entrypoint delegates start/start_nat/restart to host_service.
+# Its verified runtime ledger and transaction checks replace the legacy ssconfig WAN fast path.
+if 'host_service "$@"' in text and "All lifecycle actions are handled uniformly" in text:
+    print("    ssconfig.sh: upstream host_service lifecycle detected; legacy WAN patch skipped")
+    raise SystemExit(0)
+
 if marker in text:
     required = (
         "/koolshare/scripts/ss_wan_start_guard.sh",
