@@ -262,6 +262,9 @@ for path, block in targets:
         continue
     s = read(path)
     changed = False
+    if path.name == "ssconfig.sh" and 'host_service "$@"' in s:
+        print("    ssconfig.sh: boot auto-update is injected into host_service entrypoint below")
+        continue
 
     if MARK in s:
         print("    %s: cron block already patched" % path.name)
@@ -447,58 +450,75 @@ else:
 # Register plugin updates at boot even when the proxy service itself is disabled.
 AUTO_BOOT_CRON_FUNCTION = """# [fss_auto_update_boot] keep plugin updates independent from proxy enable state.
 register_auto_update_cron() {
-\tlocal mode="${ss_basic_auto_update:-1}"
-\tlocal hour="${ss_basic_auto_update_time:-4}"
-\tlocal min="${ss_basic_auto_update_min:-30}"
-\tlocal week="${ss_basic_auto_update_week:-1}"
-\tlocal day="${ss_basic_auto_update_day:-1}"
-\tlocal schedule=""
-\tcru d ssautoupdate >/dev/null 2>&1 || :
-\tcase "$hour" in ''|*[!0-9]*) hour=4 ;; esac
-\t[ "$hour" -le 23 ] || hour=4
-\tcase "$min" in ''|*[!0-9]*) min=30 ;; esac
-\t[ "$min" -le 59 ] || min=30
-\tcase "$mode" in
-\t1) schedule="$min $hour * * *" ;;
-\t2)
-\t\tcase "$week" in 1|2|3|4|5|6|7) ;; *) week=1 ;; esac
-\t\t[ "$week" != 7 ] || week=0
-\t\tschedule="$min $hour * * $week"
-\t\t;;
-\t3)
-\t\tcase "$day" in ''|*[!0-9]*) day=1 ;; esac
-\t\t[ "$day" -ge 1 ] && [ "$day" -le 31 ] || day=1
-\t\tschedule="$min $hour $day * *"
-\t\t;;
-\tesac
-\tif [ -n "$schedule" ]; then
-\t\tcru a ssautoupdate "$schedule /bin/sh /koolshare/scripts/ss_update.sh 0 scheduled"
-\tfi
+	local mode hour min week day schedule=""
+	type cru >/dev/null 2>&1 || return 0
+	mode="$(dbus get ss_basic_auto_update 2>/dev/null)"; [ -n "$mode" ] || mode=1
+	hour="$(dbus get ss_basic_auto_update_time 2>/dev/null)"; [ -n "$hour" ] || hour=4
+	min="$(dbus get ss_basic_auto_update_min 2>/dev/null)"; [ -n "$min" ] || min=30
+	week="$(dbus get ss_basic_auto_update_week 2>/dev/null)"; [ -n "$week" ] || week=1
+	day="$(dbus get ss_basic_auto_update_day 2>/dev/null)"; [ -n "$day" ] || day=1
+	cru d ssautoupdate >/dev/null 2>&1 || :
+	case "$hour" in ''|*[!0-9]*) hour=4 ;; esac
+	[ "$hour" -le 23 ] || hour=4
+	case "$min" in ''|*[!0-9]*) min=30 ;; esac
+	[ "$min" -le 59 ] || min=30
+	case "$mode" in
+	1) schedule="$min $hour * * *" ;;
+	2)
+		case "$week" in 1|2|3|4|5|6|7) ;; *) week=1 ;; esac
+		[ "$week" != 7 ] || week=0
+		schedule="$min $hour * * $week"
+		;;
+	3)
+		case "$day" in ''|*[!0-9]*) day=1 ;; esac
+		[ "$day" -ge 1 ] && [ "$day" -le 31 ] || day=1
+		schedule="$min $hour $day * *"
+		;;
+	esac
+	if [ -n "$schedule" ]; then
+		cru a ssautoupdate "$schedule /bin/sh /koolshare/scripts/ss_update.sh 0 scheduled"
+	fi
 }
 """
 config = ROOT / "fancyss/ss/ssconfig.sh"
 if config.exists():
     s = read(config)
-    if "[fss_auto_update_boot]" not in s:
-        anchor = "write_cron_job() {\n"
-        if s.count(anchor) == 1:
-            s = s.replace(anchor, AUTO_BOOT_CRON_FUNCTION + "\n" + anchor, 1)
+    if 'host_service "$@"' in s:
+        if "[fss_auto_update_boot]" not in s:
+            source_anchor = '. /koolshare/scripts/ss_log.sh\n'
+            action_anchor = '\thost_service "$@"\n'
+            if s.count(source_anchor) != 1:
+                raise SystemExit("ERROR: ssconfig.sh log source anchor not unique for boot auto-update")
+            if s.count(action_anchor) != 1:
+                raise SystemExit("ERROR: ssconfig.sh host_service dispatch anchor not unique for boot auto-update")
+            s = s.replace(source_anchor, source_anchor + AUTO_BOOT_CRON_FUNCTION + "\n", 1)
+            call = '\t\tcase "$SERVICE_ACTION" in\n\t\tstart|start_nat|restart|apply) register_auto_update_cron ;;\n\t\tesac\n'
+            s = s.replace(action_anchor, call + action_anchor, 1)
+            write(config, s)
+            print("    ssconfig.sh: auto-update scheduler registered before host_service (even when proxy disabled)")
         else:
-            warn("ssconfig.sh: write_cron_job anchor not found for boot scheduler")
-    start_anchor = """start)
+            print("    ssconfig.sh: host_service auto-update boot scheduler already patched")
+    else:
+        if "[fss_auto_update_boot]" not in s:
+            anchor = "write_cron_job() {\n"
+            if s.count(anchor) == 1:
+                s = s.replace(anchor, AUTO_BOOT_CRON_FUNCTION + "\n" + anchor, 1)
+            else:
+                warn("ssconfig.sh: write_cron_job anchor not found for boot scheduler")
+        start_anchor = """start)
 \t# start on wan-start
 \tset_lock
 \tif [ "$ss_basic_enable" == "1" ]; then"""
-    start_new = """start)
+        start_new = """start)
 \t# start on wan-start
 \tset_lock
 \tregister_auto_update_cron
 \tif [ "$ss_basic_enable" == "1" ]; then"""
-    if start_anchor in s:
-        s = s.replace(start_anchor, start_new, 1)
-    elif "register_auto_update_cron" not in s:
-        warn("ssconfig.sh: boot scheduler call anchor not found")
-    write(config, s)
-    print("    ssconfig.sh: auto-update scheduler registered at boot")
+        if start_anchor in s:
+            s = s.replace(start_anchor, start_new, 1)
+        elif "register_auto_update_cron" not in s:
+            warn("ssconfig.sh: boot scheduler call anchor not found")
+        write(config, s)
+        print("    ssconfig.sh: auto-update scheduler registered at boot")
 else:
     warn("ssconfig.sh not found for boot scheduler")
