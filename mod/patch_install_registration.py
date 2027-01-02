@@ -38,6 +38,6 @@ new = r'''fss_recover_center() {
 		[ "$(dbus get softcenter_module_shadowsocks_version 2>/dev/null)" = "$version" ] &&
 		[ "$(dbus get softcenter_module_shadowsocks_name 2>/dev/null)" = "shadowsocks" ]
 }'''
-text = text[:start] + new + text[end:]
+text = text[:start] + new + text[end + 2:]
 target.write_text(text, encoding="utf-8", errors="surrogateescape")
 print("    ss_lifecycle.sh: rollback registration recovery patched")
