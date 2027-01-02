@@ -92,6 +92,31 @@ sync_binary(){
 	cp -rf ${CURR_PATH}/binaries/tuic-client/${TUIC_VERSION}/tuic-client_armv7 ${CURR_PATH}/fancyss/bin-qca/tuic-client
 	cp -rf ${CURR_PATH}/binaries/tuic-client/${TUIC_VERSION}/tuic-client_armv7 ${CURR_PATH}/fancyss/bin-arm/tuic-client
 
+	# Sync the pinned node-tool release; old platform mirrors were never refreshed.
+	local NODE_TOOL_DIR="$CURR_PATH/binaries/node-tool"
+	local NODE_TOOL_VERSION
+	NODE_TOOL_VERSION=$(find "$NODE_TOOL_DIR" -maxdepth 1 -type f -name 'node-tool-v*-linux-aarch64' -printf '%f\n' | sed -E 's/^node-tool-v(.*)-linux-aarch64$/\1/' | sort -V | tail -n 1)
+	[ -n "$NODE_TOOL_VERSION" ] || { echo "ERROR: no pinned node-tool release found" >&2; return 1; }
+	local NODE_TOOL_SUMS="$NODE_TOOL_DIR/SHA256SUMS-v$NODE_TOOL_VERSION"
+	[ -s "$NODE_TOOL_SUMS" ] || { echo "ERROR: missing node-tool checksum manifest: $NODE_TOOL_SUMS" >&2; return 1; }
+	(cd "$NODE_TOOL_DIR" && sha256sum -c "SHA256SUMS-v$NODE_TOOL_VERSION") || { echo "ERROR: node-tool checksum verification failed" >&2; return 1; }
+	local NODE_TOOL_HOST="$NODE_TOOL_DIR/node-tool-v$NODE_TOOL_VERSION-linux-x86_64"
+	local NODE_TOOL_HELP NODE_TOOL_REPORTED_VERSION
+	NODE_TOOL_REPORTED_VERSION=$("$NODE_TOOL_HOST" version 2>&1) || { echo "ERROR: node-tool cannot report version" >&2; return 1; }
+	[[ "$NODE_TOOL_REPORTED_VERSION" == *"$NODE_TOOL_VERSION"* ]] || { echo "ERROR: node-tool version mismatch: $NODE_TOOL_REPORTED_VERSION" >&2; return 1; }
+	NODE_TOOL_HELP=$("$NODE_TOOL_HOST" 2>&1 || true)
+	printf '%s\n' "$NODE_TOOL_HELP" | grep -q 'shunt-journal' || { echo "ERROR: node-tool lacks required shunt-journal command" >&2; return 1; }
+	echo ">>> verified node-tool $NODE_TOOL_VERSION includes shunt-journal"
+	local platform abi
+	for platform in mtk hnd_v8 ipq64; do cp -f "$NODE_TOOL_DIR/node-tool-v$NODE_TOOL_VERSION-linux-aarch64" "$CURR_PATH/fancyss/bin-$platform/node-tool"; done
+	for platform in hnd qca; do cp -f "$NODE_TOOL_DIR/node-tool-v$NODE_TOOL_VERSION-linux-armv7hf" "$CURR_PATH/fancyss/bin-$platform/node-tool"; done
+	cp -f "$NODE_TOOL_DIR/node-tool-v$NODE_TOOL_VERSION-linux-armv7a" "$CURR_PATH/fancyss/bin-ipq32/node-tool"
+	cp -f "$NODE_TOOL_DIR/node-tool-v$NODE_TOOL_VERSION-linux-armv5te" "$CURR_PATH/fancyss/bin-arm/node-tool"
+	for platform in mtk hnd_v8 ipq64 hnd qca ipq32 arm; do
+		case "$platform" in mtk|hnd_v8|ipq64) abi=aarch64 ;; hnd|qca) abi=armv7hf ;; ipq32) abi=armv7a ;; arm) abi=armv5te ;; esac
+		cmp -s "$NODE_TOOL_DIR/node-tool-v$NODE_TOOL_VERSION-linux-$abi" "$CURR_PATH/fancyss/bin-$platform/node-tool" || { echo "ERROR: stale node-tool mirror for $platform" >&2; return 1; }
+	done
+
 	python3 -B "$CURR_PATH/scripts/release_tools.py" --sync
 }
 
