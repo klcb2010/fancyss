@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Restore the fork's update schedule controls in the upstream shunt-v2 Vue UI."""
-import hashlib
 import pathlib
 import re
 import sys
@@ -176,17 +175,3 @@ v = v.replace('<HintLabel text="规则定时更新" hint-key="rule_schedule" />'
 write(view, v)
 print("    Vue update manager: plugin and rule schedule controls ready")
 
-# The Vue source is bundled into shunt-v2.js. Derive the URL revision from
-# the patched source so every UI/backend bridge change invalidates browser cache.
-asp = ROOT / "fancyss/webs/Module_shadowsocks.asp"
-if asp.exists():
-    page = read(asp)
-    host_source = read(host)
-    view_source = read(view)
-    revision = hashlib.sha256((host_source + "\n" + view_source).encode("utf-8")).hexdigest()[:16]
-    pattern = re.compile(r'(<script[^>]+src="/res/app/shunt-v2\.js\?v=)[^"]+("></script>)')
-    page, count = pattern.subn(lambda m: m.group(1) + "mod-" + revision + m.group(2), page, count=1)
-    if count != 1:
-        raise SystemExit("ERROR: shunt-v2.js script reference not found or duplicated; refusing stale UI bundle")
-    write(asp, page)
-    print("    Vue bundle cache revision: mod-" + revision)
