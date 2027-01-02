@@ -66,5 +66,58 @@ if old_node not in s:
 else:
     s = s.replace(old_node, new_node, 1)
     print("    build-custom.sh: node-tool now uses verified latest release")
+
+# Keep the patched SmartDNS build out of the upstream release refresh path.
+# The custom binary carries the joint-cache and on-demand ipset extensions.
+smartdns_start = "# Refresh SmartDNS from the official stable release before packaging."
+smartdns_end = "\t# Confirm each packaged Xray copy matches its verified source binary."
+start = s.find(smartdns_start)
+end = s.find(smartdns_end, start)
+if start < 0 or end < 0 or s.count(smartdns_start) != 1:
+    raise SystemExit("ERROR: SmartDNS packaging block anchor not found or duplicated")
+smartdns_block = """\t# Package the fork's patched SmartDNS build; do not run the upstream downloader.
+\tlocal SMARTDNS_DIR="\${CURR_PATH}/binaries/smartdns"
+\tlocal SMARTDNS_VERSION="v48.5-minimal"
+\tlocal SMARTDNS_RELEASE_DIR="\${SMARTDNS_DIR}/\${SMARTDNS_VERSION}"
+\t[ -s "\${SMARTDNS_DIR}/latest.txt" ] || { echo "ERROR: SmartDNS version marker missing"; return 1; }
+\t[ "$(tr -d '\\\\r\\\\n' < "\${SMARTDNS_DIR}/latest.txt")" = "\${SMARTDNS_VERSION}" ] || {
+\t\techo "ERROR: SmartDNS latest.txt must select \${SMARTDNS_VERSION}"
+\t\treturn 1
+\t}
+\tfor file in smartdns_arm64 smartdns_armv5te smartdns_armv7a smartdns_armv7hf; do
+\t\t[ -s "\${SMARTDNS_RELEASE_DIR}/\${file}" ] || { echo "ERROR: custom SmartDNS binary missing: \${file}"; return 1; }
+\tdone
+\t(cd "\${SMARTDNS_RELEASE_DIR}" && md5sum -c md5sum.txt) || {
+\t\techo "ERROR: custom SmartDNS checksum verification failed"
+\t\treturn 1
+\t}
+\tfor file in smartdns_arm64 smartdns_armv5te smartdns_armv7a smartdns_armv7hf; do
+\t\tstrings "\${SMARTDNS_RELEASE_DIR}/\${file}" | grep -Fq "Release48.5-fss3" || {
+\t\t\techo "ERROR: \${file} is not the patched Release48.5-fss3 build"
+\t\t\treturn 1
+\t\t}
+\t\tstrings "\${SMARTDNS_RELEASE_DIR}/\${file}" | grep -Fq "ipset-on-hit-extra4" || {
+\t\t\techo "ERROR: \${file} lacks joint-cache ipset support"
+\t\t\treturn 1
+\t\t}
+\tdone
+\tcp -f "\${SMARTDNS_RELEASE_DIR}/smartdns_arm64" "\${CURR_PATH}/fancyss/bin-mtk/smartdns"
+\tcp -f "\${SMARTDNS_RELEASE_DIR}/smartdns_arm64" "\${CURR_PATH}/fancyss/bin-hnd_v8/smartdns"
+\tcp -f "\${SMARTDNS_RELEASE_DIR}/smartdns_arm64" "\${CURR_PATH}/fancyss/bin-ipq64/smartdns"
+\tcp -f "\${SMARTDNS_RELEASE_DIR}/smartdns_armv7a" "\${CURR_PATH}/fancyss/bin-ipq32/smartdns"
+\tcp -f "\${SMARTDNS_RELEASE_DIR}/smartdns_armv7hf" "\${CURR_PATH}/fancyss/bin-hnd/smartdns"
+\tcp -f "\${SMARTDNS_RELEASE_DIR}/smartdns_armv7a" "\${CURR_PATH}/fancyss/bin-qca/smartdns"
+\tcp -f "\${SMARTDNS_RELEASE_DIR}/smartdns_armv5te" "\${CURR_PATH}/fancyss/bin-arm/smartdns"
+\tfor pair in "arm64:bin-mtk" "arm64:bin-hnd_v8" "arm64:bin-ipq64" "armv7a:bin-ipq32" "armv7hf:bin-hnd" "armv7a:bin-qca" "armv5te:bin-arm"; do
+\t\tIFS=: read -r abi dir <<< "$pair"
+\t\tcmp -s "\${SMARTDNS_RELEASE_DIR}/smartdns_\${abi}" "\${CURR_PATH}/fancyss/\${dir}/smartdns" || {
+\t\t\techo "ERROR: packaged SmartDNS mismatch: \${dir}/smartdns"
+\t\t\treturn 1
+\t\t}
+\tdone
+\techo ">>> verified patched SmartDNS \${SMARTDNS_VERSION} for all package architectures"
+
+s = s[:start] + smartdns_block + s[end:]
+
 target.write_text(s, encoding="utf-8", errors="surrogateescape")
 print("    build-custom.sh: no longer overwrites the Vue update RPC backend")
