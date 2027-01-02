@@ -303,6 +303,10 @@ python3 "${MOD_DIR}/patch_webtest.py" "${REPO_ROOT}"
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_config_fix.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_install_registration.py" "${REPO_ROOT}"
+sh -n "${REPO_ROOT}/fancyss/scripts/ss_lifecycle.sh" || {
+  echo "ERROR: ss_lifecycle.sh syntax check failed after registration patch"
+  exit 1
+}
 
 # ---------------------------------------------------------------
 # 8) 管理会话失效提示节流（ss-admin.js 仍由新版 Vue 宿主使用）
