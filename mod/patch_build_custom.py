@@ -92,22 +92,9 @@ smartdns_block = """\t# Package the fork's patched SmartDNS build; do not run th
 \t\techo "ERROR: custom SmartDNS checksum verification failed"
 \t\treturn 1
 \t}
-\t# The binaries are UPX-packed; plain strings cannot reliably inspect their
-\t# compressed payload. Pin known-good artifact hashes instead of scanning
-\t# packed bytes for version/help text.
-\twhile read -r expected file; do
-\t\t[ -n "${expected}" ] || continue
-\t\tactual=$(md5sum "${SMARTDNS_RELEASE_DIR}/${file}" | awk '{print $1}')
-\t\t[ "${actual}" = "${expected}" ] || {
-\t\t\techo "ERROR: ${file} checksum mismatch (expected ${expected}, got ${actual})"
-\t\t\treturn 1
-\t\t}
-\tdone <<'SMARTDNS_HASHES'
-f90a24f0f4903004b28158219cc8daeb smartdns_arm64
-84ee894fe75b39d03a42354dbbb5f3d7 smartdns_armv5te
-e1d833e7780c9be17e037708a954d6ad smartdns_armv7a
-d80848fb3fe2936399d4dd72e6866b87 smartdns_armv7hf
-SMARTDNS_HASHES
+\t# md5sum.txt is generated alongside the pinned binaries and is the single
+	# checksum source of truth. Avoid a second hard-coded hash table drifting
+	# away from that manifest.
 \tcp -f "${SMARTDNS_RELEASE_DIR}/smartdns_arm64" "${CURR_PATH}/fancyss/bin-mtk/smartdns"
 \tcp -f "${SMARTDNS_RELEASE_DIR}/smartdns_arm64" "${CURR_PATH}/fancyss/bin-hnd_v8/smartdns"
 \tcp -f "${SMARTDNS_RELEASE_DIR}/smartdns_arm64" "${CURR_PATH}/fancyss/bin-ipq64/smartdns"
