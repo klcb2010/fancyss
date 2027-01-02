@@ -59,9 +59,26 @@ if "saveAutoUpdateSchedule(sched)" not in h:
         ss_basic_auto_update_week: week,
         ss_basic_auto_update_day: day,
       };
-      Object.assign(db_ss, dbus_post);
-      push_data('ss_rule_update.sh', 3, dbus_post);
-      return Promise.resolve({ ok: true });
+      return new Promise((resolve) => {
+        const id = 1 + Math.floor(Math.random() * 99999999);
+        const onOk = (response) => {
+          if (!response || String(response.result) !== String(id)) {
+            resolve({ ok: false, message: '服务器未确认插件自动更新设置已保存' });
+            return;
+          }
+          Object.assign(db_ss, dbus_post);
+          resolve({ ok: true });
+        };
+        const onErr = (message) => {
+          resolve({ ok: false, message: message || '保存插件自动更新设置失败，请检查登录状态' });
+          return true;
+        };
+        if (typeof w.fssAdminControl !== 'function') {
+          resolve({ ok: false, message: '当前管理会话不支持安全设置保存，请刷新页面后重试' });
+          return;
+        }
+        w.fssAdminControl(id, ['rule-update', '3'], dbus_post, onOk, onErr);
+      });
     },
     updateRulesNow() {
       db_ss.ss_basic_action = '8';"""
