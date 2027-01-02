@@ -412,16 +412,20 @@ if rule_script.exists():
             s = s.replace(case_old, case_new, 1)
         else:
             warn("ss_rule_update.sh: settings action anchor not found")
-    tail_old = 'if [ "$action" = settings ]; then change_cru; else rule_worker "$action"; fi'
+    tail_old_candidates = [
+        'if [ "$action" = settings ]; then change_cru; else rule_worker "$action"; fi',
+        'if [ "$action" = settings ]; then change_cru; else rule_worker "$action"; fi\n',
+    ]
     tail_new = 'if [ "$action" = settings ]; then change_cru; elif [ "$action" = auto_settings ]; then change_auto_cru; else rule_worker "$action"; fi'
-    if tail_old in s:
+    tail_old = next((item for item in tail_old_candidates if item in s), None)
+    if tail_old:
         s = s.replace(tail_old, tail_new, 1)
         write(rule_script, s)
         print("    ss_rule_update.sh: auto-update cron-only action patched")
-    elif "change_auto_cru" in s:
+    elif 'elif [ "$action" = auto_settings ]; then change_auto_cru;' in s:
         print("    ss_rule_update.sh: auto-update cron-only action already patched")
     else:
-        warn("ss_rule_update.sh: action dispatch anchor not found")
+        raise SystemExit("ERROR: ss_rule_update.sh action dispatch anchor not found; refusing to build without auto-update save handler")
 else:
     warn("ss_rule_update.sh not found")
 
