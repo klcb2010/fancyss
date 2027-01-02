@@ -51,6 +51,28 @@ python3 "${MOD_DIR}/patch_v2_update_manager.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_v2_rule_schedule.py" "${REPO_ROOT}"
 
 # ---------------------------------------------------------------
+# 2b) 最终源码哈希作为 Vue bundle URL 版本，确保每次修改都绕过浏览器旧缓存
+# ---------------------------------------------------------------
+python3 - "${REPO_ROOT}" <<'PY_UI_CACHE'
+import hashlib
+import pathlib
+import re
+import sys
+root = pathlib.Path(sys.argv[1])
+host = (root / "webs/src/runtime/host.js").read_text(encoding="utf-8")
+view = (root / "webs/src/components/UpdateManagerApp.vue").read_text(encoding="utf-8")
+page_path = root / "fancyss/webs/Module_shadowsocks.asp"
+page = page_path.read_text(encoding="utf-8")
+revision = hashlib.sha256((host + "\\n" + view).encode("utf-8")).hexdigest()[:16]
+pattern = re.compile(r'(<script[^>]+src="/res/app/shunt-v2\\.js\\?v=)[^"]+("></script>)')
+page, count = pattern.subn(lambda m: m.group(1) + "mod-" + revision + m.group(2), page, count=1)
+if count != 1:
+    raise SystemExit("ERROR: shunt-v2.js cache URL not found uniquely")
+page_path.write_text(page, encoding="utf-8")
+print("    final Vue cache revision: mod-" + revision)
+PY_UI_CACHE
+
+# ---------------------------------------------------------------
 # 2a) 编译高级分流 Vue 前端，并将运行时资源纳入安装包
 #     页面固定从 /res/app/ 加载；仅有 webs/src 源码不能在路由器上运行。
 # ---------------------------------------------------------------
