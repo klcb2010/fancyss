@@ -1,5 +1,14 @@
 fancyss Changelog
 
+3.7.6.2（20270102）
+   - update	fix: confirm plugin auto-update schedule save
+   - update	fix: correct plugin auto-update cron expression
+   - update	fix: authorize plugin auto-update schedule save
+   - update	sync upstream + auto patch
+   - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
+   - update	chore(release): publish fancyss 3.7.6 stable release packages and indexes
+   - update	feat(web): switch immediately to selected default landing tab after instant save
+
 3.7.6.1（20270101）
    - update	sync upstream + auto patch
    - update	Merge remote-tracking branch 'upstream/3.0' into security/xray-mptcp-2026
