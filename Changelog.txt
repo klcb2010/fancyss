@@ -1,5 +1,11 @@
 fancyss Changelog
 
+3.7.6.17（20270102）
+   - update	Fix SmartDNS checksum loop variable expansion
+   - update	Verify packed SmartDNS with pinned artifact hashes
+   - update	Correct SmartDNS shell escape sequences
+   - update	Pin patched SmartDNS release marker during packaging
+
 3.7.6.16（20270102）
    - update	Verify packed SmartDNS with pinned artifact hashes
    - update	Correct SmartDNS shell escape sequences
