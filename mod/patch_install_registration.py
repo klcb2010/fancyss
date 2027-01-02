@@ -18,7 +18,7 @@ new = r'''fss_recover_center() {
 	# 离线安装器可能在启动 install.sh 前清空 install/version 键。
 	# 回滚快照会保留这种缺失状态，因此不能以 install=1/4 作为恢复前提。
 	local version local_version install_state current
-	version=$(cat "\${KSROOT:-/koolshare}/ss/version" 2>/dev/null) || return 0
+	version=$(cat "${KSROOT:-/koolshare}/ss/version" 2>/dev/null) || return 0
 	printf '%s\n' "$version" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$' || return 0
 	local_version=$(dbus get ss_basic_version_local 2>/dev/null || :)
 	[ "$local_version" = "$version" ] || return 0
