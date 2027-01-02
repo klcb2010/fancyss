@@ -91,7 +91,7 @@ if not view.exists(): raise SystemExit("ERROR: UpdateManagerApp.vue not found")
 v = read(view)
 state_anchor = "const ruleSchedSaving = ref(false);"
 state_block = state_anchor + """
-const autoUpdateSched = ref({ mode: '1', hour: '4', min: '30', week: '1', day: '1' });
+const autoUpdateSched = ref({ mode: '1', hour: '5', min: '30', week: '1', day: '1' });
 const autoUpdateSaving = ref(false);
 const showAutoUpdateWeek = computed(() => autoUpdateSched.value.mode === '2');
 const showAutoUpdateDay = computed(() => autoUpdateSched.value.mode === '3');
