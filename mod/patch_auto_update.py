@@ -412,17 +412,18 @@ if rule_script.exists():
             s = s.replace(case_old, case_new, 1)
         else:
             warn("ss_rule_update.sh: settings action anchor not found")
-    tail_old_candidates = [
-        'if [ "$action" = settings ]; then change_cru; else rule_worker "$action"; fi',
-        'if [ "$action" = settings ]; then change_cru; else rule_worker "$action"; fi\n',
-    ]
-    tail_new = 'if [ "$action" = settings ]; then change_cru; elif [ "$action" = auto_settings ]; then change_auto_cru; else rule_worker "$action"; fi'
-    tail_old = next((item for item in tail_old_candidates if item in s), None)
-    if tail_old:
-        s = s.replace(tail_old, tail_new, 1)
+    dispatch_lines = s.splitlines()
+    dispatch_index = next((
+        i for i, line in enumerate(dispatch_lines)
+        if 'if [ "$action" = settings ]' in line and 'rule_worker "$action"' in line
+    ), None)
+    if dispatch_index is not None:
+        indent = dispatch_lines[dispatch_index][:len(dispatch_lines[dispatch_index]) - len(dispatch_lines[dispatch_index].lstrip())]
+        dispatch_lines[dispatch_index] = indent + 'if [ "$action" = settings ]; then change_cru; elif [ "$action" = auto_settings ]; then change_auto_cru; else rule_worker "$action"; fi'
+        s = "\\n".join(dispatch_lines) + ("\\n" if s.endswith("\\n") else "")
         write(rule_script, s)
         print("    ss_rule_update.sh: auto-update cron-only action patched")
-    elif 'elif [ "$action" = auto_settings ]; then change_auto_cru;' in s:
+    elif any('auto_settings' in line and 'change_auto_cru' in line for line in dispatch_lines):
         print("    ss_rule_update.sh: auto-update cron-only action already patched")
     else:
         raise SystemExit("ERROR: ss_rule_update.sh action dispatch anchor not found; refusing to build without auto-update save handler")
