@@ -116,6 +116,7 @@ smartdns_block = """\t# Package the fork's patched SmartDNS build; do not run th
 \t\t}
 \tdone
 \techo ">>> verified patched SmartDNS ${SMARTDNS_VERSION} for all package architectures"
+"""
 
 s = s[:start] + smartdns_block + s[end:]
 
