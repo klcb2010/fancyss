@@ -7,7 +7,7 @@
   - fancyss/scripts/ss_cron.sh            局部应用时同样注册，并读取开关字段
   - fancyss/scripts/ss_partial_apply.sh   让开关字段参与 cron 变更判定
 
-配置字段：ss_basic_auto_update(0禁用/1每天/2每周/3每月，缺省=1)、ss_basic_auto_update_time(0-23，缺省 4)、ss_basic_auto_update_min(0-59，缺省 30)、ss_basic_auto_update_week(1-7，缺省 1)、ss_basic_auto_update_day(1-31，缺省 1)
+配置字段：ss_basic_auto_update(0禁用/1每天/2每周/3每月，缺省=1)、ss_basic_auto_update_time(0-23，缺省 5)、ss_basic_auto_update_min(0-59，缺省 30)、ss_basic_auto_update_week(1-7，缺省 1)、ss_basic_auto_update_day(1-31，缺省 1)
 """
 
 import pathlib
@@ -458,13 +458,13 @@ register_auto_update_cron() {
 	local mode hour min week day schedule=""
 	type cru >/dev/null 2>&1 || return 0
 	mode="$(dbus get ss_basic_auto_update 2>/dev/null)"; [ -n "$mode" ] || mode=1
-	hour="$(dbus get ss_basic_auto_update_time 2>/dev/null)"; [ -n "$hour" ] || hour=4
+	hour="$(dbus get ss_basic_auto_update_time 2>/dev/null)"; [ -n "$hour" ] || hour=5
 	min="$(dbus get ss_basic_auto_update_min 2>/dev/null)"; [ -n "$min" ] || min=30
 	week="$(dbus get ss_basic_auto_update_week 2>/dev/null)"; [ -n "$week" ] || week=1
 	day="$(dbus get ss_basic_auto_update_day 2>/dev/null)"; [ -n "$day" ] || day=1
 	cru d ssautoupdate >/dev/null 2>&1 || :
 	case "$hour" in ''|*[!0-9]*) hour=5 ;; esac
-	[ "$hour" -le 23 ] || hour=4
+	[ "$hour" -le 23 ] || hour=5
 	case "$min" in ''|*[!0-9]*) min=30 ;; esac
 	[ "$min" -le 59 ] || min=30
 	case "$mode" in
@@ -558,30 +558,46 @@ if fields_script.exists():
 else:
     raise SystemExit("ERROR: ss_admin_fields.sh not found; cannot authorize plugin auto-update settings")
 
+
+# Load the five auto-update fields inside read_cron_settings().
+# Use line-based editing: upstream keeps this list on continued shell lines.
 cron_lib = ROOT / "fancyss/scripts/ss_cron.sh"
-if cron_lib.exists():
-    cron = read(cron_lib)
-    read_start = cron.find("read_cron_settings() {")
-    read_end = cron.find("\\n}", read_start)
-    read_block = cron[read_start:read_end] if read_start >= 0 and read_end >= 0 else ""
-    required_keys = (
-        "ss_basic_auto_update",
-        "ss_basic_auto_update_time",
-        "ss_basic_auto_update_min",
-        "ss_basic_auto_update_week",
-        "ss_basic_auto_update_day",
-    )
-    missing = [key for key in required_keys if key not in read_block]
-    if missing:
-        node_key = "\\t\\tss_basic_node_update"
-        if read_block.count(node_key) != 1:
-            raise SystemExit("ERROR: ss_cron.sh cannot locate unique node-update key in read_cron_settings")
-        insert = "\\t\\t" + " ".join(required_keys) + " \\\\n"
-        updated_block = read_block.replace(node_key, insert + node_key, 1)
-        cron = cron[:read_start] + updated_block + cron[read_end:]
-        write(cron_lib, cron)
-        print("    ss_cron.sh: plugin auto-update DBus fields added to cron input loader")
-    else:
-        print("    ss_cron.sh: plugin auto-update DBus fields already present in cron input loader")
-else:
+if not cron_lib.exists():
     raise SystemExit("ERROR: ss_cron.sh not found; cannot load plugin auto-update settings")
+
+cron_lines = read(cron_lib).splitlines(keepends=True)
+func_start = next((i for i, line in enumerate(cron_lines)
+                   if line.strip() == "read_cron_settings() {"), None)
+if func_start is None:
+    raise SystemExit("ERROR: read_cron_settings() not found in ss_cron.sh")
+
+func_end = next((i for i in range(func_start + 1, len(cron_lines))
+                 if cron_lines[i].strip() == "}"), None)
+if func_end is None:
+    raise SystemExit("ERROR: read_cron_settings() closing brace not found")
+
+required_keys = (
+    "ss_basic_auto_update",
+    "ss_basic_auto_update_time",
+    "ss_basic_auto_update_min",
+    "ss_basic_auto_update_week",
+    "ss_basic_auto_update_day",
+)
+read_block = "".join(cron_lines[func_start:func_end + 1])
+missing = [key for key in required_keys if key not in read_block]
+if missing:
+    key_line = next((i for i in range(func_start + 1, func_end)
+                     if cron_lines[i].startswith("\tfor key in ")), None)
+    if key_line is None:
+        raise SystemExit("ERROR: for-key list not found inside read_cron_settings()")
+    prefix = "\tfor key in "
+    original = cron_lines[key_line][len(prefix):]
+    cron_lines[key_line] = prefix + " ".join(required_keys) + " \\\\n"
+    cron_lines.insert(key_line + 1, "\t\t" + original)
+    updated_block = "".join(cron_lines[func_start:func_end + 2])
+    if any(key not in updated_block for key in required_keys):
+        raise SystemExit("ERROR: failed to inject all auto-update fields into cron input loader")
+    write(cron_lib, "".join(cron_lines))
+    print("    ss_cron.sh: plugin auto-update DBus fields added to cron input loader")
+else:
+    print("    ss_cron.sh: plugin auto-update DBus fields already present in cron input loader")
