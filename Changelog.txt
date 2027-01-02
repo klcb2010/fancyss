@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.13（20270102）
+   - update	fix: correct rollback registration patch expansion
+   - update	fix: recover module registration after failed install rollback
+   - update	fix: restore software center registration after rollback
+   - update	fix: close SmartDNS patch block string
+   - update	fix: correct SmartDNS packaging variable expansion
+
 3.7.6.12（20270102）
    - update	fix: close SmartDNS patch block string
    - update	fix: correct SmartDNS packaging variable expansion
