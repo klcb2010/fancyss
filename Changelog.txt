@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.24（20270102）
+   - update	Fix auto-update cron save dispatch newline handling
+   - update	Correct zlib release archive SHA256
+   - update	Fetch pinned SmartDNS zlib release directly
+   - update	Fix SmartDNS build script tab escaping
+   - update	Rebuild patched SmartDNS during release packaging
+
 3.7.6.23（20270102）
    - update	Correct zlib release archive SHA256
    - update	Fetch pinned SmartDNS zlib release directly
