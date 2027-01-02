@@ -25,5 +25,47 @@ new = """    # fss_keep_upstream_update: mod now patches fancyss/scripts/ss_upda
 if s.count(old) != 1:
     raise SystemExit("ERROR: build-custom.sh updater copy anchor not found")
 s = s.replace(old, new, 1)
+old_node = """\tlocal NODETOOL_VER="v0.1.1"
+\tcp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-mtk/node-tool
+\tcp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-hnd_v8/node-tool
+\tcp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-aarch64 ${CURR_PATH}/fancyss/bin-ipq64/node-tool
+\tcp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-ipq32/node-tool
+\tcp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-armv7hf ${CURR_PATH}/fancyss/bin-hnd/node-tool
+\tcp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-armv7a ${CURR_PATH}/fancyss/bin-qca/node-tool
+\tcp -rf ${CURR_PATH}/binaries/node-tool/node-tool-${NODETOOL_VER}-linux-armv5te ${CURR_PATH}/fancyss/bin-arm/node-tool
+"""
+new_node = """\t# Always package the newest pinned node-tool release, never the legacy v0.1.1.
+\tlocal NODETOOL_DIR="${CURR_PATH}/binaries/node-tool"
+\tlocal NODETOOL_FILE NODETOOL_VER NODETOOL_HOST NODETOOL_HELP
+\tNODETOOL_FILE=$(find "$NODETOOL_DIR" -maxdepth 1 -type f -name "node-tool-v*-linux-aarch64" -printf "%f\\n" | sort -V | tail -n 1)
+\t[ -n "$NODETOOL_FILE" ] || { echo "ERROR: no node-tool aarch64 release found"; return 1; }
+\tNODETOOL_VER="${NODETOOL_FILE#node-tool-v}"
+\tNODETOOL_VER="${NODETOOL_VER%-linux-aarch64}"
+\t[ -s "$NODETOOL_DIR/SHA256SUMS-v$NODETOOL_VER" ] || { echo "ERROR: node-tool checksum manifest missing for $NODETOOL_VER"; return 1; }
+\t(cd "$NODETOOL_DIR" && sha256sum -c "SHA256SUMS-v$NODETOOL_VER") || { echo "ERROR: node-tool checksum verification failed"; return 1; }
+\tNODETOOL_HOST="$NODETOOL_DIR/node-tool-v$NODETOOL_VER-linux-x86_64"
+\t[ -x "$NODETOOL_HOST" ] || { echo "ERROR: node-tool host verifier missing"; return 1; }
+\t"$NODETOOL_HOST" version | grep -F "$NODETOOL_VER" >/dev/null || { echo "ERROR: node-tool version mismatch"; return 1; }
+\tNODETOOL_HELP=$("$NODETOOL_HOST" 2>&1 || true)
+\tprintf "%s\\n" "$NODETOOL_HELP" | grep -q "shunt-journal" || { echo "ERROR: node-tool $NODETOOL_VER lacks shunt-journal; refusing to package"; return 1; }
+\techo ">>> verified node-tool $NODETOOL_VER with shunt-journal"
+\tcp -f "$NODETOOL_DIR/node-tool-v$NODETOOL_VER-linux-aarch64" "${CURR_PATH}/fancyss/bin-mtk/node-tool"
+\tcp -f "$NODETOOL_DIR/node-tool-v$NODETOOL_VER-linux-aarch64" "${CURR_PATH}/fancyss/bin-hnd_v8/node-tool"
+\tcp -f "$NODETOOL_DIR/node-tool-v$NODETOOL_VER-linux-aarch64" "${CURR_PATH}/fancyss/bin-ipq64/node-tool"
+\tcp -f "$NODETOOL_DIR/node-tool-v$NODETOOL_VER-linux-armv7a" "${CURR_PATH}/fancyss/bin-ipq32/node-tool"
+\tcp -f "$NODETOOL_DIR/node-tool-v$NODETOOL_VER-linux-armv7hf" "${CURR_PATH}/fancyss/bin-hnd/node-tool"
+\tcp -f "$NODETOOL_DIR/node-tool-v$NODETOOL_VER-linux-armv7a" "${CURR_PATH}/fancyss/bin-qca/node-tool"
+\tcp -f "$NODETOOL_DIR/node-tool-v$NODETOOL_VER-linux-armv5te" "${CURR_PATH}/fancyss/bin-arm/node-tool"
+\tfor pair in "aarch64:bin-mtk" "aarch64:bin-hnd_v8" "aarch64:bin-ipq64" "armv7a:bin-ipq32" "armv7hf:bin-hnd" "armv7a:bin-qca" "armv5te:bin-arm"; do
+\t\tIFS=: read -r abi dir <<< "$pair"
+\t\tcmp -s "$NODETOOL_DIR/node-tool-v$NODETOOL_VER-linux-$abi" "${CURR_PATH}/fancyss/$dir/node-tool" || { echo "ERROR: packaged node-tool mismatch: $dir"; return 1; }
+\tdone
+"""
+if old_node not in s:
+    if "verified node-tool" not in s:
+        raise SystemExit("ERROR: build-custom.sh node-tool block anchor not found")
+else:
+    s = s.replace(old_node, new_node, 1)
+    print("    build-custom.sh: node-tool now uses verified latest release")
 target.write_text(s, encoding="utf-8", errors="surrogateescape")
 print("    build-custom.sh: no longer overwrites the Vue update RPC backend")
