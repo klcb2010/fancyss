@@ -181,7 +181,7 @@ if asp.exists():
                 raise SystemExit("ERROR: auto-update web UI patch incomplete; refusing to build a broken package")
     
             # 防止 Python 字符串转义错误把字面量 \\t / \\n 写进 ASP JavaScript。
-            if "\\\\t\\\\tupdate_visibility" in s or "\\\\n\\\\tupdate_auto_update_visibility" in s:
+            if "\\\\t\\\\tupdate_visibility" in s or "\\n\\\\tupdate_auto_update_visibility" in s:
                 raise SystemExit("ERROR: invalid escaped JavaScript inserted in settings tab callback")
     
             write(asp, s)
@@ -344,17 +344,17 @@ auto_update_cron_expr() {
 \thour=$(rule_update_strip_zeros "$hour")
 \tmin=$(rule_update_strip_zeros "$min")
 \tcase "$mode" in
-\t1) printf '%s %s * * *\\\\n' "$min" "$hour" ;;
+\t1) printf '%s %s * * *\\n' "$min" "$hour" ;;
 \t2)
 \t\trule_update_uint_in_range "$week" 1 7 || return 1
 \t\tweek=$(rule_update_strip_zeros "$week")
 \t\t[ "$week" -ne 7 ] || week=0
-\t\tprintf '%s %s * * %s\\\\n' "$min" "$hour" "$week"
+\t\tprintf '%s %s * * %s\\n' "$min" "$hour" "$week"
 \t\t;;
 \t3)
 \t\trule_update_uint_in_range "$day" 1 31 || return 1
 \t\tday=$(rule_update_strip_zeros "$day")
-\t\tprintf '%s %s %s * *\\\\n' "$min" "$hour" "$day"
+\t\tprintf '%s %s %s * *\\n' "$min" "$hour" "$day"
 \t\t;;
 \t0) return 2 ;;
 \t*) return 1 ;;
