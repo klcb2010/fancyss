@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.7.6.31（20270102）
+   - update	fix: correct Vue plugin auto-update initial state
+   - update	fix: correct plugin auto-update action dispatch
+   - update	fix: align plugin update schedule fallback to 05:30
+   - update	fix: set plugin auto-update UI default to 05:30
+   - update	fix: correct save authorization and action 3 dispatch
+   - update	fix: authorize and dispatch auto-update schedule save action
+
 3.7.6.30（20270102）
    - update	fix: correct plugin auto-update action dispatch
    - update	fix: align plugin update schedule fallback to 05:30
