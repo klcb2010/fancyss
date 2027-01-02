@@ -302,6 +302,7 @@ python3 "${MOD_DIR}/patch_webtest.py" "${REPO_ROOT}"
 # 7) ss_config.sh：未定义的 SCHEMA2_POSTSAVE_IDS_KEY 导致 dbus 打印用法
 # ---------------------------------------------------------------
 python3 "${MOD_DIR}/patch_config_fix.py" "${REPO_ROOT}"
+python3 "${MOD_DIR}/patch_install_registration.py" "${REPO_ROOT}"
 
 # ---------------------------------------------------------------
 # 8) 管理会话失效提示节流（ss-admin.js 仍由新版 Vue 宿主使用）
