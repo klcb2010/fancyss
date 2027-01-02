@@ -50,6 +50,37 @@ python3 "${MOD_DIR}/patch_build_custom.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_v2_update_manager.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_v2_rule_schedule.py" "${REPO_ROOT}"
 
+# ---------------------------------------------------------------
+# 2a) 编译高级分流 Vue 前端，并将运行时资源纳入安装包
+#     页面固定从 /res/app/ 加载；仅有 webs/src 源码不能在路由器上运行。
+# ---------------------------------------------------------------
+if ! command -v npm >/dev/null 2>&1; then
+  echo "ERROR: npm is required to build the advanced shunt UI"
+  exit 1
+fi
+npm ci --prefix "${REPO_ROOT}/webs"
+npm run build --prefix "${REPO_ROOT}/webs"
+WEB_ASSET_DIR="${REPO_ROOT}/webs/dist"
+INSTALL_ASSET_DIR="${REPO_ROOT}/fancyss/res/app"
+for asset in shunt-v2.js shunt-v2.css; do
+  if [ ! -s "${WEB_ASSET_DIR}/${asset}" ]; then
+    echo "ERROR: advanced shunt build output missing: ${WEB_ASSET_DIR}/${asset}"
+    exit 1
+  fi
+done
+mkdir -p "${INSTALL_ASSET_DIR}"
+install -m 644 "${WEB_ASSET_DIR}/shunt-v2.js" "${INSTALL_ASSET_DIR}/shunt-v2.js"
+install -m 644 "${WEB_ASSET_DIR}/shunt-v2.css" "${INSTALL_ASSET_DIR}/shunt-v2.css"
+grep -q "pageRevision" "${INSTALL_ASSET_DIR}/shunt-v2.js" || {
+  echo "ERROR: advanced shunt JS bundle has no page revision marker"
+  exit 1
+}
+grep -q -- "--fss-page-revision" "${INSTALL_ASSET_DIR}/shunt-v2.css" || {
+  echo "ERROR: advanced shunt CSS bundle has no page revision marker"
+  exit 1
+}
+echo "    advanced shunt assets: packaged (JS $(wc -c < "${INSTALL_ASSET_DIR}/shunt-v2.js") bytes, CSS $(wc -c < "${INSTALL_ASSET_DIR}/shunt-v2.css") bytes)"
+
 if [ "${LEGACY_WEB_UI}" = "true" ]; then
 # ---------------------------------------------------------------
 # 3b) 规则定时更新：与插件自动更新统一为每天/每周/每月/禁用
