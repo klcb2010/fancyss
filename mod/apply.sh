@@ -48,6 +48,27 @@ python3 "${MOD_DIR}/patch_auto_update.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_update_repository.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_build_custom.py" "${REPO_ROOT}"
 python3 "${MOD_DIR}/patch_v2_update_manager.py" "${REPO_ROOT}"
+# Stamp the final UI source revision into the ASP script URL to defeat stale browser cache.
+python3 - "${REPO_ROOT}" <<'PY_UI_CACHE'
+import hashlib
+import pathlib
+import re
+import sys
+root = pathlib.Path(sys.argv[1])
+sources = [
+    root / "webs/src/runtime/host.js",
+    root / "webs/src/components/UpdateManagerApp.vue",
+]
+digest = hashlib.sha256("\n".join(p.read_text(encoding="utf-8") for p in sources).encode("utf-8")).hexdigest()[:16]
+page_path = root / "fancyss/webs/Module_shadowsocks.asp"
+page = page_path.read_text(encoding="utf-8", errors="surrogateescape")
+pattern = re.compile(r'(src="/res/app/shunt-v2\.js\?v=)[^"]+(")')
+page, count = pattern.subn(lambda m: m.group(1) + "mod-" + digest + m.group(2), page, count=1)
+if count != 1:
+    raise SystemExit("ERROR: cannot uniquely version shunt-v2.js cache URL")
+page_path.write_text(page, encoding="utf-8", errors="surrogateescape")
+print("    shunt-v2.js cache revision: mod-" + digest)
+PY_UI_CACHE
 python3 "${MOD_DIR}/patch_v2_rule_schedule.py" "${REPO_ROOT}"
 
 # ---------------------------------------------------------------
