@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.19（20270102）
+   - update	Validate lifecycle shell syntax after mod injection
+   - update	Fix lifecycle patch duplicate closing brace
+   - update	Use SmartDNS release checksum manifest as source of truth
+   - update	Fix SmartDNS checksum loop variable expansion
+   - update	Verify packed SmartDNS with pinned artifact hashes
+
 3.7.6.18（20270102）
    - update	Use SmartDNS release checksum manifest as source of truth
    - update	Fix SmartDNS checksum loop variable expansion
