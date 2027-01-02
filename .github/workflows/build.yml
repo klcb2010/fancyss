@@ -215,7 +215,7 @@ jobs:
             trap 'rm -f "$index_info"' EXIT
             while IFS= read -r -d '' path; do
               case "$path" in
-                .github/workflows/*|cron_task.txt|build-custom.sh|README.md|Changelog.txt|fancyss/ss/ssconfig.sh|white_list.txt|black_list.txt|fancyss/scripts/ss_xray.sh|clear.py)
+                .github/workflows/*|cron_task.txt|build-custom.sh|README.md|Changelog.txt|white_list.txt|black_list.txt|fancyss/scripts/ss_xray.sh|clear.py)
                   preferred=2
                   ;;
                 *)
@@ -259,7 +259,6 @@ jobs:
             cron_task.txt \
             README.md \
             Changelog.txt \
-            fancyss/ss/ssconfig.sh \
             build-custom.sh \
             white_list.txt \
             black_list.txt \
@@ -396,7 +395,7 @@ jobs:
       # - name: Inject cron_task safely
         # if: steps.build_decision.outputs.needs_build == 'true'
         # run: |
-          # TARGET="fancyss/ss/ssconfig.sh"
+          # ssconfig.sh follows upstream unified host_service lifecycle.
       #
           # # 删除旧注入块（防止重复注入）
           # sed -i '/# CUSTOM_INJECT_START/,/# CUSTOM_INJECT_END/d' "$TARGET"
