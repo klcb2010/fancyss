@@ -1,5 +1,13 @@
 fancyss Changelog
 
+3.7.6.34（20270102）
+   - update	fix: correct Vue cache revision matching
+   - update	fix: remove duplicate broken Vue cache stamping
+   - update	fix: version final Vue bundle cache URL correctly
+   - update	fix: remove invalid cache URL patch from Vue injector
+   - update	build: version Vue bundle cache from final patched sources
+   - update	fix: invalidate cached auto-update UI bundle on source changes
+
 3.7.6.33（20270102）
    - update	fix: version final Vue bundle cache URL correctly
    - update	fix: remove invalid cache URL patch from Vue injector
