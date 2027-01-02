@@ -71,6 +71,11 @@ done
 mkdir -p "${INSTALL_ASSET_DIR}"
 install -m 644 "${WEB_ASSET_DIR}/shunt-v2.js" "${INSTALL_ASSET_DIR}/shunt-v2.js"
 install -m 644 "${WEB_ASSET_DIR}/shunt-v2.css" "${INSTALL_ASSET_DIR}/shunt-v2.css"
+SHUNT_PAGE="${REPO_ROOT}/fancyss/webs/Module_shadowsocks.asp"
+if ! grep -Fq '/res/app/shunt-v2.js' "${SHUNT_PAGE}" || ! grep -Fq '/res/app/shunt-v2.css' "${SHUNT_PAGE}"; then
+  echo "ERROR: advanced shunt page references do not match packaged assets"
+  exit 1
+fi
 grep -q "pageRevision" "${INSTALL_ASSET_DIR}/shunt-v2.js" || {
   echo "ERROR: advanced shunt JS bundle has no page revision marker"
   exit 1
