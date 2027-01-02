@@ -80,7 +80,7 @@ fss_admin_control_allowed() {
 	2:conf-action) case "$2" in 1|2|3|4|8|10|11|12|migrate_schema2) return 0 ;; *) return 1 ;; esac ;;
 	2:dismiss-notice) case "$2" in migration|reference) return 0 ;; *) return 1 ;; esac ;;
 	2:plugin-update) case "$2" in update|update-stable|update-prerelease) return 0 ;; *) return 1 ;; esac ;;
-	2:rule-update) case "$2" in 1|2) return 0 ;; *) return 1 ;; esac ;;
+	2:rule-update) case "$2" in 1|2|3) return 0 ;; *) return 1 ;; esac ;;
 	2:xray-update) [ "$2" = 2 ] ;;
 	2:reboot-job) [ "$2" = 1 ] ;;
 	2:dns-test) case "$2" in 1|2|3|4|5|6) return 0 ;; *) return 1 ;; esac ;;
