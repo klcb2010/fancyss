@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.28（20270102）
+   - update	fix: preserve shell line continuation in cron field injection
+   - update	fix: inject auto-update fields into cron loader safely
+   - update	fix: load auto-update cron fields and default to 5:30
+   - update	fix: avoid duplicate cron input patch anchor
+   - update	Keep admin field patch marker valid inside jq policy
+
 3.7.6.27（20270102）
    - update	fix: load auto-update cron fields and default to 5:30
    - update	fix: avoid duplicate cron input patch anchor
