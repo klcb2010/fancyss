@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.11（20270102）
+   - update	fix: correct SmartDNS packaging variable expansion
+   - update	fix: remove obsolete SmartDNS override (get_smartdns.sh)
+   - update	fix: remove obsolete SmartDNS override (latest.txt)
+   - update	fix: package patched SmartDNS binaries
+   - update	fix: keep auto-update cron registered with new service entrypoint
+
 3.7.6.10（20270102）
    - update	fix: keep auto-update cron registered with new service entrypoint
    - update	fix: allow upstream service entrypoint during sync
