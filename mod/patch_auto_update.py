@@ -548,7 +548,7 @@ if fields_script.exists():
         fields = fields.replace(old, new, 1)
         fields = fields.replace(
             'elif $op == "rule-update" and $action == "3" then',
-            marker + '\n\t\t\telif $op == "rule-update" and $action == "3" then',
+            '# ' + marker + '\n\t\t\telif $op == "rule-update" and $action == "3" then',
             1,
         )
         write(fields_script, fields)
