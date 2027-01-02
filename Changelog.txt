@@ -1,5 +1,12 @@
 fancyss Changelog
 
+3.7.6.14（20270102）
+   - update	Pin patched SmartDNS release marker during packaging
+   - update	fix: correct rollback registration patch expansion
+   - update	fix: recover module registration after failed install rollback
+   - update	fix: restore software center registration after rollback
+   - update	fix: close SmartDNS patch block string
+
 3.7.6.13（20270102）
    - update	fix: correct rollback registration patch expansion
    - update	fix: recover module registration after failed install rollback
