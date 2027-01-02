@@ -562,24 +562,19 @@ cron_lib = ROOT / "fancyss/scripts/ss_cron.sh"
 if cron_lib.exists():
     cron = read(cron_lib)
     marker = "[fss_auto_update_cron_inputs]"
-    if marker not in cron:
-        old = '''\tfor key in ss_basic_rule_update ss_basic_rule_update_time ss_basic_rule_update_min \\
-\t\tss_basic_rule_update_week ss_basic_rule_update_day ss_basic_rule_update_inter_pre \\
-\t\tss_basic_rule_update_inter_hour ss_basic_rule_update_inter_day ss_basic_rule_update_custom \\
-\t\tss_basic_node_update'''
-        new = '''\t# [fss_auto_update_cron_inputs] include the dedicated auto-update form values.
-\tfor key in ss_basic_rule_update ss_basic_rule_update_time ss_basic_rule_update_min \\
-\t\tss_basic_rule_update_week ss_basic_rule_update_day ss_basic_rule_update_inter_pre \\
-\t\tss_basic_rule_update_inter_hour ss_basic_rule_update_inter_day ss_basic_rule_update_custom \\
-\t\tss_basic_auto_update ss_basic_auto_update_time ss_basic_auto_update_min \\
-\t\tss_basic_auto_update_week ss_basic_auto_update_day \\
-\t\tss_basic_node_update'''
-        if cron.count(old) != 1:
-            raise SystemExit("ERROR: ss_cron.sh read_cron_settings input anchor not unique")
-        cron = cron.replace(old, new, 1)
-        write(cron_lib, cron)
-        print("    ss_cron.sh: plugin auto-update DBus fields added to cron input loader")
+    required_keys = (
+        "ss_basic_auto_update",
+        "ss_basic_auto_update_time",
+        "ss_basic_auto_update_min",
+        "ss_basic_auto_update_week",
+        "ss_basic_auto_update_day",
+    )
+    read_start = cron.find("read_cron_settings() {")
+    read_end = cron.find("\\n}", read_start)
+    read_block = cron[read_start:read_end] if read_start >= 0 and read_end >= 0 else ""
+    if all(key in read_block for key in required_keys):
+        print("    ss_cron.sh: plugin auto-update DBus fields already present in cron input loader")
     else:
-        print("    ss_cron.sh: plugin auto-update cron inputs already patched")
+        raise SystemExit("ERROR: ss_cron.sh read_cron_settings is missing plugin auto-update DBus fields")
 else:
     raise SystemExit("ERROR: ss_cron.sh not found; cannot load plugin auto-update settings")
