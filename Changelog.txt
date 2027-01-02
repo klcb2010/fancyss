@@ -1,5 +1,11 @@
 fancyss Changelog
 
+3.7.6.6（20270102）
+   - update	fix: correct package verification loop
+   - update	fix: build and package advanced shunt UI assets
+   - update	fix: always apply custom build node-tool patch
+   - update	fix: patch active custom build node-tool source
+
 3.7.6.5（20270102）
    - update	fix: always apply custom build node-tool patch
    - update	fix: patch active custom build node-tool source
